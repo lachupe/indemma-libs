@@ -1,0 +1,47 @@
+#pragma once
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2019 The MMapper Authors
+// Author: Nils Schimmelmann <nschimme@gmail.com> (Jahara)
+
+#include "../global/Flags.h"
+#include "../global/enums.h"
+
+#include <cstdint>
+
+// X(UPPER_CASE, lower_case, CamelCase, "Friendly name")
+#define XFOREACH_LINE_FLAG(X) \
+    X(NONE, none, None, "None") \
+    X(ROOM, room, Room, "Room") \
+    X(NAME, name, Name, "Name") \
+    X(DESCRIPTION, description, Description, "Description") \
+    X(EXITS, exits, Exits, "Exits") \
+    X(PROMPT, prompt, Prompt, "Prompt") \
+    X(TERRAIN, terrain, Terrain, "Terrain") \
+    X(HEADER, header, Header, "Header") \
+    X(WEATHER, weather, Weather, "Weather") \
+    X(STATUS, status, Status, "Status") \
+    X(SNOOP, snoop, Snoop, "Snoop") \
+    /* define line flags above */
+
+enum class NODISCARD LineFlagEnum : uint32_t {
+#define X_DECL_LINE_FLAG(UPPER_CASE, lower_case, CamelCase, friendly) UPPER_CASE,
+    XFOREACH_LINE_FLAG(X_DECL_LINE_FLAG)
+#undef X_DECL_LINE_FLAG
+};
+
+#define X_COUNT(UPPER_CASE, lower_case, CamelCase, friendly) +1
+static constexpr const int NUM_LINE_FLAGS = XFOREACH_LINE_FLAG(X_COUNT);
+#undef X_COUNT
+DEFINE_ENUM_COUNT(LineFlagEnum, NUM_LINE_FLAGS)
+
+class NODISCARD LineFlags final : public enums::Flags<LineFlags, LineFlagEnum, uint16_t>
+{
+public:
+    using Flags::Flags;
+
+public:
+#define X_DEFINE_ACCESSORS(UPPER_CASE, lower_case, CamelCase, friendly) \
+    NODISCARD bool is##CamelCase() const { return contains(LineFlagEnum::UPPER_CASE); }
+    XFOREACH_LINE_FLAG(X_DEFINE_ACCESSORS)
+#undef X_DEFINE_ACCESSORS
+};

@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 The MMapper Authors
+
+// The core library with no QCoreApplication and no event loop: a plain main() feeds it a
+// recorded MUME session (telnet negotiation with GMCP, Room.Info with an id, an XML room, a
+// prompt, a group tell; then a second connection, MCCP-compressed) on its own clock, and checks
+// the bytes to MUME and the packages for the frontend.
+//
+// This file includes the public header only (and zlib, to compress the second session).
+
+#include "../src/core/MumeCore.h"
+
+#include <cstdio>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#ifndef MMAPPER_NO_ZLIB
+#include <zlib.h>
+#endif
+
+namespace {
+
+int g_failures = 0;
+int g_checks = 0;
+
+void check(const bool ok, const char *const what)
+{
+    ++g_checks;
+    std::printf("%s  %s\n", ok ? "PASS" : "FAIL", what);
+    if (!ok) {
+        ++g_failures;
+    }
+}
+
+constexpr char IAC = '\xff';
+constexpr char WILL = '\xfb';
+constexpr char DO = '\xfd';
+constexpr char SB = '\xfa';
+constexpr char SE = '\xf0';
+constexpr char GA = '\xf9';
+constexpr char GMCP = '\xc9';
+constexpr char COMPRESS2 = '\x56';
+
+std::string bytes(std::initializer_list<char> list)
+{
+    return std::string(list);
+}
+
+std::string gmcp(const std::string_view text)
+{
+    return bytes({IAC, SB, GMCP}) + std::string(text) + bytes({IAC, SE});
+}
+
+/// What fake MUME sends after the negotiation (core-check's check_offline.py session).
+std::string session(const int roomId)
+{
+    const std::string id = std::to_string(roomId);
+    std::string s;
+    s += "Welcome to the fake MUME (TestMumeCore).\r\n";
+    s += gmcp(R"(Char.Name {"name":"Tester","fullname":"Tester the Hobbit"})");
+    s += gmcp(R"(Char.Vitals {"hp":100,"maxhp":100,"mana":50,"maxmana":50,"mp":90,"maxmp":90})");
+    s += gmcp(R"(Room.Info {"id":)" + id
+              + R"(,"name":"The Prancing Pony","area":"Bree","environment":"building",)"
+                R"("exits":{"n":{"id":12346},"e":{"id":12347,"flags":["hidden"]}}})");
+    s += "<room><name>The Prancing Pony\r\n</name><description>The common room of the inn is "
+         "busy and loud.\r\n</description>A wooden barrel stands here.\r\n</room>"
+         "<exits>Exits: north, east.\r\n</exits>";
+    s += "<prompt>* HP:Fine&gt;</prompt>" + bytes({IAC, GA});
+    s += "\r\n<tell>Gandalf tells the group 'all west'</tell>\r\n";
+    s += "<prompt>* HP:Fine&gt;</prompt>" + bytes({IAC, GA});
+    return s;
+}
+
+struct Seen final
+{
+    std::vector<mmapper::MumeCore::Package> packages;
+
+    void take(mmapper::MumeCore &core)
+    {
+        for (auto &p : core.takePackages()) {
+            packages.push_back(std::move(p));
+        }
+    }
+    void clear() { packages.clear(); }
+
+    [[nodiscard]] bool has(const std::string_view name, const std::string_view needle = {}) const
+    {
+        for (const auto &p : packages) {
+            if (p.name == name && p.json.find(needle) != std::string::npos) {
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
+bool contains(const std::string_view hay, const std::string_view needle)
+{
+    return hay.find(needle) != std::string_view::npos;
+}
+
+#ifndef MMAPPER_NO_ZLIB
+std::string deflateAll(const std::string &in)
+{
+    z_stream stream{};
+    deflateInit(&stream, Z_DEFAULT_COMPRESSION);
+    std::string out(in.size() + 1024, '\0');
+    stream.next_in = reinterpret_cast<const Bytef *>(in.data());
+    stream.avail_in = static_cast<uInt>(in.size());
+    stream.next_out = reinterpret_cast<Bytef *>(out.data());
+    stream.avail_out = static_cast<uInt>(out.size());
+    deflate(&stream, Z_SYNC_FLUSH);
+    out.resize(out.size() - stream.avail_out);
+    deflateEnd(&stream);
+    return out;
+}
+#endif
+
+} // namespace
+
+int main()
+{
+    int64_t now = 50000;
+    mmapper::MumeCore core;
+    core.tick(now);
+    Seen seen;
+
+    // The game subscribes, as a WebSocket frontend would; that replays the state so far.
+    core.sendFromFrontend("Core.Hello", R"({"client":"TestMumeCore","version":"1"})");
+    core.sendFromFrontend("Core.Supports.Set",
+                          R"(["MMapper.Session 1","MMapper.Terminal 1","MMapper.Map 1",)"
+                          R"("MMapper.Log 1","MMapper.Weather 1","MMapper.Comm 1",)"
+                          R"("MMapper.Room 1","MMapper.Char 1","MMapper.Time 1","Room 1","Char 1"])");
+    seen.take(core);
+    check(seen.has("MMapper.Session.State", R"("role":"driving")"),
+          "subscribing replays Session.State: the in-process frontend drives");
+    check(seen.has("MMapper.Session.State", R"("upstream":"disconnected")"),
+          "Session.State says MUME is not connected yet");
+    check(seen.has("MMapper.Log.Rules"), "subscribing replays Log.Rules (the shipped defaults)");
+    seen.clear();
+
+    // The connection opens; MUME offers GMCP.
+    core.connected();
+    core.feedFromMud(bytes({IAC, WILL, GMCP}));
+    const std::string toMud = core.takeToMud();
+    check(contains(toMud, bytes({IAC, DO, GMCP})), "the core answers IAC DO GMCP");
+    check(contains(toMud, "Core.Hello"), "the core sends Core.Hello to MUME");
+    check(contains(toMud, "Core.Supports.Set"), "the core sends Core.Supports.Set to MUME");
+    check(contains(toMud, "MUME.Client.XML"), "the core asks MUME for XML (MUME.Client.XML)");
+    seen.take(core);
+    check(seen.has("MMapper.Session.State", R"("upstream":"connected")"),
+          "Session.State says MUME is connected");
+    seen.clear();
+
+    // The session, cut into pieces as a socket would read it.
+    const std::string first = session(12345);
+    for (size_t i = 0; i < first.size(); i += 37) {
+        core.feedFromMud(std::string_view(first).substr(i, 37));
+    }
+    now += 400; // past the Log's 250 ms window
+    core.tick(now);
+    seen.take(core);
+    check(seen.has("MMapper.Terminal.Output", "The Prancing Pony"),
+          "Terminal.Output carries the room's text");
+    check(seen.has("MMapper.Map.Position", R"("serverId":12345)"),
+          "Map.Position carries MUME's server id 12345");
+    check(seen.has("MMapper.Room.Contents", R"("serverId":12345)"),
+          "Room.Contents carries the server id 12345");
+    check(seen.has("MMapper.Log.Line", "Gandalf tells the group"), "Log.Line ranks the group tell");
+    check(seen.has("Char.Vitals"), "MUME's GMCP Char.Vitals is relayed");
+    check(!seen.has("MMapper.Time.State"), "no Time.State before the clock's first second");
+    seen.clear();
+
+    // A typed line goes to MUME.
+    core.typeLine("north");
+    check(contains(core.takeToMud(), "north"), "typeLine(\"north\") reaches the bytes to MUME");
+
+    // A frontend package in, and its reply.
+    core.sendFromFrontend("MMapper.Log.SetRule",
+                          R"({"requestId":"r1","rule":{"text":"all west","priority":7}})");
+    seen.take(core);
+    check(seen.has("MMapper.Log.RuleSaved", R"("ok":true)"), "Log.SetRule is answered RuleSaved ok");
+    check(seen.has("MMapper.Log.RuleSaved", R"("requestId":"r1")"), "RuleSaved names the request");
+    check(seen.has("MMapper.Log.Rules", R"("u1")"), "Log.Rules lists the user's rule u1");
+    seen.clear();
+
+    // The game clock runs off tick(): MMapper.Time.State arrives once a second has passed.
+    now += 1100;
+    core.tick(now);
+    seen.take(core);
+    check(seen.has("MMapper.Time.State"), "the clock's timer runs off tick(): Time.State");
+    seen.clear();
+
+    // MUME closes; a second connection, compressed with MCCP.
+    core.disconnected();
+    seen.take(core);
+    check(seen.has("MMapper.Session.State", R"("upstream":"disconnected")"),
+          "after disconnected(), Session.State says so");
+    seen.clear();
+#ifndef MMAPPER_NO_ZLIB
+    core.connected();
+    core.feedFromMud(bytes({IAC, WILL, GMCP, IAC, WILL, COMPRESS2}));
+    const std::string toMud2 = core.takeToMud();
+    check(contains(toMud2, bytes({IAC, DO, COMPRESS2})), "the core answers IAC DO COMPRESS2");
+    check(contains(toMud2, "Core.Hello"), "the second connection negotiates GMCP again");
+    const std::string compressed = bytes({IAC, SB, COMPRESS2, IAC, SE})
+                                   + deflateAll(session(12350));
+    for (size_t i = 0; i < compressed.size(); i += 53) {
+        core.feedFromMud(std::string_view(compressed).substr(i, 53));
+    }
+    now += 400;
+    core.tick(now);
+    seen.take(core);
+    check(seen.has("MMapper.Map.Position", R"("serverId":12350)"),
+          "MCCP: Map.Position carries the server id 12350");
+    check(seen.has("MMapper.Terminal.Output", "Gandalf tells the group"),
+          "MCCP: Terminal.Output carries the inflated text");
+#endif
+
+    for (const std::string &line : core.takeLog()) {
+        std::printf("log: %s\n", line.c_str());
+    }
+    std::printf("%d checks, %d failed\n", g_checks, g_failures);
+    return g_failures == 0 ? 0 : 1;
+}

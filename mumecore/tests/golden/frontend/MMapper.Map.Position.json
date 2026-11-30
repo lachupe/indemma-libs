@@ -1,0 +1,17 @@
+{
+    "package": "MMapper.Map.Position",
+    "payload": {
+        "area": "The Shire",
+        "exits": {
+            "e": {
+                "hidden": true
+            },
+            "n": {
+                "serverId": 812346
+            }
+        },
+        "name": "A forest path",
+        "serverId": 812345,
+        "terrain": "FOREST"
+    }
+}
