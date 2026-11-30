@@ -6,11 +6,9 @@
 #include "../global/Signal2.h"
 #include "../global/macros.h"
 #include "../map/roomid.h"
-#include "FrontendLoginMemory.h"
 #include "FrontendPeer.h"
 #include "FrontendSession.h"
 #include "FrontendSync.h"
-#include "ImportantLog.h"
 #include "mumeproto/CommandRunner.h"
 #include "mumeproto/FrontendMessages.h"
 #include "mumeproto/FrontendPublishers.h"
@@ -18,6 +16,8 @@
 #include "mumeproto/FrontendSubscriptions.h"
 #include "mumeproto/GmcpMessage.h"
 #include "mumeproto/Host.h"
+#include "mumeproto/ImportantLog.h"
+#include "mumeproto/LoginMemory.h"
 #include "mumeproto/RoomPosition.h"
 #include "mumeproto/mumemoment.h"
 #include "mumetext/LoginLines.h"
@@ -141,6 +141,8 @@ private:
     /// MMapper.Session.RememberLogin: the login relayed while it was asked for, held until MUME
     /// accepts it and then kept in memory as MMapper's auto-login for this run.
     LoginMemory m_loginMemory;
+    /// The user's Log rules as last kept (saveUserRules()), MMapper's format; empty for none.
+    QByteArray m_userRules;
 
     /// Where MUME said the player is at the last room display, with the sync's answer then: the
     /// room MMapper.Map.Position named, replayed to a frontend that subscribes later, and the room
@@ -192,6 +194,15 @@ public:
 public:
     /// mumeproto::FrontendHost: the room MUME said the player is in. No map, so no map identity.
     NODISCARD std::optional<mumeproto::HostRoom> currentRoom() const final { return m_room; }
+    /// mumeproto::FrontendHost: the auto-login in the configuration, in memory for this run (the
+    /// core writes no settings); a pass phrase can always be kept there.
+    NODISCARD mumeproto::HostAccount account() const final;
+    NODISCARD bool keychainAvailable() const final { return true; }
+    void saveAccount(const mumeproto::HostAccount &account, std::optional<QString> passPhrase) final;
+    /// mumeproto::FrontendHost: the user's Log rules, in memory for this run (the game keeps
+    /// them, and sends them again at each start).
+    NODISCARD mumeproto::HostUserRules loadUserRules() final;
+    NODISCARD bool saveUserRules(const QJsonObject &json, QString *error) final;
 
 signals:
     void sig_log(const QString &mod, const QString &msg);

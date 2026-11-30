@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
-// What mumeproto asks of the MMapper build it runs in (FEAT.423 step 5c, docs/mumeproto-design.md,
-// "Proposal" 3): the room the player stands in and the map that is loaded. The GUI answers from its
-// map (every field); the core has no map, and answers with what MUME said, plus its position sync.
+// What mumeproto asks of the MMapper build it runs in (FEAT.423 steps 5c and 5d,
+// docs/mumeproto-design.md, "Proposal" 3): the room the player stands in and the map that is loaded
+// (the GUI answers from its map, every field; the core has no map, and answers with what MUME said,
+// plus its position sync), MMapper's own auto-login (the GUI's configuration and keychain, the
+// core's memory) and the user's Log rules (a file beside the GUI's settings, the core's memory).
 
 #include "global/EnumIndexedArray.h"
 #include "global/macros.h"
@@ -15,6 +17,7 @@
 #include <cstdint>
 #include <optional>
 
+#include <QByteArray>
 #include <QJsonObject>
 #include <QString>
 
@@ -108,8 +111,33 @@ struct NODISCARD MapIdentity final
     qint64 generation = 0;
 };
 
-/// The host interface: one small class each build implements (the GUI over its map, the core over
-/// what MUME said). The account and the user's rule storage join it in step 5d.
+/// MMapper's own auto-login as the host keeps it (MMapper.Session.RememberLogin, LoginMemory): the
+/// GUI's configuration (Preferences > General, the pass phrase in the system keychain), the core's
+/// configuration in memory for this run. Never the pass phrase itself.
+struct NODISCARD HostAccount final
+{
+    QString name;
+    /// A pass phrase is stored for it.
+    bool passwordStored = false;
+    /// MMapper logs in to it by itself.
+    bool rememberLogin = false;
+};
+
+/// The user's Log rules as the host last kept them (LogRuleSet, MMapper.Log.SetRule).
+struct NODISCARD HostUserRules final
+{
+    /// The rules in MMapper's own format ({"version", "disabled", "rules"}); empty for none kept.
+    QByteArray json;
+    /// Why what is kept could not be read; empty when it was. What cannot be read is left as it
+    /// is: edits are refused (`unwritable`) rather than overwrite it.
+    QString unreadable;
+    /// Where they are kept, as MMapper.Log.Rules' `file` says it: the GUI's file; nullopt for
+    /// the core, which keeps them in memory.
+    std::optional<QString> file;
+};
+
+/// The host interface: one small class each build implements (the GUI over its map, its
+/// configuration and its files; the core over what MUME said, and memory).
 class NODISCARD FrontendHost
 {
 public:
@@ -121,6 +149,25 @@ public:
 
     /// The map the host has loaded. The GUI gives it; the core has none.
     NODISCARD virtual std::optional<MapIdentity> mapIdentity() const { return std::nullopt; }
+
+public:
+    /// MMapper's auto-login as it is kept now.
+    NODISCARD virtual HostAccount account() const = 0;
+    /// Whether the host can keep a pass phrase at all: the GUI with its keychain (a build with
+    /// WITH_QTKEYCHAIN=OFF cannot), the core always (in memory, for this run).
+    NODISCARD virtual bool keychainAvailable() const = 0;
+    /// Keeps `account` as MMapper's auto-login. With `passPhrase` the pass phrase is stored too;
+    /// the GUI's keychain answers later, and the host then tells LoginMemory how it went
+    /// (stored(), failed()) and publishes MMapper.Session.State. Without it only the name and the
+    /// flags change: turning the auto-login off leaves the GUI's keychain entry (Preferences >
+    /// General manages it) and drops the core's pass phrase.
+    virtual void saveAccount(const HostAccount &account, std::optional<QString> passPhrase) = 0;
+
+    /// The user's Log rules as last kept (none on a first start).
+    NODISCARD virtual HostUserRules loadUserRules() = 0;
+    /// Keeps the user's Log rules, MMapper's format. False, with `error` set, when they could
+    /// not be kept (MMapper.Log.RuleSaved `unwritable`).
+    NODISCARD virtual bool saveUserRules(const QJsonObject &json, QString *error) = 0;
 };
 
 } // namespace mumeproto

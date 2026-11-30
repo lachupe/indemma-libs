@@ -3,10 +3,11 @@
 
 #include "TestLogRules.h"
 
-#include "../../mumeproto/tests/TradeReaders.h"
-#include "../src/frontend/ImportantLog.h"
-#include "../src/frontend/LogRules.h"
+#include "TestHost.h"
+#include "TradeReaders.h"
 #include "mumeproto/GmcpMessage.h"
+#include "mumeproto/ImportantLog.h"
+#include "mumeproto/LogRules.h"
 #include "mumeproto/gameobserver.h"
 #include "mumetext/CharLines.h"
 #include "mumetext/ChunkFrame.h"
@@ -75,6 +76,18 @@ NODISCARD QJsonObject payloadOf(const GmcpMessage &msg)
 NODISCARD GmcpMessage gmcp(const char *const raw)
 {
     return GmcpMessage::fromRawBytes(QByteArray{raw});
+}
+
+/// The user layer kept in `host` (TestHost::saveUserRules()), with `host` keeping the edits.
+void loadUser(LogRuleSet &rules, TestHost &host)
+{
+    mumeproto::HostUserRules kept = host.loadUserRules();
+    rules.loadUser(kept.json,
+                   kept.unreadable,
+                   kept.file,
+                   [&host](const QJsonObject &json, QString *const error) {
+                       return host.saveUserRules(json, error);
+                   });
 }
 
 /// The readers as MumeXmlParser::parse() drives them, and the record it makes of each chunk:
@@ -205,6 +218,7 @@ void TestLogRules::templateTest()
 
 void TestLogRules::precedenceTest()
 {
+    TestHost host;
     LogRuleSet rules;
     QVERIFY(rules.loadDefaults(rulesDoc(R"([
         {"id":"d.say","tags":["comm.say"],"priority":6},
@@ -214,6 +228,7 @@ void TestLogRules::precedenceTest()
         {"id":"d.newer","text":"<N> says '<Q>'","priority":4},
         {"id":"d.regex","regex":"tells the group","priority":8},
         {"id":"d.not","tags":["comm"],"notTags":["comm.say"],"priority":1}])")));
+    loadUser(rules, host);
     const QStringList say{QStringLiteral("comm"), QStringLiteral("comm.say")};
     const LogContext calm;
     LogContext fight;
@@ -306,8 +321,9 @@ void TestLogRules::whenTest()
 
 void TestLogRules::sunriseTest()
 {
-    // Whether the room is outdoors is the frontend's to know: a rule that asks for it is
-    // ranked as if it did not, so the troll's sunrise reaches the frontend at its priority.
+    // Whether the room is outdoors is the game's to know (FEAT.423 decision 4): a rule that asks
+    // for it is ranked as if it did not, in both builds, so the troll's sunrise reaches the game
+    // at its priority, and the rule is not inactive.
     LogRuleSet rules;
     QVERIFY(rules.loadDefaults(rulesDoc(R"([
         {"id":"d.sun","text":"The sun rises in the east.","priority":3},
@@ -324,10 +340,16 @@ void TestLogRules::sunriseTest()
     QCOMPARE(rules.classify(lineOf("The sun rises in the east."), elf).priority, 3);
     // A race not known yet is no troll.
     QCOMPARE(rules.classify(lineOf("The sun rises in the east."), LogContext{}).priority, 3);
+    // `outdoors` must still be a boolean.
+    QVERIFY(!rules
+                 .setRule(object(R"({"text":"Hot.","priority":1,"when":{"outdoors":"yes"}})"),
+                          QStringLiteral("x"))
+                 .ok);
 
     // Through the Log: the race from Char.StatusVars.
+    TestHost host;
     std::vector<GmcpMessage> sent;
-    ImportantLog log{[&sent](const GmcpMessage &msg) { sent.push_back(msg); }};
+    ImportantLog log{[&sent](const GmcpMessage &msg) { sent.push_back(msg); }, host};
     log.loadDefaults(rulesDoc(R"([
         {"id":"d.sun.troll","text":"The sun rises in the east.",
          "when":{"race":["troll"],"outdoors":true},"priority":10,"route":"screen"}])"));
@@ -337,16 +359,17 @@ void TestLogRules::sunriseTest()
     facts.text = facts.plain;
     facts.tags.insert(LineTagEnum::TEXT);
     log.receiveFacts(facts);
-    log.receivePrompt();
     QCOMPARE(sent.size(), size_t{1});
     QCOMPARE(payloadOf(sent.back())["priority"].toInt(), 10);
     QCOMPARE(payloadOf(sent.back())["route"].toString(), QStringLiteral("screen"));
+    QCOMPARE(payloadOf(sent.back())["rule"].toString(), QStringLiteral("d.sun.troll"));
 }
 
 void TestLogRules::hpDropTest()
 {
+    TestHost host;
     std::vector<GmcpMessage> sent;
-    ImportantLog log{[&sent](const GmcpMessage &msg) { sent.push_back(msg); }};
+    ImportantLog log{[&sent](const GmcpMessage &msg) { sent.push_back(msg); }, host};
     log.loadDefaults(rulesDoc(R"([
         {"id":"d.drop","tags":["text"],"when":{"hpDrop":0.3},"priority":9}])"));
     LineFacts facts;
@@ -356,35 +379,60 @@ void TestLogRules::hpDropTest()
 
     log.receiveGmcp(gmcp(R"(Char.Vitals {"hp":100,"maxhp":100})"));
     log.receivePrompt();
-    // The line comes first, the hit points it cost after it, before the prompt: the window is
-    // ranked at the prompt, with the whole loss.
-    log.receiveFacts(facts);
+    // Each line is ranked as it comes, with the hit points known then, measured from the last
+    // prompt: a loss told after the line is the next line's.
     log.receiveGmcp(gmcp(R"(Char.Vitals {"hp":50})"));
-    QVERIFY(sent.empty());
-    log.receivePrompt();
+    log.receiveFacts(facts);
     QCOMPARE(sent.size(), size_t{1});
     QCOMPARE(payloadOf(sent.back())["priority"].toInt(), 9);
     QCOMPARE(payloadOf(sent.back())["rule"].toString(), QStringLiteral("d.drop"));
-    // Measured from the previous prompt: a small loss now.
-    log.receiveFacts(facts);
-    log.receiveGmcp(gmcp(R"(Char.Vitals {"hp":45})"));
     log.receivePrompt();
+    // Measured from the previous prompt: a small loss now.
+    log.receiveGmcp(gmcp(R"(Char.Vitals {"hp":45})"));
+    log.receiveFacts(facts);
+    QCOMPARE(sent.size(), size_t{2});
     QCOMPARE(payloadOf(sent.back())["priority"].toInt(), 2);
     QVERIFY(payloadOf(sent.back())["rule"].isNull());
-    // The window also closes by itself, on the core's clock (CoreTimer).
-    core_timers::advanceTo(core_timers::now());
-    log.receiveFacts(facts);
-    core_timers::advanceTo(core_timers::now() + 200);
+}
+
+void TestLogRules::rankedAtOnceTest()
+{
+    // No batching window (FEAT.423 decision 5): each line goes out as it is ranked, without a
+    // prompt, a pager or a wait; a line ranked 0 does not, and still counts in `seq`.
+    TestHost host;
+    std::vector<GmcpMessage> sent;
+    ImportantLog log{[&sent](const GmcpMessage &msg) { sent.push_back(msg); }, host};
+    log.loadDefaults(rulesDoc(R"([{"id":"d.ok","text":"Ok.","priority":0}])"));
+    const auto facts = [](const char *const plain) {
+        LineFacts one;
+        one.plain = QString::fromUtf8(plain);
+        one.text = one.plain;
+        one.tags.insert(LineTagEnum::TEXT);
+        return one;
+    };
+    log.receiveFacts(facts("A crow caws."));
+    QCOMPARE(sent.size(), size_t{1});
+    QCOMPARE(payloadOf(sent.back())["seq"].toInt(), 1);
+    log.receiveFacts(facts("Ok."));
+    QCOMPARE(sent.size(), size_t{1});
+    log.receiveFacts(facts("A wolf howls."));
     QCOMPARE(sent.size(), size_t{2});
-    core_timers::advanceTo(core_timers::now() + 100);
+    QCOMPARE(payloadOf(sent.back())["seq"].toInt(), 3);
+    QCOMPARE(payloadOf(sent.back())["plain"].toString(), QStringLiteral("A wolf howls."));
+    // MUME's pager line itself is ranked like any other, and closes nothing.
+    LineFacts pager = facts("[ Return to continue, (q)uit, (r)efresh, (b)ack, or page number ]");
+    pager.tags.insert(LineTagEnum::PAGER);
+    log.receiveFacts(pager);
     QCOMPARE(sent.size(), size_t{3});
 }
 
 void TestLogRules::errorCodesTest()
 {
     const QString now = QStringLiteral("2026-10-10T21:04:00Z");
+    TestHost host;
     LogRuleSet rules;
     QVERIFY(rules.loadDefaults(rulesDoc("[]")));
+    loadUser(rules, host);
     for (const char *const bad : {R"({"text":"Ok."})",
                                   R"({"text":"Ok.","priority":11})",
                                   R"({"text":"Ok.","priority":2.5})",
@@ -401,10 +449,43 @@ void TestLogRules::errorCodesTest()
         QCOMPARE(edit.error, QStringLiteral("invalid-rule"));
     }
     QCOMPARE(rules.deleteRule(QStringLiteral("d.none")).error, QStringLiteral("invalid-rule"));
+    QCOMPARE(host.rulesSaved, 0);
+
+    // Storage that cannot keep them (the GUI's file in a folder that is a file).
+    TestHost full;
+    full.refuse = QStringLiteral("Cannot make the folder");
+    LogRuleSet stuck;
+    QVERIFY(stuck.loadDefaults(rulesDoc(R"([{"id":"d.ok","text":"Ok.","priority":0}])")));
+    loadUser(stuck, full);
+    const auto unwritable = stuck.setRule(object(R"({"text":"Ok.","priority":1})"), now);
+    QCOMPARE(unwritable.error, QStringLiteral("unwritable"));
+    QCOMPARE(unwritable.message, QStringLiteral("Cannot make the folder"));
+    QVERIFY(stuck.userRules().empty());
+    QCOMPARE(stuck.deleteRule(QStringLiteral("d.ok")).error, QStringLiteral("unwritable"));
+    QVERIFY(stuck.disabled().isEmpty());
+
+    // A newer file.
+    TestHost newer;
+    newer.rules.json = R"({"version":2,"rules":[]})";
+    LogRuleSet future;
+    loadUser(future, newer);
+    QCOMPARE(future.setRule(object(R"({"text":"Ok.","priority":1})"), now).error,
+             QStringLiteral("newer-file"));
+    QCOMPARE(future.deleteRule(QStringLiteral("u1")).error, QStringLiteral("newer-file"));
 
     // And the same through the package, with the request's id.
-    ImportantLog log{[](const GmcpMessage &) {}};
+    ImportantLog log{[](const GmcpMessage &) {}, full};
     log.loadDefaults(rulesDoc("[]"));
+    log.loadUserRules();
+    const auto reply = log.handle(
+        gmcp(R"(MMapper.Log.SetRule {"requestId":"r5","rule":{"text":"Ok.","priority":1}})"), true);
+    QCOMPARE(reply.toClient.size(), size_t{1});
+    const QJsonObject saved = payloadOf(reply.toClient.front());
+    QCOMPARE(reply.toClient.front().getName().toQString(), QStringLiteral("MMapper.Log.RuleSaved"));
+    QCOMPARE(saved["requestId"].toString(), QStringLiteral("r5"));
+    QCOMPARE(saved["ok"].toBool(), false);
+    QCOMPARE(saved["error"].toString(), QStringLiteral("unwritable"));
+    QVERIFY(!reply.rulesChanged);
     const auto invalid
         = log.handle(gmcp(R"(MMapper.Log.SetRule {"requestId":"r6","rule":{"priority":1}})"), true);
     QCOMPARE(payloadOf(invalid.toClient.front())["error"].toString(),
@@ -412,35 +493,111 @@ void TestLogRules::errorCodesTest()
     QCOMPARE(payloadOf(invalid.toClient.front())["requestId"].toString(), QStringLiteral("r6"));
 }
 
-void TestLogRules::userRulesTest()
+void TestLogRules::saveLoadTest()
 {
-    // The user's rules live in memory only: what the frontend set is what Log.Rules says.
+    // The user's layer is kept where the host keeps it, in MMapper's format, after every edit;
+    // a host that kept it gives it back at the next start.
+    TestHost host;
+    host.rules.file = QStringLiteral("/somewhere/MMapper-log-rules.json");
+    const QByteArray defaults = rulesDoc(R"([{"id":"d.ok","text":"Ok.","priority":0}])");
     LogRuleSet rules;
-    QVERIFY(rules.loadDefaults(rulesDoc(R"([{"id":"d.ok","text":"Ok.","priority":0}])")));
+    QVERIFY(rules.loadDefaults(defaults));
+    loadUser(rules, host);
     QVERIFY(
         rules
             .setRule(object(R"({"text":"<N> pats you on the head.","priority":1,"note":"kept"})"),
                      QStringLiteral("2026-10-10T21:04:00Z"))
             .ok);
+    QCOMPARE(host.rulesSaved, 1);
     QVERIFY(rules
                 .setRule(object(R"({"tags":["comm.social"],"priority":0,"when":{"grouped":true}})"),
                          QStringLiteral("2026-10-10T21:05:00Z"))
                 .ok);
     QVERIFY(rules.deleteRule(QStringLiteral("d.ok")).ok);
+    QCOMPARE(host.rulesSaved, 3);
 
-    const QJsonObject json = rules.toRulesJson();
-    QVERIFY(!json.contains(QStringLiteral("file")));
-    QCOMPARE(json["disabled"].toArray().size(), 1);
-    QCOMPARE(json["user"].toArray().size(), 2);
-    const QJsonObject first = json["user"].toArray().at(0).toObject();
+    const QJsonObject file = QJsonDocument::fromJson(host.rules.json).object();
+    QCOMPARE(file["version"].toInt(), 1);
+    QCOMPARE(file["disabled"].toArray().size(), 1);
+    QCOMPARE(file["rules"].toArray().size(), 2);
+    const QJsonObject first = file["rules"].toArray().at(0).toObject();
     QCOMPARE(first["id"].toString(), QStringLiteral("u1"));
     QCOMPARE(first["created"].toString(), QStringLiteral("2026-10-10T21:04:00Z"));
     QCOMPARE(first["note"].toString(), QStringLiteral("kept"));
-    QCOMPARE(rules.classify(lineOf("Kili pats you on the head."), LogContext{}).priority, 1);
-    QCOMPARE(rules.classify(lineOf("Ok."), LogContext{}).priority, 2);
+    // MMapper.Log.Rules names where they are kept, where the host has a file.
+    QCOMPARE(rules.toRulesJson()["file"].toString(),
+             QStringLiteral("/somewhere/MMapper-log-rules.json"));
+
+    LogRuleSet again;
+    QVERIFY(again.loadDefaults(defaults));
+    loadUser(again, host);
+    QCOMPARE(again.userRules().size(), size_t{2});
+    QCOMPARE(again.userRules().at(1).id, QStringLiteral("u2"));
+    QCOMPARE(again.disabled(), QStringList{QStringLiteral("d.ok")});
+    QCOMPARE(again.toRulesJson()["user"].toArray(), rules.toRulesJson()["user"].toArray());
+    QCOMPARE(again.classify(lineOf("Kili pats you on the head."), LogContext{}).priority, 1);
+    QCOMPARE(again.classify(lineOf("Ok."), LogContext{}).priority, 2);
     // The next rule is named after the highest.
-    QCOMPARE(rules.setRule(object(R"({"text":"Ok.","priority":3})"), QStringLiteral("x")).id,
+    QCOMPARE(again.setRule(object(R"({"text":"Ok.","priority":3})"), QStringLiteral("x")).id,
              QStringLiteral("u3"));
+
+    // A host without a file (the core) keeps them in memory: no `file` in Log.Rules, and a
+    // layer set without any storage stays in memory too.
+    TestHost core;
+    LogRuleSet memory;
+    QVERIFY(memory.loadDefaults(defaults));
+    loadUser(memory, core);
+    QVERIFY(memory.setRule(object(R"({"text":"Ok.","priority":3})"), QStringLiteral("x")).ok);
+    QVERIFY(!memory.toRulesJson().contains(QStringLiteral("file")));
+    LogRuleSet bare;
+    QVERIFY(bare.loadDefaults(defaults));
+    QVERIFY(bare.setRule(object(R"({"text":"Ok.","priority":3})"), QStringLiteral("x")).ok);
+    QCOMPARE(bare.userRules().size(), size_t{1});
+    QVERIFY(!bare.toRulesJson().contains(QStringLiteral("file")));
+}
+
+void TestLogRules::newerFileTest()
+{
+    const QByteArray future
+        = R"({"version":2,"future":true,"rules":[{"id":"u1","text":"Ok.","priority":5}]})";
+    TestHost host;
+    host.rules.json = future;
+    LogRuleSet rules;
+    QVERIFY(rules.loadDefaults(rulesDoc(R"([{"id":"d.ok","text":"Ok.","priority":0}])")));
+    loadUser(rules, host);
+    QVERIFY(rules.newerFile());
+    // Read and used...
+    QCOMPARE(rules.classify(lineOf("Ok."), LogContext{}).priority, 5);
+    QCOMPARE(rules.toRulesJson()["fileVersion"].toInt(), 2);
+    // ...and never written.
+    QCOMPARE(rules.setRule(object(R"({"text":"Hi.","priority":1})"), QStringLiteral("x")).error,
+             QStringLiteral("newer-file"));
+    QCOMPARE(rules.deleteRule(QStringLiteral("d.ok")).error, QStringLiteral("newer-file"));
+    QCOMPARE(host.rules.json, future);
+    QCOMPARE(host.rulesSaved, 0);
+}
+
+void TestLogRules::unreadableTest()
+{
+    // Kept rules that cannot be read, by the host or as JSON, are left as they are: edits are
+    // refused rather than overwrite them.
+    for (const bool byHost : {true, false}) {
+        TestHost host;
+        if (byHost) {
+            host.rules.unreadable = QStringLiteral("Permission denied");
+        } else {
+            host.rules.json = "{not json";
+        }
+        LogRuleSet rules;
+        QVERIFY(rules.loadDefaults(rulesDoc(R"([{"id":"d.ok","text":"Ok.","priority":0}])")));
+        loadUser(rules, host);
+        QVERIFY(rules.userRules().empty());
+        const auto edit = rules.setRule(object(R"({"text":"Hi.","priority":1})"),
+                                        QStringLiteral("x"));
+        QCOMPARE(edit.error, QStringLiteral("unwritable"));
+        QCOMPARE(rules.deleteRule(QStringLiteral("d.ok")).error, QStringLiteral("unwritable"));
+        QCOMPARE(host.rulesSaved, 0);
+    }
 }
 
 void TestLogRules::suggestTest()
@@ -821,7 +978,8 @@ void TestLogRules::examineEquipmentTest()
         tagging.line(QString{});
         tagging.prompt();
         std::vector<GmcpMessage> sent;
-        ImportantLog log{[&sent](const GmcpMessage &msg) { sent.push_back(msg); }};
+        TestHost host;
+        ImportantLog log{[&sent](const GmcpMessage &msg) { sent.push_back(msg); }, host};
         log.loadDefaults(defaults);
         if (group != nullptr) {
             log.receiveGmcp(gmcp(QStringLiteral(R"(Group.Set [{"id":1,"name":"Ugluk","type":"you"},)"

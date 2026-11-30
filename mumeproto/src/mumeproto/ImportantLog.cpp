@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
-#include "ImportantLog.h"
+#include "mumeproto/ImportantLog.h"
 
 #include "mumeproto/FrontendMessages.h"
+#include "mumeproto/Host.h"
 
 #include <utility>
 
@@ -12,6 +13,14 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QRegularExpression>
+
+// Outside any namespace, as Q_INIT_RESOURCE needs: the shipped Log rules (:/log/rules.json) live
+// in mumeproto's resources (resources/mumeproto.qrc), which nothing else would pull in from the
+// static library.
+static void initMumeprotoResources()
+{
+    Q_INIT_RESOURCE(mumeproto);
+}
 
 namespace {
 
@@ -56,19 +65,17 @@ NODISCARD QStringList starredNames(const QString &plain)
 
 } // namespace
 
-ImportantLog::ImportantLog(Publish publish)
+ImportantLog::ImportantLog(Publish publish, mumeproto::FrontendHost &host)
     : m_publish{std::move(publish)}
+    , m_host{host}
     , m_nowMs{[]() { return QDateTime::currentMSecsSinceEpoch(); }}
-{
-    m_timer.setSingleShot(true);
-    m_timer.setInterval(WINDOW_MS);
-    QObject::connect(&m_timer, &CoreTimer::timeout, [this]() { flush(); });
-}
+{}
 
 ImportantLog::~ImportantLog() = default;
 
 void ImportantLog::loadDefaults()
 {
+    initMumeprotoResources();
     QFile file{QStringLiteral(":/log/rules.json")};
     if (!file.open(QIODevice::ReadOnly)) {
         qWarning() << "[log] no default rules in the resources";
@@ -85,24 +92,50 @@ void ImportantLog::loadDefaults(const QByteArray &json)
     }
 }
 
+void ImportantLog::loadUserRules()
+{
+    mumeproto::HostUserRules kept = m_host.loadUserRules();
+    m_rules.loadUser(kept.json,
+                     kept.unreadable,
+                     std::move(kept.file),
+                     [this](const QJsonObject &json, QString *const error) {
+                         return m_host.saveUserRules(json, error);
+                     });
+}
+
 void ImportantLog::receiveFacts(const LineFacts &facts)
 {
     if (facts.tags.contains(LineTagEnum::COMBAT_BLOW) && facts.about == LineAboutEnum::YOU) {
         m_lastFightMs = m_nowMs();
     }
-    m_window.push_back(facts);
-    if (facts.tags.contains(LineTagEnum::PAGER)) {
-        flush();
+    LogLine line;
+    line.plain = facts.plain;
+    line.tags = facts.tags;
+    line.about = aboutOf(facts);
+    const LogResult result = m_rules.classify(line, context());
+    const QString route = logRouteName(result.route);
+    const QString ruleId = result.rule != nullptr ? result.rule->id : QString{};
+    ++m_seq;
+
+    m_recent.push_back(Ranked{facts.plain, facts.tags, facts.names, result.priority, route, ruleId});
+    while (m_recent.size() > KEPT_LINES) {
+        m_recent.pop_front();
+    }
+    if (result.priority <= 0) {
         return;
     }
-    if (!m_timer.isActive()) {
-        m_timer.start();
-    }
+    m_publish(frontend_messages::makeLogLine(m_seq,
+                                             facts.text,
+                                             facts.plain,
+                                             result.priority,
+                                             route,
+                                             facts.tags.names(),
+                                             line.about,
+                                             ruleId));
 }
 
 void ImportantLog::receivePrompt()
 {
-    flush();
     m_hpAtPrompt = m_hp;
 }
 
@@ -217,47 +250,8 @@ QString ImportantLog::aboutOf(const LineFacts &facts) const
     return QStringLiteral("other");
 }
 
-void ImportantLog::flush()
-{
-    m_timer.stop();
-    if (m_window.empty()) {
-        return;
-    }
-    const LogContext situation = context();
-    std::vector<LineFacts> window = std::exchange(m_window, {});
-    for (const LineFacts &facts : window) {
-        LogLine line;
-        line.plain = facts.plain;
-        line.tags = facts.tags;
-        line.about = aboutOf(facts);
-        const LogResult result = m_rules.classify(line, situation);
-        const QString route = logRouteName(result.route);
-        const QString ruleId = result.rule != nullptr ? result.rule->id : QString{};
-        ++m_seq;
-
-        m_recent.push_back(
-            Ranked{facts.plain, facts.tags, facts.names, result.priority, route, ruleId});
-        while (m_recent.size() > KEPT_LINES) {
-            m_recent.pop_front();
-        }
-        if (result.priority <= 0) {
-            continue;
-        }
-        m_publish(frontend_messages::makeLogLine(m_seq,
-                                                 facts.text,
-                                                 facts.plain,
-                                                 result.priority,
-                                                 route,
-                                                 facts.tags.names(),
-                                                 line.about,
-                                                 ruleId));
-    }
-}
-
 void ImportantLog::reset()
 {
-    m_timer.stop();
-    m_window.clear();
     m_lastFightMs.reset();
     m_group.clear();
     m_roomChars.clear();

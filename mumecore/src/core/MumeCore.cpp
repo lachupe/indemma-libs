@@ -22,13 +22,6 @@
 #include <QPointer>
 #include <QString>
 
-// Outside any namespace, as Q_INIT_RESOURCE needs: the shipped Log rules (:/log/rules.json) live
-// in the static library's resources, which nothing else would pull in.
-static void initCoreResources()
-{
-    Q_INIT_RESOURCE(core);
-}
-
 namespace {
 
 /// The embedding program as the driving frontend: its frames are queued for takePackages().
@@ -67,7 +60,6 @@ void enterCore()
 {
     thread_utils::setMainThreadWithoutApplication();
     setEnteredMain();
-    initCoreResources();
 }
 
 } // namespace

@@ -91,10 +91,11 @@ NODISCARD QString charAffectName(const QString &name);
 /// "bleeding" is kept although MUME never says it stopped: it is switched on by the player's
 /// own bleed lines (a CONDITION event with actor "you" and detail "bleeding", "You bleed from
 /// open wounds.", "You wish that your wounds would stop BLEEDING so much!"), each renewing it,
-/// and switched off when no such line came for BLEED_QUIET_SECONDS (see tick()), when a line
-/// says the player's wound is bound (bound up, securely bound, or bound without saying how
-/// well -- "poorly bound" leaves it on until it goes quiet), or when a `stat` or `info` lists
-/// no wound or only bound ones. `stat` never lists it, so its list does not drop it.
+/// and switched off when a line says the player's wound is bound (bound up, securely bound, or
+/// bound without saying how well -- "poorly bound" leaves it on), or when a `stat` or `info`
+/// lists no wound or only bound ones. `stat` never lists it, so its list does not drop it. It is
+/// never ended by time here: MUME never says the bleeding stopped, and the game decides when it
+/// has from `refreshed` (FEAT.423 decision 5; mume3d's CharAffects.BLEED_QUIET_SECONDS).
 ///
 /// Wounds are kept one entry per wound (name "wound", CharAffect::wound). Each `stat` (and each
 /// `info` with its effects list) replaces them (receiveWounds()). The lines that tend the
@@ -108,12 +109,6 @@ NODISCARD QString charAffectName(const QString &name);
 /// caller passes the time.
 class NODISCARD CharAffectsTracker final
 {
-public:
-    /// How long "bleeding" stays on after the last bleed line. MUME's interval between the
-    /// ticks of "You bleed from open wounds." was not measured; a minute and a half without one
-    /// is taken to mean the bleeding stopped.
-    static constexpr int64_t BLEED_QUIET_SECONDS = 90;
-
 private:
     std::vector<CharAffect> m_affects;
     /// Something has been told since the last reset, so that an empty list is a statement.
@@ -129,11 +124,6 @@ public:
     /// CharScore::wounds), which replace the known ones; no wound listed means none. Ends the
     /// bleeding when none is listed, or only bound ones. True when the list changed.
     NODISCARD bool receiveWounds(const QStringList &listed);
-    /// The clock moved on to `now` (unix seconds): ends the bleeding once it has been quiet for
-    /// BLEED_QUIET_SECONDS. True when the list changed.
-    NODISCARD bool tick(int64_t now);
-    /// When tick() would end the bleeding, unix seconds; nothing when no bleeding is kept.
-    NODISCARD std::optional<int64_t> bleedingEndsAt() const;
     /// In the order they became known.
     NODISCARD const std::vector<CharAffect> &affects() const { return m_affects; }
     /// For a new session, or when the character leaves the game.

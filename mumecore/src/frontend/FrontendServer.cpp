@@ -45,19 +45,19 @@ FrontendServer::FrontendServer(GameObserver &observer,
                [this](const GmcpMessage &msg) { publish(msg); },
                {},
                mumeproto::hostTimerFactory<CoreTimer>()}
-    , m_importantLog{[this](const GmcpMessage &msg) { publish(msg); }}
-    , m_publishers{observer, *this, *this, m_replay, mumeproto::hostTimerFactory<CoreTimer>()}
+    , m_importantLog{[this](const GmcpMessage &msg) { publish(msg); }, *this}
+    , m_publishers{observer, *this, *this, m_replay}
+    , m_loginMemory{*this}
 {
     // The prioritised Log: the shipped rules. The user's rules come from the driving frontend
     // (MMapper.Log.SetRule) and last for this run only.
     m_importantLog.loadDefaults();
+    m_importantLog.loadUserRules();
     log(QString("Log rules: %1 defaults").arg(m_importantLog.rules().defaultCount()));
     m_observer.sig2_lineFacts.connect(m_lifetime, [this](const LineFacts &facts) {
         m_importantLog.receiveFacts(facts);
     });
     m_observer.sig2_realPrompt.connect(m_lifetime, [this]() { m_importantLog.receivePrompt(); });
-    m_observer.sig2_pager.connect(m_lifetime,
-                                  [this](const PagerLine &) { m_importantLog.receivePager(); });
 
     // The viewer setting is in MMapper.Session.State.
     m_runner.setViewerChanged([this]() { publishSessionState(); });
@@ -258,17 +258,15 @@ void FrontendServer::releaseSession()
 
 GmcpMessage FrontendServer::sessionStateFor(const Client &client) const
 {
-    return frontend_messages::makeSessionState(
-        m_publishers.upstreamConnected(),
-        mapIdentity(),
-        m_publishers.echo(),
-        m_driver != nullptr && m_driver == client.socket,
-        m_observer.getGameState(),
-        m_runner.viewerState(),
-        m_publishers.loginPrompt(),
-        rememberedAccountName(getConfig().account.accountName,
-                              getConfig().account.accountPassword,
-                              getConfig().account.rememberLogin));
+    return frontend_messages::makeSessionState(m_publishers.upstreamConnected(),
+                                               mapIdentity(),
+                                               m_publishers.echo(),
+                                               m_driver != nullptr && m_driver == client.socket,
+                                               m_observer.getGameState(),
+                                               m_runner.viewerState(),
+                                               m_publishers.loginPrompt(),
+                                               m_loginMemory.rememberedAccount(),
+                                               m_loginMemory.unavailableReason());
 }
 
 void FrontendServer::handleInput(Client &client, const GmcpMessage &msg)
@@ -325,37 +323,60 @@ void FrontendServer::handleRememberLogin(Client &client, const GmcpMessage &msg)
                                             "with a boolean 'remember'"));
         return;
     }
-    m_loginMemory.setRequested(*remember);
+    // The core keeps a pass phrase in memory: remembering is never refused here.
+    std::ignore = m_loginMemory.setRequested(*remember);
     if (!*remember) {
-        // No more auto-login, and the pass phrase held for it is forgotten.
-        auto &account = setConfig().account;
-        if (account.rememberLogin) {
-            account.rememberLogin = false;
-            account.accountPassword = false;
-            account.password.fill(QLatin1Char(' '));
-            account.password.clear();
-            log("The frontend turned MMapper's auto-login off");
-        }
         publishSessionState();
     }
 }
 
 void FrontendServer::rememberAccepted()
 {
-    std::optional<LoginMemory::Credentials> accepted = m_loginMemory.takeAccepted();
-    if (!accepted.has_value()) {
-        return;
-    }
+    std::ignore = m_loginMemory.rememberAccepted();
+}
+
+mumeproto::HostAccount FrontendServer::account() const
+{
+    const auto &account = getConfig().account;
+    return mumeproto::HostAccount{account.accountName,
+                                  account.accountPassword,
+                                  account.rememberLogin};
+}
+
+void FrontendServer::saveAccount(const mumeproto::HostAccount &kept,
+                                 std::optional<QString> passPhrase)
+{
     // Kept in memory for this run only: the core backend writes no settings.
     auto &account = setConfig().account;
-    account.accountName = accepted->account;
-    account.password = accepted->passPhrase;
-    account.accountPassword = true;
-    account.rememberLogin = true;
-    accepted->passPhrase.fill(QLatin1Char(' '));
-    accepted->passPhrase.clear();
-    log(QString("Remembered the login of account '%1' for this run").arg(account.accountName));
-    publishSessionState();
+    account.accountName = kept.name;
+    account.rememberLogin = kept.rememberLogin;
+    if (passPhrase.has_value()) {
+        account.password = *passPhrase;
+        account.accountPassword = kept.passwordStored;
+        passPhrase->fill(QLatin1Char(' '));
+        passPhrase->clear();
+        log(QString("Remembered the login of account '%1' for this run").arg(account.accountName));
+        publishSessionState();
+    } else if (!kept.rememberLogin) {
+        // No more auto-login, and the pass phrase held for it is forgotten.
+        account.accountPassword = false;
+        account.password.fill(QLatin1Char(' '));
+        account.password.clear();
+        log("The frontend turned MMapper's auto-login off");
+    }
+}
+
+mumeproto::HostUserRules FrontendServer::loadUserRules()
+{
+    mumeproto::HostUserRules rules;
+    rules.json = m_userRules;
+    return rules;
+}
+
+bool FrontendServer::saveUserRules(const QJsonObject &json, QString *const /*error*/)
+{
+    m_userRules = QJsonDocument{json}.toJson(QJsonDocument::Compact);
+    return true;
 }
 
 void FrontendServer::handleTrade(Client &client, const GmcpMessage &msg)

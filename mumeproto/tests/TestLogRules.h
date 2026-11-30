@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
-#include "../src/global/macros.h"
+#include "global/macros.h"
 
 #include <QObject>
 
@@ -21,8 +21,11 @@ private Q_SLOTS:
     static void whenTest();
     static void sunriseTest();
     static void hpDropTest();
+    static void rankedAtOnceTest();
     static void errorCodesTest();
-    static void userRulesTest();
+    static void saveLoadTest();
+    static void newerFileTest();
+    static void unreadableTest();
     static void suggestTest();
     static void performanceTest();
     static void shippedDefaultsTest();

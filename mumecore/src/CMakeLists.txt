@@ -154,8 +154,6 @@ set(mmapper_SRCS
 list(APPEND mmapper_SRCS
         frontend/FrontendHostRoom.cpp
         frontend/FrontendHostRoom.h
-        frontend/FrontendLoginMemory.cpp
-        frontend/FrontendLoginMemory.h
         frontend/FrontendPeer.h
         frontend/FrontendServer.cpp
         frontend/FrontendSync.cpp
@@ -163,10 +161,6 @@ list(APPEND mmapper_SRCS
         frontend/FrontendServer.h
         frontend/FrontendSession.cpp
         frontend/FrontendSession.h
-        frontend/ImportantLog.cpp
-        frontend/ImportantLog.h
-        frontend/LogRules.cpp
-        frontend/LogRules.h
 )
 
 # The standalone mmapper-core: the network around the library.
@@ -187,8 +181,6 @@ if(WITH_FRONTEND)
         standalone/FrontendWebSocketServer.h
     )
 endif()
-
-qt_add_resources(mmapper_QRC resources/core.qrc)
 
 configure_file(global/Version.cpp.in ${CMAKE_CURRENT_BINARY_DIR}/Version.cpp)
 list(APPEND mmapper_SRCS "${CMAKE_CURRENT_BINARY_DIR}/Version.cpp")
@@ -229,7 +221,7 @@ add_library(mm_global STATIC ${mmapper_global_SRCS})
 add_library(mm_map STATIC ${mmapper_map_SRCS})
 
 # mumesync (FEAT.414), mumetext and mumeproto (FEAT.423) are mume3d-libs' own libraries beside this one.
-add_library(mumecore STATIC ${mmapper_SRCS} ${mmapper_QRC})
+add_library(mumecore STATIC ${mmapper_SRCS})
 # `#include "core/MumeCore.h"` for whoever links it.
 target_include_directories(mumecore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 

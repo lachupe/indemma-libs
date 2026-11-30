@@ -134,8 +134,6 @@ int main(int argc, char **argv)
     }
 
     QCoreApplication app(argc, argv);
-    // The shipped Log rules (:/log/rules.json) are in the core library's resources.
-    Q_INIT_RESOURCE(core);
     QCoreApplication::setApplicationName(QStringLiteral("mmapper-core"));
     QCoreApplication::setApplicationVersion(QString::fromUtf8(getMMapperVersion()));
 

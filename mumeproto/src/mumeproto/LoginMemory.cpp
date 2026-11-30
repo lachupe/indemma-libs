@@ -1,20 +1,56 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
-#include "FrontendLoginMemory.h"
+#include "mumeproto/LoginMemory.h"
 
 #include "mumeproto/GmcpMessage.h"
+
+#include <utility>
 
 #include <QJsonDocument>
 #include <QJsonObject>
 
-void LoginMemory::setRequested(const bool remember)
+LoginMemory::LoginMemory(mumeproto::FrontendHost &host)
+    : m_host{host}
+{}
+
+QString LoginMemory::unavailableReason() const
 {
-    m_requested = remember;
+    if (!m_host.keychainAvailable()) {
+        return QString::fromLatin1(NO_KEYCHAIN);
+    }
+    return m_failure;
+}
+
+QString LoginMemory::rememberedAccount() const
+{
+    const mumeproto::HostAccount account = m_host.account();
+    return rememberedAccountName(account.name,
+                                 account.passwordStored,
+                                 account.rememberLogin,
+                                 m_host.keychainAvailable());
+}
+
+bool LoginMemory::setRequested(const bool remember)
+{
     if (!remember) {
+        m_requested = false;
         m_account.clear();
         m_passPhrase.clear();
+        // No more auto-login.
+        mumeproto::HostAccount account = m_host.account();
+        if (account.rememberLogin) {
+            account.rememberLogin = false;
+            m_host.saveAccount(account, std::nullopt);
+        }
+        return true;
     }
+    if (!m_host.keychainAvailable()) {
+        m_requested = false;
+        return false;
+    }
+    m_requested = true;
+    return true;
 }
 
 void LoginMemory::noteSent(const LoginPromptKindEnum prompt, const QString &line)
@@ -61,6 +97,20 @@ std::optional<LoginMemory::Credentials> LoginMemory::takeAccepted()
     return taken;
 }
 
+bool LoginMemory::rememberAccepted()
+{
+    std::optional<Credentials> accepted = takeAccepted();
+    if (!accepted.has_value()) {
+        return false;
+    }
+    mumeproto::HostAccount account;
+    account.name = accepted->account;
+    account.passwordStored = true;
+    account.rememberLogin = true;
+    m_host.saveAccount(account, std::exchange(accepted->passPhrase, QString{}));
+    return true;
+}
+
 void LoginMemory::reset()
 {
     m_requested = false;
@@ -87,9 +137,10 @@ std::optional<bool> parseRememberLogin(const GmcpMessage &msg)
 
 QString rememberedAccountName(const QString &accountName,
                               const bool passwordStored,
-                              const bool rememberLogin)
+                              const bool rememberLogin,
+                              const bool keychainAvailable)
 {
-    if (!rememberLogin || !passwordStored) {
+    if (!keychainAvailable || !rememberLogin || !passwordStored) {
         return QString{};
     }
     return accountName.trimmed();

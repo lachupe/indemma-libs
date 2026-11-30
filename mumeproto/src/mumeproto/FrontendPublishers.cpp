@@ -33,22 +33,12 @@ PublisherTarget::~PublisherTarget() = default;
 FrontendPublishers::FrontendPublishers(GameObserver &observer,
                                        FrontendHost &host,
                                        PublisherTarget &target,
-                                       FrontendReplayState &replay,
-                                       const HostTimerFactory &timers)
+                                       FrontendReplayState &replay)
     : m_observer{observer}
     , m_host{host}
     , m_target{target}
     , m_replay{replay}
-{
-    // The bleeding ends when MUME has been quiet about it for a while: checked when that time
-    // comes (publishCharAffects() sets the timer), as well as at the player's next event.
-    m_bleedTimer = timers([this]() {
-        m_bleedTimer->stop(); // once
-        if (m_charAffects.tick(QDateTime::currentSecsSinceEpoch())) {
-            publishCharAffects();
-        }
-    });
-}
+{}
 
 FrontendPublishers::~FrontendPublishers() = default;
 
@@ -301,12 +291,6 @@ void FrontendPublishers::registerSessionHandlers()
 void FrontendPublishers::publishCharAffects()
 {
     m_target.publish(frontend_messages::makeCharAffects(m_charAffects.affects()));
-    if (const auto endsAt = m_charAffects.bleedingEndsAt()) {
-        const int64_t wait = std::max<int64_t>(*endsAt - QDateTime::currentSecsSinceEpoch(), 0);
-        m_bleedTimer->start(static_cast<int>(wait * 1000 + 100));
-    } else {
-        m_bleedTimer->stop();
-    }
 }
 
 void FrontendPublishers::onGroundChanged(const GroundState &ground)

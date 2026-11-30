@@ -54,8 +54,9 @@ src/frontend/FrontendPeer.h  one frontend, whatever carries its frames
 - **No QCoreApplication, no event loop, no threads**: everything happens inside the API calls.
   The library may still make QObjects and use Signal2 and direct Qt signal connections, which need
   neither.
-- **Resources**: the shipped Log rules (`:/log/rules.json`, `core.qrc`) are in the library;
-  `MumeCore` and `main()` call `Q_INIT_RESOURCE(core)`, which a static library needs.
+- **Resources**: the shipped Log rules (`:/log/rules.json`) are mumeproto's since FEAT.423 step 5d
+  (`mumeproto/resources/mumeproto.qrc`; `ImportantLog::loadDefaults()` calls
+  `Q_INIT_RESOURCE(mumeproto)`, which a static library needs). The core has no resources of its own.
 
 ### The API
 
@@ -386,7 +387,7 @@ conflicted. (Before the second cut: 45; the fork's own `mume3d` branch: 2.)
    - **Keychain/DBus**: gone (`WITH_QTKEYCHAIN`, `external/qtkeychain`,
      `cmake/FindQtKeychain.cmake`, `LICENSE.QTKEYCHAIN`, `NO_QTKEYCHAIN`). RememberLogin still
      works, in memory. `ldd mmapper-core`: Qt6 Core, Network, WebSockets; no keychain, no DBus.
-   - **Resources**: `core.qrc` holds only `log/rules.json` now (`:/log/rules.json`, read by
+   - **Resources** (until FEAT.423 step 5d moved it to mumeproto): `core.qrc` held only `log/rules.json` (`:/log/rules.json`, read by
      ImportantLog); it stays, as the simplest way to ship the defaults inside the binary.
    - **CMake/CI**: the GUI's ten workflows (AppImage, AppX, Flatpak, Snap, WASM, release,
      build-test, deploy-*) are deleted; the clang-format check and dependabot stay. `WITH_ZLIB`

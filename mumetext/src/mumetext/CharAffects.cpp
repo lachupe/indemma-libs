@@ -255,38 +255,16 @@ bool CharAffectsTracker::receiveWounds(const QStringList &listed)
     return changed;
 }
 
-bool CharAffectsTracker::tick(const int64_t now)
-{
-    const auto endsAt = bleedingEndsAt();
-    if (!endsAt.has_value() || now < *endsAt) {
-        return false;
-    }
-    return stopBleeding();
-}
-
-std::optional<int64_t> CharAffectsTracker::bleedingEndsAt() const
-{
-    for (const CharAffect &a : m_affects) {
-        if (a.name == g_bleeding) {
-            const auto last = a.refreshed.has_value() ? a.refreshed : a.since;
-            return last.value_or(0) + BLEED_QUIET_SECONDS;
-        }
-    }
-    return std::nullopt;
-}
-
 bool CharAffectsTracker::receiveEvent(const CombatEvent &event, const int64_t now)
 {
     if (event.actor != QStringLiteral("you")) {
         return false;
     }
-    // Quiet long enough, whatever this event is.
-    const bool ended = tick(now);
     if (event.kind == CombatKindEnum::CONDITION && event.detail == g_bleeding) {
-        return receiveBleed(now) || ended;
+        return receiveBleed(now);
     }
     if (event.kind == CombatKindEnum::AFFECT && event.detail == g_woundName) {
-        return receiveWoundLine(event.effect, now) || ended;
+        return receiveWoundLine(event.effect, now);
     }
     if (event.kind == CombatKindEnum::FLEE && event.phase == CombatPhaseEnum::ATTEMPT
         && event.text.startsWith(QStringLiteral("You flee head over heels"))) {
@@ -302,15 +280,15 @@ bool CharAffectsTracker::receiveEvent(const CombatEvent &event, const int64_t no
     CombatPhaseEnum phase = event.phase;
     if (event.kind == CombatKindEnum::CONDITION) {
         if (!isLastingCondition(event.detail)) {
-            return ended;
+            return false;
         }
         phase = CombatPhaseEnum::UP;
     } else if (event.kind != CombatKindEnum::AFFECT || event.detail == QStringLiteral("heal")) {
-        return ended;
+        return false;
     }
     const QString name = charAffectName(event.detail);
     if (name.isEmpty()) {
-        return ended;
+        return false;
     }
 
     CharAffect *const known = find(name);
@@ -318,7 +296,7 @@ bool CharAffectsTracker::receiveEvent(const CombatEvent &event, const int64_t no
     case CombatPhaseEnum::UP:
         if (known != nullptr && event.kind == CombatKindEnum::CONDITION) {
             // "You suddenly feel a terrible headache!" again: still poisoned, nothing new.
-            return ended;
+            return false;
         }
         if (known != nullptr) {
             known->since = now;
@@ -339,12 +317,12 @@ bool CharAffectsTracker::receiveEvent(const CombatEvent &event, const int64_t no
         break;
     case CombatPhaseEnum::DOWN:
         if (known == nullptr) {
-            return ended;
+            return false;
         }
         m_affects.erase(m_affects.begin() + (known - m_affects.data()));
         break;
     default:
-        return ended;
+        return false;
     }
     m_told = true;
     return true;

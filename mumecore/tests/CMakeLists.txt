@@ -94,14 +94,8 @@ if(TRUE)
     set(frontend_SRCS
         ../src/frontend/FrontendSync.cpp
         ../src/frontend/FrontendSync.h
-        ../src/frontend/FrontendLoginMemory.cpp
-        ../src/frontend/FrontendLoginMemory.h
         ../src/frontend/FrontendHostRoom.cpp
         ../src/frontend/FrontendHostRoom.h
-        ../src/frontend/ImportantLog.cpp
-        ../src/frontend/ImportantLog.h
-        ../src/frontend/LogRules.cpp
-        ../src/frontend/LogRules.h
         ../src/proxy/GmcpUtils.cpp
         ../src/proxy/GmcpUtils.h
         )
@@ -135,32 +129,8 @@ if(TRUE)
                  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../tools/protocol_vocab.py --check)
     endif()
 
-    # The prioritised Log: its rules, its situation, and the tags the parser's readers give
-    set(TestLogRules_SRCS
-        TestLogRules.cpp
-        TestLogRules.h
-        )
-    add_executable(TestLogRules ${TestLogRules_SRCS} ${frontend_SRCS})
-    add_dependencies(TestLogRules mm_test mm_global mm_map)
-    target_link_libraries(TestLogRules
-            mm_parser_lines
-            mm_map
-            mm_test
-            mm_global
-                Qt6::Test
-            coverage_config)
-    set_target_properties(
-      TestLogRules PROPERTIES
-      CXX_STANDARD 20
-      CXX_STANDARD_REQUIRED ON
-      CXX_EXTENSIONS OFF
-      COMPILE_FLAGS "${WARNING_FLAGS}"
-    )
-    target_compile_definitions(TestLogRules PRIVATE
-        MMAPPER_LOG_RULES_JSON="${PROJECT_SOURCE_DIR}/src/resources/log/rules.json")
-    add_test(NAME TestLogRules COMMAND TestLogRules)
-
-    # TestCommandRunner and TestTradeMessages are mumeproto's (mumeproto/tests).
+    # TestCommandRunner, TestTradeMessages, TestLogRules and TestLoginMemory are mumeproto's
+    # (mumeproto/tests).
 endif()
 
 # Global

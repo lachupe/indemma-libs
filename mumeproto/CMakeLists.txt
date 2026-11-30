@@ -8,8 +8,10 @@
 #   they share (FrontendJson.h);
 # - (5c) the host interface (Host.h: the room the player stands in, the loaded map), the Room,
 #   Session and Time builders, the single MMapper.Map.Position, and FrontendPublishers, the table
-#   from the observer's signals to the packages.
-# The clock's tick, the trade pacing and the bleeding's end run on the host's timer (HostTimer).
+#   from the observer's signals to the packages;
+# - (5d) the prioritised Log (LogRules, ImportantLog and the shipped rules, resources/log/rules.json)
+#   and LoginMemory, on the host's storage (Host.h: the account, the user's rules).
+# Two timers run on the host's timer (HostTimer): the clock's tick and the trade pacing.
 #
 # mumeproto is built on its host's MMapper foundation (global/, map/: Signal2, TaggedString,
 # JsonDoc, the room enums, ServerRoomId, ...), which both builds have; a copy here would define the
@@ -26,7 +28,10 @@ file(GLOB MUMEPROTO_SOURCES CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_LIST_DIR}/src/mumeproto/*.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/mumeproto/*.h)
 
-add_library(mumeproto STATIC ${MUMEPROTO_SOURCES})
+# The shipped Log rules, :/log/rules.json (ImportantLog::loadDefaults() initialises them).
+qt_add_resources(MUMEPROTO_QRC ${CMAKE_CURRENT_LIST_DIR}/resources/mumeproto.qrc)
+
+add_library(mumeproto STATIC ${MUMEPROTO_SOURCES} ${MUMEPROTO_QRC})
 add_library(mume3d::mumeproto ALIAS mumeproto)
 target_compile_features(mumeproto PUBLIC cxx_std_20)
 set_target_properties(mumeproto PROPERTIES
@@ -59,4 +64,13 @@ if(MUME3D_LIBS_TESTS)
                    ${T}/TradeReaders.h
                    ${MUMEPROTO_HOST_DIR}/parser/ObserverAdapters.cpp
                    ${MUMEPROTO_HOST_DIR}/parser/ObserverAdapters.h)
+    # The prioritised Log: its rules, its situation, the user's rules on the host's storage, and
+    # the tags the parser's readers give (the same glue as TestCommandRunner).
+    mumeproto_test(TestLogRules ${T}/TestLogRules.cpp ${T}/TestLogRules.h ${T}/TestHost.h
+                   ${MUMEPROTO_HOST_DIR}/parser/ObserverAdapters.cpp
+                   ${MUMEPROTO_HOST_DIR}/parser/ObserverAdapters.h)
+    target_compile_definitions(TestLogRules PRIVATE
+        MMAPPER_LOG_RULES_JSON="${CMAKE_CURRENT_LIST_DIR}/resources/log/rules.json")
+    # MMapper.Session.RememberLogin: the login held until MUME accepts it, then the host's.
+    mumeproto_test(TestLoginMemory ${T}/TestLoginMemory.cpp ${T}/TestLoginMemory.h ${T}/TestHost.h)
 endif()

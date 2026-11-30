@@ -7,7 +7,6 @@
 #include "global/macros.h"
 #include "mumeproto/GmcpMessage.h"
 #include "mumeproto/Host.h"
-#include "mumeproto/HostTimer.h"
 #include "mumeproto/gameobserver.h"
 #include "mumeproto/mumemoment.h"
 #include "mumetext/CharAffects.h"
@@ -28,7 +27,7 @@ namespace mumeproto {
 
 /// What the publishers need of the build's frontend server: its transport (every connected
 /// frontend, each with its subscriptions and terminal filter) and what is still the build's own
-/// until steps 5d and 5e (MMapper.Session.State per connection, LoginMemory).
+/// until step 5e (MMapper.Session.State per connection, the LoginMemory it owns).
 class NODISCARD PublisherTarget
 {
 public:
@@ -57,7 +56,10 @@ public:
 ///
 /// The room a package names is the host's (FrontendHost::currentRoom()). The build connects what
 /// it does on the same signals before start(), so that it runs first (Signal2 calls in the order
-/// connected): ImportantLog and LoginMemory (step 5d), and the core's position sync.
+/// connected): ImportantLog and LoginMemory, and the core's position sync.
+///
+/// It keeps no timer (FEAT.423 decision 5): MUME never says the bleeding stopped, and the game
+/// decides when it has, from the times in MMapper.Char.Affects.
 class NODISCARD FrontendPublishers final
 {
 private:
@@ -71,8 +73,6 @@ private:
     CharAffectsTracker m_charAffects;
     /// Hunger and thirst as the lines last said them (MMapper.Char.Needs).
     CharNeedsTracker m_charNeeds;
-    /// Fires when the bleeding kept in m_charAffects would end for lack of bleed lines.
-    std::unique_ptr<HostTimer> m_bleedTimer;
 
     bool m_upstreamConnected = false;
     bool m_echo = true;
@@ -95,8 +95,7 @@ public:
     FrontendPublishers(GameObserver &observer,
                        FrontendHost &host,
                        PublisherTarget &target,
-                       FrontendReplayState &replay,
-                       const HostTimerFactory &timers);
+                       FrontendReplayState &replay);
     ~FrontendPublishers();
     DELETE_CTORS_AND_ASSIGN_OPS(FrontendPublishers);
 

@@ -187,11 +187,12 @@ NODISCARD GmcpMessage makeCharLanguages(const CharLanguages &languages);
 /// - `{"name": "bleeding", "since": ..., "refreshed": ..., "source": "line"}`: the player is
 ///   bleeding. On at the player's first bleed line ("You bleed from open wounds.", "You wish
 ///   that your wounds would stop BLEEDING so much!", "You really wish that your wounds wouldn't
-///   BLEED so much!", "You bleed from your many wounds."), `refreshed` renewed by each one. MUME
-///   never says it stopped, so it goes when no bleed line came for 90 seconds
-///   (CharAffectsTracker::BLEED_QUIET_SECONDS), when a line says the player's wound is bound
-///   up, securely bound or successfully bound ("poorly bound" leaves it on), or when a `stat`
-///   or `info` lists no wound, or only bound ones.
+///   BLEED so much!", "You bleed from your many wounds."), `refreshed` renewed by each one. It
+///   goes when a line says the player's wound is bound up, securely bound or successfully bound
+///   ("poorly bound" leaves it on), or when a `stat` or `info` lists no wound, or only bound
+///   ones. MUME never says the bleeding stopped, and MMapper does not end it by time (FEAT.423
+///   decision 5): the game takes it as stopped when `refreshed` (else `since`) is 90 seconds old
+///   (the spec's "the effects on the character").
 /// - one `{"name": "wound", "source": "stat", "severity": "deep", "location": "left foot",
 ///   "state": "poorly bound", "dirty": false, "bandaged": true}` per wound, from `stat`'s (or
 ///   `info`'s) "- a deep wound at the left foot (poorly bound)". `severity` is light, deep,

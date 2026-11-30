@@ -2,11 +2,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
-#include "../global/CoreTimer.h"
-#include "../global/RuleOf5.h"
-#include "../global/macros.h"
-#include "LogRules.h"
+#include "global/RuleOf5.h"
+#include "global/macros.h"
 #include "mumeproto/GmcpMessage.h"
+#include "mumeproto/LogRules.h"
 #include "mumetext/LineTags.h"
 
 #include <cstdint>
@@ -20,17 +19,24 @@
 #include <QString>
 #include <QStringList>
 
+namespace mumeproto {
+class FrontendHost;
+}
+
 /// The prioritised Log (MMapper.Log, spec section 37): ranks every line MMapper read from MUME
 /// (GameObserver::sig2_lineFacts) by the rules (LogRuleSet) and publishes the lines above 0 as
-/// MMapper.Log.Line, one package per line.
+/// MMapper.Log.Line, one package per line, as soon as it is ranked (FEAT.423 decision 5: no
+/// batching window; a frontend that wants batches makes them).
 ///
-/// Lines are gathered per prompt window and ranked when it closes -- at the real prompt, at
-/// MUME's pager, or 250 ms after its first line when neither came -- so that `hpDrop` sees the
-/// whole window. The situation is taken from what MMapper already has: the race from
-/// Char.StatusVars, the hit points from Char.Vitals, the group from Group.*, who is in the room
-/// from Room.Chars.*, and a fight from the blows by or at the player in the last 8 seconds.
-/// Whether the player is outdoors is not known here (mume3d has the map): a rule's `outdoors`
-/// is accepted and ignored, so the sun and weather lines reach the frontend, which decides.
+/// The situation a line is ranked in is taken from what MMapper already has when the line comes:
+/// the race from Char.StatusVars, the hit points from Char.Vitals (`hpDrop` against the hit
+/// points at the last real prompt), the group from Group.*, who is in the room from Room.Chars.*,
+/// and a fight from the blows by or at the player in the last 8 seconds. Whether the player is
+/// outdoors is not known here: the game has the map, and a rule's `outdoors` is accepted and
+/// ignored (FEAT.423 decision 4), in both builds.
+///
+/// The user's rules are kept where the host keeps them (mumeproto::FrontendHost::loadUserRules(),
+/// saveUserRules()).
 ///
 /// Frontends edit the user's rules with MMapper.Log.SetRule and .DeleteRule (only the driving
 /// one) and ask why a line ranked as it did with MMapper.Log.Explain; MMapper keeps the last
@@ -39,7 +45,6 @@
 class NODISCARD ImportantLog final
 {
 public:
-    static constexpr const int WINDOW_MS = 250;
     static constexpr const int64_t FIGHT_MS = 8000;
     static constexpr const size_t KEPT_LINES = 1000;
 
@@ -71,10 +76,9 @@ private:
     };
 
     Publish m_publish;
+    mumeproto::FrontendHost &m_host;
     NowMs m_nowMs;
     LogRuleSet m_rules;
-    std::vector<LineFacts> m_window;
-    CoreTimer m_timer;
     std::deque<Ranked> m_recent;
     int64_t m_seq = 0;
 
@@ -87,7 +91,7 @@ private:
     std::map<int64_t, QString> m_roomChars;
 
 public:
-    explicit ImportantLog(Publish publish);
+    ImportantLog(Publish publish, mumeproto::FrontendHost &host);
     ~ImportantLog();
     DELETE_CTORS_AND_ASSIGN_OPS(ImportantLog);
 
@@ -97,19 +101,16 @@ public:
     /// The shipped defaults, `:/log/rules.json` unless given.
     void loadDefaults();
     void loadDefaults(const QByteArray &json);
+    /// The user's rules as the host keeps them; edits are kept there too.
+    void loadUserRules();
     NODISCARD const LogRuleSet &rules() const { return m_rules; }
 
     void receiveFacts(const LineFacts &facts);
     /// Char.StatusVars, Char.Vitals, Group.*, Room.Chars.*; anything else is ignored.
     void receiveGmcp(const GmcpMessage &msg);
-    /// The real prompt: closes the window, and the hit points now are what the next window's
-    /// `hpDrop` is measured from.
+    /// The real prompt: the hit points now are what the next lines' `hpDrop` is measured from.
     void receivePrompt();
-    /// MUME's pager closes the window too.
-    void receivePager() { flush(); }
-    /// Ranks and publishes the window.
-    void flush();
-    /// A new connection: the window, the fight, the group and the room are forgotten.
+    /// A new connection: the fight, the group, the hit points and the room are forgotten.
     void reset();
 
     /// MMapper.Log.SetRule, .DeleteRule and .Explain; `driving` says whether the frontend that
