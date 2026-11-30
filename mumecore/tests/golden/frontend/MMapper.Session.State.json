@@ -1,0 +1,26 @@
+{
+    "package": "MMapper.Session.State",
+    "payload": {
+        "echo": true,
+        "game": "playing",
+        "hidden": 1,
+        "itemCommands": 7,
+        "log": 1,
+        "packages": [
+            "Account.Reply.prompt",
+            "Char.Affects",
+            "Char.Consider",
+            "Char.Needs",
+            "Char.Refused",
+            "Comm.Group",
+            "Room.Social",
+            "Xml.Element.verb"
+        ],
+        "quiet": 1,
+        "rememberedAccount": null,
+        "role": "driving",
+        "trade": 1,
+        "upstream": "connected",
+        "viewer": "external"
+    }
+}

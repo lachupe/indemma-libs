@@ -9,7 +9,7 @@ bodies, the gag matcher, the core's Godot wrapper) stay in mume3d's `native/`.
 |---|---|---|
 | `mumetext` | MUME's lines and markup read into values: combat, trade (shops, guilds, inns, the pager), the character (stat, score, info, affects, followers, needs, refusals), items and containers, the room's contents, doors and social lines, looks along exits, weather, the account menu and login, MUME's XML elements and the quiet-command window. No I/O: the host feeds lines and commands, and takes the values. | moved (step 1) |
 | `mumesync` | Keeping the player's position on the map without MUME's room id, from the room's name, description and exits (FEAT.414). Plain C++17, no Qt. | moved |
-| `mumecore` | MMapper's core without GUI, I/O or threads, built into the game through mume3d's `mumecore_godot` GDExtension. | planned (from MMapper's `exp/core-backend`) |
+| `mumecore` | MMapper's core without GUI, I/O or threads, built into the game through mume3d's `mumecore_godot` GDExtension. | moved (from `exp/core-backend` 7bcd9e9a; 26/26 tests) |
 | `mumeproto` | The frontend protocol: the `MMapper.*` GMCP messages, their JSON, replay and subscriptions, behind a small host interface (rooms, clock, game events) each build implements. | planned |
 
 Qt 6 Core only (mumesync: none). Licence GPL-2.0-or-later (COPYING.txt), as the code comes from MMapper (AUTHORS.txt).

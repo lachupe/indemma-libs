@@ -1,0 +1,18 @@
+// This generated file exists to set the MMapper version.
+
+#include "global/Version.h"
+
+const char *getMMapperVersion()
+{
+    return "${MMAPPER_VERSION_STRING}";
+}
+
+const char *getMMapperBranch()
+{
+    return "${GIT_BRANCH}";
+}
+
+bool isMMapperBeta()
+{
+    return ${MMAPPER_BETA};
+}

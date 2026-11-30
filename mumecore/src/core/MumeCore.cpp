@@ -1,0 +1,247 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 The MMapper Authors
+
+#include "MumeCore.h"
+
+#include "../clock/mumeclock.h"
+#include "../configuration/configuration.h"
+#include "../frontend/FrontendPeer.h"
+#include "../frontend/FrontendServer.h"
+#include "../global/CoreTimer.h"
+#include "../global/thread_utils.h"
+#include "../observer/gameobserver.h"
+#include "../proxy/MudSocket.h"
+#include "../proxy/connectionlistener.h"
+#include "HostMudSocket.h"
+
+#include <utility>
+
+#include <QByteArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QPointer>
+#include <QString>
+
+// Outside any namespace, as Q_INIT_RESOURCE needs: the shipped Log rules (:/log/rules.json) live
+// in the static library's resources, which nothing else would pull in.
+static void initCoreResources()
+{
+    Q_INIT_RESOURCE(core);
+}
+
+namespace {
+
+/// The embedding program as the driving frontend: its frames are queued for takePackages().
+class NODISCARD InProcessPeer final : public FrontendPeer
+{
+private:
+    std::vector<mmapper::MumeCore::Package> m_packages;
+
+public:
+    NODISCARD std::vector<mmapper::MumeCore::Package> take()
+    {
+        return std::exchange(m_packages, {});
+    }
+
+private:
+    void virt_sendFrame(const QString &frame) final
+    {
+        const QByteArray utf8 = frame.toUtf8();
+        const qsizetype space = utf8.indexOf(' ');
+        mmapper::MumeCore::Package package;
+        if (space < 0) {
+            package.name = utf8.toStdString();
+        } else {
+            package.name = utf8.left(space).toStdString();
+            package.json = utf8.mid(space + 1).toStdString();
+        }
+        m_packages.push_back(std::move(package));
+    }
+    // There is no connection to drop: the frame that was too big is simply not taken.
+    void virt_closePeer() final {}
+};
+
+/// Once per thread, before the first core: the settings and the main-thread checks belong to
+/// the thread that makes the core.
+void enterCore()
+{
+    thread_utils::setMainThreadWithoutApplication();
+    setEnteredMain();
+    initCoreResources();
+}
+
+} // namespace
+
+namespace mmapper {
+
+struct MumeCore::Impl final
+{
+    // In this order: the frontend is torn down before the session slot and its proxy, as the
+    // standalone program does it.
+    // What the proxy's socket and log write to outlives the session slot, which deletes the
+    // proxy last.
+    std::string toMud;
+    bool closeRequested = false;
+    std::vector<std::string> log;
+    GameObserver observer;
+    MumeClock clock{getConfig().mumeClock.startEpoch, observer, nullptr};
+    ConnectionListener listener{clock, observer, nullptr};
+    QPointer<HostMudSocket> mud;
+    InProcessPeer peer;
+    std::unique_ptr<FrontendServer> frontend;
+
+    Impl()
+    {
+        listener.setMudSocketFactory([this](QObject *const parent, MumeSocketOutputs &outputs)
+                                         -> std::unique_ptr<MudSocket> {
+            auto socket = std::make_unique<HostMudSocket>(parent, outputs, toMud, closeRequested);
+            mud = socket.get();
+            return socket;
+        });
+        QObject::connect(&listener,
+                         &ConnectionListener::sig_log,
+                         [this](const QString &mod, const QString &msg) {
+                             log.push_back(QString("[%1] %2").arg(mod, msg).toStdString());
+                         });
+        frontend = std::make_unique<FrontendServer>(observer, listener, nullptr);
+        frontend->setClock(clock);
+        QObject::connect(frontend.get(),
+                         &FrontendServer::sig_log,
+                         [this](const QString &mod, const QString &msg) {
+                             log.push_back(QString("[%1] %2").arg(mod, msg).toStdString());
+                         });
+        // The embedding program is the first frontend, so it drives the session: that starts
+        // the proxy, which asks for its connection to MUME (HostMudSocket).
+        frontend->addPeer(peer);
+        core_timers::runDue();
+    }
+
+    ~Impl()
+    {
+        frontend->removePeer(peer);
+        frontend.reset();
+    }
+
+    DELETE_CTORS_AND_ASSIGN_OPS(Impl);
+
+    NODISCARD HostMudSocket *mudSocket()
+    {
+        if (mud == nullptr) {
+            log.emplace_back("[core] No session to connect to MUME");
+        }
+        return mud.data();
+    }
+};
+
+MumeCore::MumeCore()
+{
+    enterCore();
+    m_impl = std::make_unique<Impl>();
+}
+
+MumeCore::~MumeCore() = default;
+
+void MumeCore::connected()
+{
+    if (HostMudSocket *const socket = m_impl->mudSocket()) {
+        socket->hostConnected();
+    }
+    core_timers::runDue();
+}
+
+void MumeCore::disconnected()
+{
+    if (HostMudSocket *const socket = m_impl->mudSocket()) {
+        socket->hostDisconnected();
+    }
+    core_timers::runDue();
+}
+
+void MumeCore::connectionFailed(const std::string_view reason)
+{
+    if (HostMudSocket *const socket = m_impl->mudSocket()) {
+        socket->hostFailed(QString::fromUtf8(reason.data(), static_cast<qsizetype>(reason.size())));
+    }
+    core_timers::runDue();
+}
+
+void MumeCore::feedFromMud(const std::string_view bytes)
+{
+    if (!bytes.empty()) {
+        if (HostMudSocket *const socket = m_impl->mudSocket()) {
+            socket->hostData(QByteArray(bytes.data(), static_cast<qsizetype>(bytes.size())));
+        }
+    }
+    core_timers::runDue();
+}
+
+std::string MumeCore::takeToMud()
+{
+    core_timers::runDue();
+    return std::exchange(m_impl->toMud, {});
+}
+
+bool MumeCore::takeCloseRequest()
+{
+    return std::exchange(m_impl->closeRequested, false);
+}
+
+void MumeCore::sendFromFrontend(const std::string_view name, const std::string_view json)
+{
+    QByteArray frame(name.data(), static_cast<qsizetype>(name.size()));
+    if (!json.empty()) {
+        frame.append(' ');
+        frame.append(json.data(), static_cast<qsizetype>(json.size()));
+    }
+    m_impl->frontend->receiveFrame(m_impl->peer, QString::fromUtf8(frame));
+    core_timers::runDue();
+}
+
+void MumeCore::typeLine(const std::string_view line)
+{
+    QJsonObject payload;
+    payload.insert("text", QString::fromUtf8(line.data(), static_cast<qsizetype>(line.size())));
+    const QByteArray json = QJsonDocument(payload).toJson(QJsonDocument::Compact);
+    sendFromFrontend("MMapper.Input.Command",
+                     std::string_view(json.constData(), static_cast<size_t>(json.size())));
+}
+
+std::vector<MumeCore::Package> MumeCore::takePackages()
+{
+    core_timers::runDue();
+    return m_impl->peer.take();
+}
+
+void MumeCore::tick(const int64_t nowMs)
+{
+    core_timers::advanceTo(nowMs);
+}
+
+std::optional<int64_t> MumeCore::nextTimerDueMs() const
+{
+    return core_timers::nextDue();
+}
+
+bool MumeCore::loadSyncMap(const std::string_view path, std::string *const error)
+{
+    QString why;
+    const bool ok = m_impl->frontend->loadSyncMap(QString::fromUtf8(path.data(),
+                                                                   static_cast<qsizetype>(
+                                                                       path.size())),
+                                                  why);
+    if (!ok && error != nullptr) {
+        *error = why.toStdString();
+    }
+    m_impl->log.emplace_back(ok ? "[core] Position sync: map loaded ("
+                                      + std::to_string(m_impl->frontend->sync().roomCount())
+                                      + " rooms)"
+                                : "[core] Position sync: " + why.toStdString());
+    return ok;
+}
+
+std::vector<std::string> MumeCore::takeLog()
+{
+    return std::exchange(m_impl->log, {});
+}
+
+} // namespace mmapper

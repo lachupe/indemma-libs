@@ -1,0 +1,17 @@
+#pragma once
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2019 The MMapper Authors
+// Author: Ulf Hermann <ulfonk_mennhar@gmx.de> (Alve)
+// Author: Marek Krejza <krejza@gmail.com> (Caligor)
+
+#include "RuleOf5.h"
+#include "macros.h"
+
+#include <stdexcept>
+
+struct NODISCARD NullPointerException final : public std::runtime_error
+{
+    NullPointerException();
+    ~NullPointerException() final;
+    DEFAULT_CTORS_AND_ASSIGN_OPS(NullPointerException);
+};

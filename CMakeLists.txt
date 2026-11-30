@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-# mume3d-libs: what MUME's text means (mumetext) and, later, the frontend protocol (mumeproto),
-# built once and used by MMapper's mume3d build and by its core library (mumecore).
+# mume3d-libs (ADR 0188 in mume3d): mumetext (MUME's text), mumesync (the position sync), mumecore
+# (MMapper's core) and, later, mumeproto (the frontend protocol).
 #
 # Standalone:      cmake -S . -B build -G Ninja && cmake --build build && ctest --test-dir build
 # From MMapper:    add_subdirectory(external/mume3d-libs) and link mumetext.
@@ -23,3 +23,11 @@ endif()
 
 add_subdirectory(mumesync)
 add_subdirectory(mumetext)
+
+# mumecore: MMapper's core (mumecore/CORE-BACKEND.md), on mumetext and mumesync. Its own options
+# (WITH_STANDALONE for the mmapper-core program, WITH_ZLIB, ...) are MMapper's; its tests follow ours.
+option(MUME3D_LIBS_CORE "Build mumecore, MMapper's core" ON)
+if(MUME3D_LIBS_CORE)
+    set(WITH_TESTS ${MUME3D_LIBS_TESTS} CACHE BOOL "Compile mumecore's unit tests")
+    add_subdirectory(mumecore)
+endif()

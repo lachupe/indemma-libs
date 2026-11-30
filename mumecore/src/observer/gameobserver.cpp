@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2023 The MMapper Authors
+// Author: Mike Repass <mike.repass@gmail.com> (Taryn)
+
+#include "gameobserver.h"
+
+#include "../global/parserutils.h"
+
+#include <utility>
+
+void GameObserver::observeConnected()
+{
+    m_gameState = GameStateEnum::UNKNOWN;
+    sig2_connected.invoke();
+}
+
+void GameObserver::observeDisconnected()
+{
+    m_gameState = GameStateEnum::UNKNOWN;
+    sig2_disconnected.invoke();
+}
+
+void GameObserver::observeGameState(const GameStateEnum seen)
+{
+    const GameStateEnum next = nextGameState(m_gameState, seen);
+    if (next == m_gameState) {
+        return;
+    }
+    m_gameState = next;
+    sig2_gameStateChanged.invoke(next);
+}
+
+void GameObserver::observeSentToMud(const QString &input)
+{
+    auto str = input;
+    ParserUtils::removeAnsiMarksInPlace(str);
+    // Any command brings a character back from the void (MUME runs it once the character is back).
+    if (m_gameState == GameStateEnum::IN_VOID) {
+        observeGameState(GameStateEnum::PLAYING);
+    }
+    sig2_sentToMudString.invoke(str);
+}
+
+void GameObserver::observeSentToUserTerminal(const SendToUserSourceEnum source,
+                                             const QString &text,
+                                             const bool goAhead)
+{
+    TerminalOutput out;
+    out.source = source;
+    out.text = text;
+    out.goAhead = goAhead;
+    // MMapper's own chunks (the newline it adds after a prompt) come between and take nothing.
+    if (source == SendToUserSourceEnum::FromMud && m_pendingSpans.has_value()) {
+        if (m_pendingSpans->text == text) {
+            out.roomDescription = std::move(m_pendingSpans->roomDescription);
+        }
+        m_pendingSpans.reset();
+    }
+    sig2_sentToUserTerminal.invoke(out);
+}
+
+void GameObserver::observeTerminalSpans(const QString &text,
+                                        std::vector<TerminalSpan> roomDescription)
+{
+    m_pendingSpans = PendingSpans{text, std::move(roomDescription)};
+}
+
+void GameObserver::observeSentToUserGmcp(const GmcpMessage &m)
+{
+    sig2_sentToUserGmcp.invoke(m);
+}
+
+void GameObserver::observeSentToUserXml(const XmlElement &element)
+{
+    sig2_sentToUserXml.invoke(element);
+}
+
+void GameObserver::observeSentToUserCombat(const CombatEvent &event)
+{
+    sig2_sentToUserCombat.invoke(event);
+}
+
+void GameObserver::observeWeatherLine(const WeatherLine &line)
+{
+    sig2_weatherLine.invoke(line);
+}
+
+void GameObserver::observeGround(const GroundState &state)
+{
+    sig2_groundChanged.invoke(state);
+}
+
+void GameObserver::observeRoomContents(const RoomContentsSnapshot &contents)
+{
+    sig2_roomContents.invoke(contents);
+}
+
+void GameObserver::observeContainerEvent(const ContainerEvent &event)
+{
+    sig2_containerEvent.invoke(event);
+}
+
+void GameObserver::observeItemBlock(const ItemBlock &block)
+{
+    sig2_itemBlock.invoke(block);
+}
+
+void GameObserver::observeItemEvent(const ItemEvent &event)
+{
+    sig2_itemEvent.invoke(event);
+}
+
+void GameObserver::observeToggledEchoMode(const bool echo)
+{
+    sig2_toggledEchoMode.invoke(echo);
+}
+
+void GameObserver::observeWeather(const PromptWeatherEnum weather)
+{
+    if (m_weather != weather) {
+        m_weather = weather;
+    }
+}
+
+void GameObserver::observeFog(const PromptFogEnum fog)
+{
+    if (m_fog != fog) {
+        m_fog = fog;
+    }
+}
+
+void GameObserver::observeTimeOfDay(MumeTimeEnum timeOfDay)
+{
+    if (m_timeOfDay != timeOfDay) {
+        m_timeOfDay = timeOfDay;
+    }
+}
+
+void GameObserver::observeMoonPhase(MumeMoonPhaseEnum moonPhase)
+{
+    if (m_moonPhase != moonPhase) {
+        m_moonPhase = moonPhase;
+    }
+}
+
+void GameObserver::observeMoonVisibility(MumeMoonVisibilityEnum moonVisibility)
+{
+    if (m_moonVisibility != moonVisibility) {
+        m_moonVisibility = moonVisibility;
+    }
+}
+
+void GameObserver::observeSeason(MumeSeasonEnum season)
+{
+    if (m_season != season) {
+        m_season = season;
+    }
+}
