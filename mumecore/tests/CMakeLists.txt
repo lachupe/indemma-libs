@@ -29,6 +29,8 @@ add_library(mm_test STATIC
     ../src/configuration/configuration.h
     ../src/observer/gameobserver.cpp
     ../src/observer/gameobserver.h
+    ../src/parser/ObserverAdapters.cpp
+    ../src/parser/ObserverAdapters.h
     ../src/proxy/GmcpMessage.cpp
     ../src/proxy/GmcpMessage.h
 )
@@ -40,6 +42,7 @@ set_target_properties(mm_test PROPERTIES
 )
 target_link_libraries(mm_test
     mm_global
+    mumetext
     Qt6::Core
     coverage_config
 )
@@ -232,6 +235,30 @@ if(TRUE)
       COMPILE_FLAGS "${WARNING_FLAGS}"
     )
     add_test(NAME TestCommandRunner COMMAND TestCommandRunner)
+
+    # The trade packages' JSON, from what mumetext's trade readers give
+    set(TestTradeMessages_SRCS
+        TestTradeMessages.cpp
+        TestTradeMessages.h
+        ../src/frontend/TradeMessages.cpp
+        ../src/frontend/TradeMessages.h
+        )
+    add_executable(TestTradeMessages ${TestTradeMessages_SRCS})
+    add_dependencies(TestTradeMessages mm_test mm_global)
+    target_link_libraries(TestTradeMessages
+            mm_parser_lines
+            mm_test
+            mm_global
+            Qt6::Test
+            coverage_config)
+    set_target_properties(
+      TestTradeMessages PROPERTIES
+      CXX_STANDARD 20
+      CXX_STANDARD_REQUIRED ON
+      CXX_EXTENSIONS OFF
+      COMPILE_FLAGS "${WARNING_FLAGS}"
+    )
+    add_test(NAME TestTradeMessages COMMAND TestTradeMessages)
 endif()
 
 # Global

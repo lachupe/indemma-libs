@@ -10,6 +10,9 @@
 #include "../map/CommandId.h"
 #include "../map/PromptFlags.h"
 #include "../observer/gameobserver.h"
+#include "LineFlags.h"
+#include "ObserverAdapters.h"
+#include "abstractparser.h"
 #include "mumetext/AccountLines.h"
 #include "mumetext/CharConsider.h"
 #include "mumetext/CharFollowers.h"
@@ -22,7 +25,6 @@
 #include "mumetext/ContainerLines.h"
 #include "mumetext/ExitLooks.h"
 #include "mumetext/ItemLines.h"
-#include "LineFlags.h"
 #include "mumetext/LineReader.h"
 #include "mumetext/LineTags.h"
 #include "mumetext/LoginLines.h"
@@ -32,7 +34,6 @@
 #include "mumetext/TradeLines.h"
 #include "mumetext/WeatherLines.h"
 #include "mumetext/XmlElementTracker.h"
-#include "abstractparser.h"
 
 #include <optional>
 #include <string_view>
@@ -58,27 +59,6 @@ enum class NODISCARD XmlModeEnum : uint8_t {
     PROMPT,
     TERRAIN,
     HEADER
-};
-
-/// Publishes what a TradeLinesTracker read, in the order of the packages: the shops' lists and
-/// deals, the guilds, the inns, the trophies.
-void publishTradeReplies(GameObserver &observer, const TradeReplies &replies);
-
-/// mumetext's ChunkFrame reports the pager, the end of a quiet command's window and the real
-/// prompt to a listener; this one passes them to the GameObserver (sig2_pager, sig2_quietEnded,
-/// sig2_realPrompt).
-class NODISCARD ObserverChunkListener final : public ChunkFrameListener
-{
-private:
-    GameObserver &m_observer;
-
-public:
-    explicit ObserverChunkListener(GameObserver &observer)
-        : m_observer{observer}
-    {}
-    void onPager(const PagerLine &pager) override;
-    void onQuietEnded() override;
-    void onRealPrompt() override;
 };
 
 class NODISCARD_QOBJECT MumeXmlParser final : public MumeXmlParserBase

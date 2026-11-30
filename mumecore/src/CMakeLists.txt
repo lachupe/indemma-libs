@@ -123,6 +123,8 @@ set(mmapper_SRCS
     parser/CommandQueue.cpp
     parser/CommandQueue.h
     parser/LineFlags.h
+    parser/ObserverAdapters.cpp
+    parser/ObserverAdapters.h
     parser/RoomPosition.h
     parser/SendToUserSourceEnum.h
     parser/abstractparser.cpp

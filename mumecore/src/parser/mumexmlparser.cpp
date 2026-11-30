@@ -18,11 +18,11 @@
 #include "../map/PromptFlags.h"
 #include "../proxy/GmcpMessage.h"
 #include "../proxy/telnetfilter.h"
+#include "abstractparser.h"
 #include "mumetext/CombatLines.h"
 #include "mumetext/GameStateLines.h"
 #include "mumetext/LineTags.h"
 #include "mumetext/LineText.h"
-#include "abstractparser.h"
 
 #include <cctype>
 #include <list>
@@ -62,46 +62,6 @@ void appendCodepoint(QString &qs, char32_t c)
 }
 
 } // namespace
-
-void publishTradeReplies(GameObserver &observer, const TradeReplies &replies)
-{
-    for (const ShopList &list : replies.lists) {
-        observer.observeShopList(list);
-    }
-    for (const ShopDeal &deal : replies.deals) {
-        observer.observeShopDeal(deal);
-    }
-    for (const GuildTeacher &teacher : replies.teachers) {
-        observer.observeGuildTeacher(teacher);
-    }
-    for (const GuildPractised &practised : replies.practised) {
-        observer.observeGuildPractised(practised);
-    }
-    for (const CharSkills &skills : replies.skills) {
-        observer.observeCharSkills(skills);
-    }
-    for (const InnOffer &offer : replies.inns) {
-        observer.observeInnOffer(offer);
-    }
-    for (const CharTrophies &trophies : replies.trophies) {
-        observer.observeCharTrophies(trophies);
-    }
-}
-
-void ObserverChunkListener::onPager(const PagerLine &pager)
-{
-    m_observer.observePager(pager);
-}
-
-void ObserverChunkListener::onQuietEnded()
-{
-    m_observer.observeQuietEnded();
-}
-
-void ObserverChunkListener::onRealPrompt()
-{
-    m_observer.observeRealPrompt();
-}
 
 MumeXmlParser::MumeXmlParser(MumeClock &mc,
                              GameObserver &observer,
