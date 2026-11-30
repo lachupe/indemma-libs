@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
-#include "../global/TextUtils.h"
-#include "../global/parserutils.h"
-#include "../map/ExitDirection.h"
-#include "../map/mmapper2room.h"
-#include "../map/roomid.h"
-#include "FrontendJson.h"
-#include "FrontendMessages.h"
+#include "global/TextUtils.h"
+#include "global/parserutils.h"
+#include "map/ExitDirection.h"
+#include "map/mmapper2room.h"
+#include "map/roomid.h"
+#include "mumeproto/FrontendJson.h"
+#include "mumeproto/FrontendMessages.h"
 
 #include <algorithm>
 #include <array>
@@ -166,12 +166,14 @@ GmcpMessage makeTerminalOutput(const SendToUserSourceEnum source,
 }
 
 GmcpMessage makeSessionState(const bool upstreamConnected,
+                             const std::optional<mumeproto::MapIdentity> &map,
                              const bool echo,
                              const bool driving,
                              const GameStateEnum game,
                              const QString &viewer,
                              const LoginPrompt &login,
-                             const QString &rememberedAccount)
+                             const QString &rememberedAccount,
+                             const QString &rememberUnavailable)
 {
     QJsonObject obj;
     obj["itemCommands"] = 7;
@@ -187,6 +189,13 @@ GmcpMessage makeSessionState(const bool upstreamConnected,
     obj["viewer"] = viewer;
     obj["upstream"] = upstreamConnected ? QStringLiteral("connected")
                                         : QStringLiteral("disconnected");
+    // The loaded map, where the host has one (the GUI).
+    if (map.has_value()) {
+        obj["mapLoaded"] = map->rooms != 0;
+        obj["mapName"] = map->name;
+        obj["mapRooms"] = map->rooms;
+        obj["mapGeneration"] = map->generation;
+    }
     obj["echo"] = echo;
     obj["role"] = driving ? QStringLiteral("driving") : QStringLiteral("observing");
     // Only in the game while MUME is there at all.
@@ -209,6 +218,9 @@ GmcpMessage makeSessionState(const bool upstreamConnected,
     // The account MMapper logs in to by itself, never its pass phrase; null for none.
     obj["rememberedAccount"] = rememberedAccount.isEmpty() ? QJsonValue{QJsonValue::Null}
                                                            : QJsonValue{rememberedAccount};
+    if (!rememberUnavailable.isEmpty()) {
+        obj["rememberUnavailable"] = rememberUnavailable;
+    }
     return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_SESSION_STATE, toGmcpJson(obj)};
 }
 

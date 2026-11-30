@@ -5,8 +5,11 @@
 # - (5b) what both builds had as the same files: CommandRunner (the trade operations), the replay
 #   (FrontendReplayCache, -Policy, -State), FrontendSubscriptions with GmcpModule, ViewerClaim,
 #   TradeMessages, the Account, Char and Xml builders (FrontendMessages.h) and the JSON helpers
-#   they share (FrontendJson.h).
-# The clock's tick and the trade pacing run on the host's timer (HostTimer).
+#   they share (FrontendJson.h);
+# - (5c) the host interface (Host.h: the room the player stands in, the loaded map), the Room,
+#   Session and Time builders, the single MMapper.Map.Position, and FrontendPublishers, the table
+#   from the observer's signals to the packages.
+# The clock's tick, the trade pacing and the bleeding's end run on the host's timer (HostTimer).
 #
 # mumeproto is built on its host's MMapper foundation (global/, map/: Signal2, TaggedString,
 # JsonDoc, the room enums, ServerRoomId, ...), which both builds have; a copy here would define the
@@ -45,6 +48,11 @@ if(MUME3D_LIBS_TESTS)
     set(T ${CMAKE_CURRENT_LIST_DIR}/tests)
     mumeproto_test(TestClock ${T}/TestClock.cpp ${T}/TestClock.h)
     mumeproto_test(TestTradeMessages ${T}/TestTradeMessages.cpp ${T}/TestTradeMessages.h)
+    # The golden frames of every builder, with a GUI-host and a core-host case where the host fills
+    # a package differently (MM_UPDATE_GOLDEN=1 rewrites them).
+    mumeproto_test(TestFrontendFrames ${T}/TestFrontendFrames.cpp ${T}/TestFrontendFrames.h)
+    target_compile_definitions(TestFrontendFrames PRIVATE
+        MM_FRONTEND_GOLDEN_DIR="${T}/golden/frontend")
     # The trade operations against a scripted MUME. The parser's glue between mumetext's readers
     # and the observer (parser/ObserverAdapters, the same file in both builds) is the host's.
     mumeproto_test(TestCommandRunner ${T}/TestCommandRunner.cpp ${T}/TestCommandRunner.h

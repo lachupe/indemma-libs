@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
-#include "../global/TextUtils.h"
-#include "../global/parserutils.h"
-#include "../map/ExitDirection.h"
-#include "../map/mmapper2room.h"
-#include "../map/roomid.h"
-#include "FrontendJson.h"
-#include "FrontendMessages.h"
+#include "global/TextUtils.h"
+#include "global/parserutils.h"
+#include "map/ExitDirection.h"
+#include "map/mmapper2room.h"
+#include "map/roomid.h"
+#include "mumeproto/FrontendJson.h"
+#include "mumeproto/FrontendMessages.h"
 
 #include <algorithm>
 #include <array>
@@ -204,15 +204,17 @@ GmcpMessage makeWeatherEvent(const WeatherLine &line)
     return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_WEATHER_EVENT, toGmcpJson(obj)};
 }
 
-GmcpMessage makeGroundState(const GroundState &state, const ServerRoomId room)
+GmcpMessage makeGroundState(const GroundState &state, const std::optional<mumeproto::HostRoom> &room)
 {
     QJsonObject obj;
     obj["snow"] = mmqt::toQStringUtf8(state.snow);
     obj["frost"] = mmqt::toQStringUtf8(state.frost);
     obj["ice"] = mmqt::toQStringUtf8(state.ice);
     obj["entered"] = state.entered;
-    if (room != INVALID_SERVER_ROOMID) {
-        obj["room"] = roomRef(room);
+    if (room.has_value()) {
+        if (const QJsonObject ref = roomRef(room->ref()); !ref.isEmpty()) {
+            obj["room"] = ref;
+        }
     }
     return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_WEATHER_GROUND, toGmcpJson(obj)};
 }

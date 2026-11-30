@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
-#include "../global/TextUtils.h"
-#include "../global/parserutils.h"
-#include "../map/ExitDirection.h"
-#include "../map/mmapper2room.h"
-#include "../map/roomid.h"
-#include "FrontendJson.h"
-#include "FrontendMessages.h"
+#include "global/TextUtils.h"
+#include "global/parserutils.h"
+#include "map/ExitDirection.h"
+#include "map/mmapper2room.h"
+#include "map/roomid.h"
+#include "mumeproto/FrontendJson.h"
+#include "mumeproto/FrontendMessages.h"
 
 #include <algorithm>
 #include <array>
@@ -26,40 +26,92 @@ using frontend_json::putText;
 using frontend_json::roomRef;
 using frontend_json::toGmcpJson;
 
+namespace {
+
+/// What the host's map says of riding into a room: true, false, or null where it does not say.
+NODISCARD QJsonValue ridableValue(const mumeproto::MapRidableEnum ridable)
+{
+    switch (ridable) {
+    case mumeproto::MapRidableEnum::RIDABLE:
+        return true;
+    case mumeproto::MapRidableEnum::NOT_RIDABLE:
+        return false;
+    case mumeproto::MapRidableEnum::UNDEFINED:
+        break;
+    }
+    return QJsonValue::Null;
+}
+
+} // namespace
+
 namespace frontend_messages {
 
-GmcpMessage makeMapPosition(const RoomPosition &position, const std::optional<QJsonObject> &sync)
+GmcpMessage makeMapPosition(const mumeproto::HostRoom &room)
 {
     QJsonObject obj;
-    putRoomRef(obj, position.serverId);
-    obj["name"] = position.name;
-    obj["area"] = position.area;
-    obj["terrain"] = mmqt::toQStringUtf8(to_string_view(position.terrain));
 
+    // Session-local handle; clients must not persist this.
+    if (room.id.has_value()) {
+        obj["id"] = static_cast<qint64>(room.id->asUint32());
+    }
+    putRoomRef(obj, room.ref());
+
+    obj["name"] = room.name;
+    obj["area"] = room.area;
+    obj["terrain"] = mmqt::toQStringUtf8(to_string_view(room.terrain));
+
+    // Whether a mount may go there, for this room and for the room each exit leads to: MUME
+    // refuses the ride only once the move is made ("Oops! You cannot go there riding!"), and
+    // a host with a map knows beforehand. Null where the map does not say. No door is named here.
+    if (room.ridable.has_value()) {
+        obj["ridable"] = ridableValue(*room.ridable);
+    }
     QJsonObject exits;
     for (const ExitDirEnum dir : ALL_EXITS_NESWUD) {
-        const RoomInfoExit &exit = position.exits[dir];
+        const mumeproto::HostExit &exit = room.exits[dir];
         if (!exit.exists) {
             continue;
         }
         QJsonObject to = roomRef(exit.to);
+        if (exit.to.ridable.has_value()) {
+            to["ridable"] = ridableValue(*exit.to.ridable);
+        }
         if (exit.hidden) {
             to["hidden"] = true;
         }
         exits[QString(QLatin1Char(lowercaseDirection(dir)[0]))] = to;
     }
     obj["exits"] = exits;
-    if (sync.has_value()) {
-        obj["sync"] = *sync;
+
+    // The same as the XML export's, so that a frontend can find the room in its own export
+    // even when it has no serverId and the export numbers its rooms differently.
+    if (room.fingerprint.has_value()) {
+        obj["fingerprint"] = *room.fingerprint;
+    }
+
+    if (room.grid.has_value()) {
+        QJsonObject layout;
+        layout["kind"] = QStringLiteral("mmapper-grid");
+        layout["x"] = room.grid->x;
+        layout["y"] = room.grid->y;
+        layout["z"] = room.grid->z;
+        obj["layout"] = layout;
+    }
+
+    if (room.sync.has_value()) {
+        obj["sync"] = *room.sync;
     }
 
     return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_MAP_POSITION, toGmcpJson(obj)};
 }
 
-GmcpMessage makeRoomContents(const RoomContentsSnapshot &contents, const ServerRoomId room)
+GmcpMessage makeRoomContents(const RoomContentsSnapshot &contents,
+                             const std::optional<mumeproto::HostRoom> &room)
 {
     QJsonObject obj;
-    putRoomRef(obj, room);
+    if (room.has_value()) {
+        putRoomRef(obj, room->ref());
+    }
     if (!contents.snapshotId.isEmpty()) {
         obj["snapshotId"] = contents.snapshotId;
         obj["roomKey"] = contents.roomKey;

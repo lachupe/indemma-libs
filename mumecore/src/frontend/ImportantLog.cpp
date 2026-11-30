@@ -3,7 +3,7 @@
 
 #include "ImportantLog.h"
 
-#include "FrontendMessages.h"
+#include "mumeproto/FrontendMessages.h"
 
 #include <utility>
 

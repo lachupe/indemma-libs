@@ -7,18 +7,19 @@
 #include "../global/macros.h"
 #include "../map/roomid.h"
 #include "FrontendLoginMemory.h"
-#include "FrontendMessages.h"
 #include "FrontendPeer.h"
 #include "FrontendSession.h"
 #include "FrontendSync.h"
 #include "ImportantLog.h"
 #include "mumeproto/CommandRunner.h"
+#include "mumeproto/FrontendMessages.h"
+#include "mumeproto/FrontendPublishers.h"
 #include "mumeproto/FrontendReplayState.h"
 #include "mumeproto/FrontendSubscriptions.h"
 #include "mumeproto/GmcpMessage.h"
+#include "mumeproto/Host.h"
+#include "mumeproto/RoomPosition.h"
 #include "mumeproto/mumemoment.h"
-#include "mumetext/CharAffects.h"
-#include "mumetext/CharNeeds.h"
 #include "mumetext/LoginLines.h"
 
 #include <cstdint>
@@ -92,7 +93,13 @@ struct RoomContentsSnapshot;
 /// Like every package it only reaches a
 /// frontend subscribed to its module, MMapper.Session. Only an oversized frame closes the
 /// connection.
-class NODISCARD_QOBJECT FrontendServer final : public QObject
+///
+/// It is mumeproto's host (mumeproto::FrontendHost): it has no map, so the room is what MUME said
+/// at the last room display, with the position sync's answer. The packages themselves are
+/// mumeproto's (FrontendPublishers, the builders).
+class NODISCARD_QOBJECT FrontendServer final : public QObject,
+                                               public mumeproto::FrontendHost,
+                                               private mumeproto::PublisherTarget
 {
     Q_OBJECT
 
@@ -127,37 +134,19 @@ private:
     /// every change since folded in, and the snapshots built here (time, ground, room contents,
     /// items). One owner, one policy row per package (FrontendReplayPolicy.cpp).
     FrontendReplayState m_replay;
-    /// The effects on the player's character, published whole as MMapper.Char.Affects at
-    /// each change and replayed through the cache; forgotten with it.
-    CharAffectsTracker m_charAffects;
-    /// Hunger and thirst as the lines last said them (MMapper.Char.Needs).
-    CharNeedsTracker m_charNeeds;
-    /// Fires when the bleeding kept in m_charAffects would end for lack of bleed lines.
-    CoreTimer m_bleedTimer;
+    /// Every package from the observer (mumeproto): the connection, game and login state, the
+    /// effects, the clock, and the room this host names.
+    mumeproto::FrontendPublishers m_publishers;
 
-    bool m_upstreamConnected = false;
-    bool m_echo = true;
-    /// The login prompt MUME waits at, MMapper.Session.State's `login`; NONE for none.
-    LoginPrompt m_loginPrompt;
     /// MMapper.Session.RememberLogin: the login relayed while it was asked for, held until MUME
     /// accepts it and then kept in memory as MMapper's auto-login for this run.
     LoginMemory m_loginMemory;
 
-    /// The last MMapper.Map.Position, replayed to a frontend that subscribes later.
-    std::optional<GmcpMessage> m_position;
-    /// MUME's id of the room the last position named; it names the room of the packages that
-    /// follow (MMapper.Weather.Ground, MMapper.Room.Contents).
-    ServerRoomId m_serverRoomId = INVALID_SERVER_ROOMID;
-
-    /// The game clock, for MMapper.Time.State. Null until setClock(); the moments themselves
-    /// arrive on GameObserver::sig2_tick, but only the clock knows how far to trust them.
-    MumeClock *m_clock = nullptr;
-    /// What the last MMapper.Time.State said: frontends run their own clock from it, so it is
-    /// only sent again when theirs would now be wrong. The message itself is held by m_replay.
-    int64_t m_timeStateMinutes = 0;
-    int64_t m_timeStateSentAt = 0;
-    int m_timeStateHour = -1;
-    int m_timeStatePrecision = -2;
+    /// Where MUME said the player is at the last room display, with the sync's answer then: the
+    /// room MMapper.Map.Position named, replayed to a frontend that subscribes later, and the room
+    /// of the packages that follow (MMapper.Weather.Ground, MMapper.Room.Contents). None until the
+    /// first room display of a connection.
+    std::optional<mumeproto::HostRoom> m_room;
 
     Signal2Lifetime m_lifetime;
 
@@ -187,27 +176,22 @@ public:
     NODISCARD bool loadSyncMap(const QString &path, QString &error);
     NODISCARD const FrontendSync &sync() const { return m_sync; }
 
-    /// Publishes MMapper.Weather.Ground for `ground`, naming the current room, and keeps it
-    /// for replay. Driven by GameObserver::sig2_groundChanged; public so tests can drive it.
-    void onGroundChanged(const GroundState &ground);
+    /// mumeproto::FrontendPublishers' own, public so that tests can drive them.
+    void onGroundChanged(const GroundState &ground) { m_publishers.onGroundChanged(ground); }
+    void onRoomContents(const RoomContentsSnapshot &contents)
+    {
+        m_publishers.onRoomContents(contents);
+    }
+    void onItemBlock(const ItemBlock &block) { m_publishers.onItemBlock(block); }
+    void setClock(MumeClock &clock) { m_publishers.setClock(clock); }
+    void onClockTick(const MumeMoment &moment, const int64_t nowSecs)
+    {
+        m_publishers.onClockTick(moment, nowSecs);
+    }
 
-    /// Publishes MMapper.Room.Contents for `contents`, naming the current room, and keeps it
-    /// for replay. Driven by GameObserver::sig2_roomContents; public so tests can drive it.
-    void onRoomContents(const RoomContentsSnapshot &contents);
-
-    /// Publishes the MMapper.Char package for one listing: Equipment, Inventory or Container.
-    /// The player's own equipment and inventory, and each container, are kept for replay; a look
-    /// at someone else is not. Driven by GameObserver::sig2_itemBlock; public so tests can drive
-    /// it.
-    void onItemBlock(const ItemBlock &block);
-    /// Gives MMapper.Time.State its source of confidence. Without a clock the moments on
-    /// GameObserver::sig2_tick are still published, as precision "unset".
-    void setClock(MumeClock &clock);
-
-    /// Publishes MMapper.Time.State for `moment` if a frontend's own running clock would now
-    /// be wrong: the hour or the precision changed, or the clock was set again. Called for
-    /// every tick; public so that it can be driven without a running MumeClock.
-    void onClockTick(const MumeMoment &moment, int64_t nowSecs);
+public:
+    /// mumeproto::FrontendHost: the room MUME said the player is in. No map, so no map identity.
+    NODISCARD std::optional<mumeproto::HostRoom> currentRoom() const final { return m_room; }
 
 signals:
     void sig_log(const QString &mod, const QString &msg);
@@ -216,18 +200,15 @@ signals:
 
 private:
     NODISCARD Client *findClient(FrontendPeer *socket);
-    /// Keeps `msg` for replay as its package's policy says, and sends it to every frontend that
-    /// subscribes to it.
-    void publish(const GmcpMessage &msg);
+    /// mumeproto::PublisherTarget: keeps `msg` for replay as its package's policy says, and sends
+    /// it to every frontend that subscribes to it.
+    void publish(const GmcpMessage &msg) final;
     /// Sends `msg` to every frontend that subscribes to it, keeping nothing.
-    void broadcast(const GmcpMessage &msg);
-    /// One registration per package that only needs its builder (FrontendPublishers.cpp).
-    template<typename Event>
-    void bindPublisher(Signal2<Event> &signal, GmcpMessage (*build)(const Event &));
-    /// Every GameObserver signal that becomes a package, and the few that do more.
-    void registerPublishers();
-    /// The connection, game and login state MMapper.Session.State and the replay follow.
-    void registerSessionHandlers();
+    void broadcast(const GmcpMessage &msg) final;
+    /// What this build does on the observer's signals besides mumeproto's packages: the Log, the
+    /// login held for remembering, the position and its sync. Connected before
+    /// FrontendPublishers::start().
+    void registerOwnHandlers();
     static void sendTo(Client &client, const GmcpMessage &msg);
     void replayTo(Client &client);
     /// Gives the session to `client` if nothing else owns it. Returns true if it now drives.
@@ -248,14 +229,15 @@ private:
     /// MMapper.Log.SetRule, .DeleteRule and .Explain.
     void handleLog(Client &client, const GmcpMessage &msg);
     /// MUME accepted the login: what LoginMemory held becomes the auto-login, if it was asked for.
-    void rememberAccepted();
+    void rememberAccepted() final;
     /// MMapper.Terminal.Output, to each frontend as its filter has it.
-    void publishTerminal(const TerminalOutput &out);
+    void publishTerminal(const TerminalOutput &out) final;
+    /// MMapper.Terminal.Hidden, to the frontends its filter concerns.
+    void publishTerminalHidden(const TerminalHidden &hidden) final;
     /// What CommandRunner is told of the session with a request.
     NODISCARD CommandRunner::Context tradeContext() const;
     /// Works out again whether the driving frontend claims MUME's viewer (claimsViewer()).
     void updateViewerClaim();
-    void publishSessionState();
-    void publishCharAffects();
+    void publishSessionState() final;
     void log(const QString &msg);
 };

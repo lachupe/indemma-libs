@@ -96,10 +96,8 @@ if(TRUE)
         ../src/frontend/FrontendSync.h
         ../src/frontend/FrontendLoginMemory.cpp
         ../src/frontend/FrontendLoginMemory.h
-        ../src/frontend/FrontendMessagesRoom.cpp
-        ../src/frontend/FrontendMessagesSession.cpp
-        ../src/frontend/FrontendMessagesTime.cpp
-        ../src/frontend/FrontendMessages.h
+        ../src/frontend/FrontendHostRoom.cpp
+        ../src/frontend/FrontendHostRoom.h
         ../src/frontend/ImportantLog.cpp
         ../src/frontend/ImportantLog.h
         ../src/frontend/LogRules.cpp
@@ -124,9 +122,10 @@ if(TRUE)
       CXX_EXTENSIONS OFF
       COMPILE_FLAGS "${WARNING_FLAGS}"
     )
-    # The frames TestFrontend::goldenFramesTest compares with what the builders make now.
+    # mumeproto's golden frames: TestFrontend::goldenFramesTest checks the core-host cases
+    # against this build's host.
     target_compile_definitions(TestFrontend PRIVATE
-        MM_FRONTEND_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden/frontend")
+        MM_FRONTEND_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../mumeproto/tests/golden/frontend")
     add_test(NAME TestFrontend COMMAND TestFrontend)
 
     # The vocabulary file mume3d copies must match the sources it is read from.

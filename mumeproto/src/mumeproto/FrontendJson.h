@@ -3,12 +3,13 @@
 #pragma once
 
 // The JSON helpers every frontend message builder shares (ARCH.29): one place for how a package's payload is
-// written, so that the FrontendMessages*.cpp, TradeMessages.cpp and FrontendReplayCache.cpp carry no copies.
-// How a package names a room (roomRef(), putRoomRef()) is each build's own, in its frontend/FrontendJson.h.
+// written, so that the FrontendMessages*.cpp, TradeMessages.cpp and FrontendReplayCache.cpp carry no copies. How a
+// package names a room (roomRef(), putRoomRef()) reads the host's room (mumeproto/Host.h).
 
 #include "global/TextUtils.h"
 #include "global/macros.h"
 #include "mumeproto/GmcpMessage.h"
+#include "mumeproto/Host.h"
 
 #include <cstdint>
 #include <optional>
@@ -57,6 +58,35 @@ NODISCARD inline QJsonValue orNull(const QString &text)
 NODISCARD inline QJsonValue maybeBool(const std::optional<bool> &value)
 {
     return value.has_value() ? QJsonValue{*value} : QJsonValue{QJsonValue::Null};
+}
+
+/// How every package names a room (ARCH.12): MUME's own id where the game supplied one, and MMapper's id in its map
+/// file where the host has a map (the GUI) -- each omitted rather than zeroed, so that a client can tell "unknown"
+/// from a legitimate id. The session-local `id` is deliberately not part of it, nor is riding, which
+/// MMapper.Map.Position adds where it carries it.
+///
+/// Where the object goes is each package's own: its top level for MMapper.Map.Position and MMapper.Room.Contents
+/// (putRoomRef()), `room` for MMapper.Weather.Ground, and an exit's entry for the room it leads to.
+/// MMapper.Room.Door and MMapper.Room.Look carry a bare `room` number of the parser.
+NODISCARD inline QJsonObject roomRef(const mumeproto::HostRoomRef &room)
+{
+    QJsonObject ref;
+    if (room.externalId.has_value()) {
+        ref["externalId"] = static_cast<qint64>(room.externalId->asUint32());
+    }
+    if (room.serverId != INVALID_SERVER_ROOMID) {
+        ref["serverId"] = static_cast<qint64>(room.serverId.asUint32());
+    }
+    return ref;
+}
+
+/// roomRef(room)'s keys written into `obj`.
+inline void putRoomRef(QJsonObject &obj, const mumeproto::HostRoomRef &room)
+{
+    const QJsonObject ref = roomRef(room);
+    for (auto it = ref.begin(); it != ref.end(); ++it) {
+        obj.insert(it.key(), it.value());
+    }
 }
 
 } // namespace frontend_json

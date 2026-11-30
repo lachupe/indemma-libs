@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # mume3d-libs (ADR 0188 in mume3d): mumetext (MUME's text), mumesync (the position sync), mumecore
 # (MMapper's core) and mumeproto (the frontend protocol, FEAT.423 step 5; so far the game observer,
-# the clock, GmcpMessage, the trade runner, the replay, subscriptions and the shared builders).
+# the clock, GmcpMessage, the trade runner, the replay, subscriptions, the host interface, every
+# message builder and the publishers).
 #
 # Standalone:      cmake -S . -B build -G Ninja && cmake --build build && ctest --test-dir build
 # From MMapper:    set MUMEPROTO_HOST_DIR and MUMEPROTO_HOST_LIBS (mumeproto/CMakeLists.txt),

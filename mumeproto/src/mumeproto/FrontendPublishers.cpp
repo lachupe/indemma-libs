@@ -7,20 +7,79 @@
 // applied by publish(), so a package that is plain state or a plain event is one line here and
 // one row there. The packages that need more than that are below the table, each with its reason.
 
-#include "FrontendMessages.h"
-#include "FrontendServer.h"
+#include "mumeproto/FrontendPublishers.h"
+
+#include "mumeproto/FrontendMessages.h"
+#include "mumeproto/FrontendReplayState.h"
+#include "mumeproto/FrontendSubscriptions.h"
 #include "mumeproto/TradeMessages.h"
 #include "mumeproto/gameobserver.h"
+#include "mumeproto/mumeclock.h"
+#include "mumetext/CharFollowers.h"
+#include "mumetext/ItemLines.h"
+#include "mumetext/RoomContents.h"
+#include "mumetext/WeatherLines.h"
+
+#include <algorithm>
+#include <cstdlib>
 
 #include <QDateTime>
+#include <QUuid>
 
-template<typename Event>
-void FrontendServer::bindPublisher(Signal2<Event> &signal, GmcpMessage (*const build)(const Event &))
+namespace mumeproto {
+
+PublisherTarget::~PublisherTarget() = default;
+
+FrontendPublishers::FrontendPublishers(GameObserver &observer,
+                                       FrontendHost &host,
+                                       PublisherTarget &target,
+                                       FrontendReplayState &replay,
+                                       const HostTimerFactory &timers)
+    : m_observer{observer}
+    , m_host{host}
+    , m_target{target}
+    , m_replay{replay}
 {
-    signal.connect(m_lifetime, [this, build](const Event &event) { publish(build(event)); });
+    // The bleeding ends when MUME has been quiet about it for a while: checked when that time
+    // comes (publishCharAffects() sets the timer), as well as at the player's next event.
+    m_bleedTimer = timers([this]() {
+        m_bleedTimer->stop(); // once
+        if (m_charAffects.tick(QDateTime::currentSecsSinceEpoch())) {
+            publishCharAffects();
+        }
+    });
 }
 
-void FrontendServer::registerPublishers()
+FrontendPublishers::~FrontendPublishers() = default;
+
+void FrontendPublishers::start()
+{
+    registerSessionHandlers();
+    registerPublishers();
+}
+
+void FrontendPublishers::publishPosition(const HostRoom &room)
+{
+    m_target.publish(frontend_messages::makeMapPosition(room));
+}
+
+std::optional<GmcpMessage> FrontendPublishers::currentPosition() const
+{
+    if (const std::optional<HostRoom> room = m_host.currentRoom()) {
+        return frontend_messages::makeMapPosition(*room);
+    }
+    return std::nullopt;
+}
+
+template<typename Event>
+void FrontendPublishers::bindPublisher(Signal2<Event> &signal,
+                                       GmcpMessage (*const build)(const Event &))
+{
+    signal.connect(m_lifetime,
+                   [this, build](const Event &event) { m_target.publish(build(event)); });
+}
+
+void FrontendPublishers::registerPublishers()
 {
     using namespace frontend_messages;
     GameObserver &o = m_observer;
@@ -33,12 +92,6 @@ void FrontendServer::registerPublishers()
     bindPublisher(o.sig2_charImproved, makeCharImproved);
     bindPublisher(o.sig2_charConsider, makeCharConsider);
     bindPublisher(o.sig2_charRefused, makeCharRefused);
-    // A refused move: the step sent ahead first did not happen (the position sync's queue).
-    o.sig2_charRefused.connect(m_lifetime, [this](const CharRefused &refused) {
-        if (refused.action == QStringLiteral("move")) {
-            m_sync.onRefused();
-        }
-    });
     bindPublisher(o.sig2_handRaised, makeRoomHandRaised);
     bindPublisher(o.sig2_commGroup, makeCommGroup);
     bindPublisher(o.sig2_roomSocial, makeRoomSocial);
@@ -64,7 +117,7 @@ void FrontendServer::registerPublishers()
     // Hunger and thirst, state: sent whole after each line that changed them.
     o.sig2_charNeedLine.connect(m_lifetime, [this](const CharNeedLine &line) {
         if (m_charNeeds.receive(line)) {
-            publish(makeCharNeeds(m_charNeeds));
+            m_target.publish(makeCharNeeds(m_charNeeds));
         }
     });
 
@@ -73,7 +126,7 @@ void FrontendServer::registerPublishers()
     // A combat event, and what it changed of the effects on the player's character, which is
     // state: sent whole after the event that changed it.
     o.sig2_sentToUserCombat.connect(m_lifetime, [this](const CombatEvent &event) {
-        publish(makeCombatEvent(event));
+        m_target.publish(makeCombatEvent(event));
         if (m_charAffects.receiveEvent(event, QDateTime::currentSecsSinceEpoch())) {
             publishCharAffects();
         }
@@ -82,7 +135,7 @@ void FrontendServer::registerPublishers()
     // The character's figures as the last reply to `stat`, `score` or `info` gave them (Score
     // merged, since `score` restates only the pools), and the effects and wounds they list.
     o.sig2_charStat.connect(m_lifetime, [this](const CharStat &stat) {
-        publish(makeCharStat(stat));
+        m_target.publish(makeCharStat(stat));
         // `stat`'s list sets the tracked effects right: after the reply it came in.
         // Both, then one message: the wounds come in the same reply.
         const bool affectsChanged = m_charAffects.receiveStat(stat.affects);
@@ -92,7 +145,7 @@ void FrontendServer::registerPublishers()
         }
     });
     o.sig2_charScore.connect(m_lifetime, [this](const CharScore &score) {
-        publish(makeCharScore(score));
+        m_target.publish(makeCharScore(score));
         // `info`'s effects list states the wounds as `stat`'s does.
         if (score.effectsKnown && m_charAffects.receiveWounds(score.wounds)) {
             publishCharAffects();
@@ -103,23 +156,20 @@ void FrontendServer::registerPublishers()
     // lasts of it, which is not what is published.
     o.sig2_charFollowers.connect(m_lifetime, [this](const CharFollowers &followers) {
         m_replay.remember(makeCharFollowers(lastingFollowers(followers)));
-        broadcast(makeCharFollowers(followers));
+        m_target.broadcast(makeCharFollowers(followers));
     });
 
     // MUME's account menu and the account's characters: the login was accepted.
     o.sig2_accountMenu.connect(m_lifetime, [this](const AccountMenu &menu) {
-        rememberAccepted();
-        publish(makeAccountMenu(menu));
+        m_target.rememberAccepted();
+        m_target.publish(makeAccountMenu(menu));
     });
     o.sig2_accountChars.connect(m_lifetime, [this](const AccountChars &chars) {
-        rememberAccepted();
-        publish(makeAccountChars(chars));
+        m_target.rememberAccepted();
+        m_target.publish(makeAccountChars(chars));
     });
 
-    // Where MUME says the player is, then the snapshots built from the room display and the
-    // item readers (see FrontendServer.h).
-    o.sig2_roomPosition.connect(m_lifetime,
-                                [this](const RoomPosition &position) { onRoomPosition(position); });
+    // Snapshots built from the map and the item readers (see FrontendServer.h).
     o.sig2_groundChanged.connect(m_lifetime,
                                  [this](const GroundState &ground) { onGroundChanged(ground); });
     o.sig2_roomContents.connect(m_lifetime, [this](const RoomContentsSnapshot &contents) {
@@ -133,7 +183,7 @@ void FrontendServer::registerPublishers()
         if (event.action != ItemActionEnum::REFUSED) {
             m_replay.clear(ReplayScopeEnum::ITEMS);
         }
-        publish(makeCharItem(event));
+        m_target.publish(makeCharItem(event));
     });
     o.sig2_itemCommand.connect(m_lifetime, [this](const ItemCommandObservation &command) {
         if (command.status == QStringLiteral("pending")
@@ -143,7 +193,7 @@ void FrontendServer::registerPublishers()
             && command.action != QStringLiteral("examine")) {
             m_replay.clear(ReplayScopeEnum::ITEMS);
         }
-        publish(makeCharCommand(command));
+        m_target.publish(makeCharCommand(command));
     });
 
     // Every second, from MumeClock::slot_tick. Most ticks change nothing a frontend's own clock
@@ -152,65 +202,53 @@ void FrontendServer::registerPublishers()
         onClockTick(moment, QDateTime::currentSecsSinceEpoch());
     });
 
-    // What MUME's own GMCP sent, relayed verbatim under its own name; and the Log's situation:
-    // race, hit points, group, who is in the room.
+    // What MUME's own GMCP sent, relayed verbatim under its own name. (The Log reads it too, from
+    // the build's own connection: race, hit points, group, who is in the room.)
     o.sig2_sentToUserGmcp.connect(m_lifetime, [this](const GmcpMessage &msg) {
-        m_importantLog.receiveGmcp(msg);
         // Core and MUME.Client are not relayed: the proxy only filters out the MUME.Client
         // messages it knows, and MUME's Core ones come through, so both are dropped here before
         // anything a frontend subscribed to by name could match them.
         if (!FrontendSubscriptions::isRelayable(msg)) {
             return;
         }
-        publish(msg);
+        m_target.publish(msg);
     });
 
     // Terminal output goes to each frontend as its filter has it.
-    o.sig2_sentToUserTerminal.connect(m_lifetime,
-                                      [this](const TerminalOutput &out) { publishTerminal(out); });
+    o.sig2_sentToUserTerminal.connect(m_lifetime, [this](const TerminalOutput &out) {
+        m_target.publishTerminal(out);
+    });
+    // An event. A room's description goes only to the frontends that were spared it.
     o.sig2_terminalHidden.connect(m_lifetime, [this](const TerminalHidden &hidden) {
-        // An event. A room's description goes only to the frontends that were spared it.
-        const GmcpMessage msg = makeTerminalHidden(hidden);
-        for (Client &client : m_clients) {
-            if (wantsTerminalHidden(hidden, client.filter)) {
-                sendTo(client, msg);
-            }
-        }
+        m_target.publishTerminalHidden(hidden);
     });
 }
 
-void FrontendServer::registerSessionHandlers()
+void FrontendPublishers::registerSessionHandlers()
 {
     GameObserver &o = m_observer;
 
     o.sig2_connected.connect(m_lifetime, [this]() {
         m_upstreamConnected = true;
         m_loginPrompt = LoginPrompt{};
-        // A login held for remembering was the last connection's.
-        m_loginMemory.reset();
+        // (The build forgets the login held for remembering, and the Log's state, first.)
         // A new game session invalidates everything we cached from the previous one.
         m_replay.clear(ReplayScopeEnum::ACCOUNT);
         m_replay.setInVoid(false);
-        // The last connection's position names no room anyone stands in now.
-        m_position.reset();
-        m_serverRoomId = INVALID_SERVER_ROOMID;
-        m_importantLog.reset();
         m_charAffects.reset();
         m_charNeeds.reset();
-        publishSessionState();
+        m_target.publishSessionState();
     });
 
     o.sig2_disconnected.connect(m_lifetime, [this]() {
-        m_sync.reset();
         m_upstreamConnected = false;
         m_loginPrompt = LoginPrompt{};
-        m_loginMemory.reset();
         // What was carried and what lay in the room is not known any more; the rest of what
         // MUME said stays until a character leaves the game or a new connection begins.
         m_replay.clear(ReplayScopeEnum::ITEMS);
         // No character is anywhere: the void ends with the connection (the observer forgets it too).
         m_replay.setInVoid(false);
-        publishSessionState();
+        m_target.publishSessionState();
     });
 
     o.sig2_gameStateChanged.connect(m_lifetime, [this](const GameStateEnum state) {
@@ -218,7 +256,7 @@ void FrontendServer::registerSessionHandlers()
             // Pulled into the void: still the same character in the game; only `game` changes.
             // What MUME says of a room meanwhile is the void's, and is not kept as the room's.
             m_replay.setInVoid(true);
-            publishSessionState();
+            m_target.publishSessionState();
             return;
         }
         // Back from the void (FIX.463): MUME restates neither the room's people nor its contents,
@@ -238,17 +276,17 @@ void FrontendServer::registerSessionHandlers()
         } else {
             // A character is in the game: no login prompt stands, and the login was accepted.
             m_loginPrompt = LoginPrompt{};
-            rememberAccepted();
+            m_target.rememberAccepted();
         }
-        publishSessionState();
+        m_target.publishSessionState();
         if (fromVoid && state == GameStateEnum::PLAYING) {
-            m_replay.replayRoom([this](const GmcpMessage &msg) { broadcast(msg); });
+            m_replay.replayRoom([this](const GmcpMessage &msg) { m_target.broadcast(msg); });
         }
     });
 
     o.sig2_toggledEchoMode.connect(m_lifetime, [this](const bool echo) {
         m_echo = echo;
-        publishSessionState();
+        m_target.publishSessionState();
     });
 
     // State: the login prompt MUME waits at, in MMapper.Session.State's `login`, so that it
@@ -256,6 +294,106 @@ void FrontendServer::registerSessionHandlers()
     // prompt, the same one again too: that is how a refusal is told.
     o.sig2_loginPrompt.connect(m_lifetime, [this](const LoginPrompt &prompt) {
         m_loginPrompt = prompt;
-        publishSessionState();
+        m_target.publishSessionState();
     });
 }
+
+void FrontendPublishers::publishCharAffects()
+{
+    m_target.publish(frontend_messages::makeCharAffects(m_charAffects.affects()));
+    if (const auto endsAt = m_charAffects.bleedingEndsAt()) {
+        const int64_t wait = std::max<int64_t>(*endsAt - QDateTime::currentSecsSinceEpoch(), 0);
+        m_bleedTimer->start(static_cast<int>(wait * 1000 + 100));
+    } else {
+        m_bleedTimer->stop();
+    }
+}
+
+void FrontendPublishers::onGroundChanged(const GroundState &ground)
+{
+    // GroundTracker reports at the prompt that ends a room display, after the host has moved the
+    // player (the GUI's path machine moves at the prompt before MumeXmlParser emits its elements;
+    // the core reports the position at that prompt first), so the current room is the one this
+    // ground was seen in.
+    const GmcpMessage msg = frontend_messages::makeGroundState(ground, m_host.currentRoom());
+    m_replay.hold(msg);
+    m_target.broadcast(msg);
+}
+
+void FrontendPublishers::onRoomContents(const RoomContentsSnapshot &observed)
+{
+    RoomContentsSnapshot contents = observed;
+    contents.snapshotId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    if (contents.entered) {
+        m_replay.forgetContainers();
+    }
+    // Reported at the prompt that ends a room display, after the host has moved the player (see
+    // onGroundChanged), so the current room is the one these objects lie in.
+    const GmcpMessage msg = frontend_messages::makeRoomContents(contents, m_host.currentRoom());
+    m_replay.hold(msg);
+    m_target.broadcast(msg);
+}
+
+void FrontendPublishers::onItemBlock(const ItemBlock &observed)
+{
+    ItemBlock block = observed;
+    block.snapshotId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    switch (block.kind) {
+    case ItemBlockKindEnum::EQUIPMENT: {
+        const GmcpMessage msg = frontend_messages::makeCharEquipment(block);
+        if (block.owner == QStringLiteral("you")) {
+            m_replay.hold(msg);
+        }
+        m_target.broadcast(msg);
+        break;
+    }
+    case ItemBlockKindEnum::INVENTORY: {
+        const GmcpMessage msg = frontend_messages::makeCharInventory(block);
+        if (!block.peek) {
+            m_replay.hold(msg);
+        }
+        m_target.broadcast(msg);
+        break;
+    }
+    case ItemBlockKindEnum::CONTAINER: {
+        const GmcpMessage msg = frontend_messages::makeCharContainer(block);
+        // Without an isolated query selector the header cannot distinguish identical pouches.
+        if (block.target.isEmpty()) {
+            m_replay.forgetContainers();
+        } else {
+            // A closed reply has no location: it replaces the previous open observation for
+            // this selector rather than leaving both to be replayed.
+            m_replay.holdContainer(block.target, msg);
+        }
+        m_target.broadcast(msg);
+        break;
+    }
+    }
+}
+
+void FrontendPublishers::onClockTick(const MumeMoment &moment, const int64_t nowSecs)
+{
+    const MumeClockPrecisionEnum precision = (m_clock != nullptr) ? m_clock->getPrecision(nowSecs)
+                                                                  : MumeClockPrecisionEnum::UNSET;
+
+    // MUME minutes since its epoch; one passes every real second, so a frontend that was told
+    // the time `nowSecs - m_timeStateSentAt` seconds ago believes it is `expected` now.
+    const int64_t minutes = moment.toSeconds();
+    const int64_t expected = m_timeStateMinutes + (nowSecs - m_timeStateSentAt);
+    const bool setAgain = std::llabs(minutes - expected) > 1;
+    const bool changed = moment.hour != m_timeStateHour
+                         || static_cast<int>(precision) != m_timeStatePrecision;
+    if (m_replay.has(GmcpMessageTypeEnum::MMAPPER_TIME_STATE) && !setAgain && !changed) {
+        return;
+    }
+
+    const GmcpMessage msg = frontend_messages::makeTimeState(moment, precision);
+    m_replay.hold(msg);
+    m_timeStateMinutes = minutes;
+    m_timeStateSentAt = nowSecs;
+    m_timeStateHour = moment.hour;
+    m_timeStatePrecision = static_cast<int>(precision);
+    m_target.broadcast(msg);
+}
+
+} // namespace mumeproto

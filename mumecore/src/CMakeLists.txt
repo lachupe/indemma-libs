@@ -152,15 +152,11 @@ set(mmapper_SRCS
 # The frontend protocol is the core's output: always in the library. WITH_FRONTEND is the
 # standalone program's WebSocket for it.
 list(APPEND mmapper_SRCS
-        frontend/FrontendJson.h
+        frontend/FrontendHostRoom.cpp
+        frontend/FrontendHostRoom.h
         frontend/FrontendLoginMemory.cpp
         frontend/FrontendLoginMemory.h
-        frontend/FrontendMessages.h
-        frontend/FrontendMessagesRoom.cpp
-        frontend/FrontendMessagesSession.cpp
-        frontend/FrontendMessagesTime.cpp
         frontend/FrontendPeer.h
-        frontend/FrontendPublishers.cpp
         frontend/FrontendServer.cpp
         frontend/FrontendSync.cpp
         frontend/FrontendSync.h
