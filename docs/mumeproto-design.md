@@ -1,67 +1,92 @@
 # mumeproto: design note (FEAT.423 step 5), for review before code
 
-Status: proposal, 2026-11-30. Measured on MMapper `mume3d` 4078071e (GUI) and mume3d-libs mumecore af39ea8 (core).
+Status: revised after the user's review, 2026-11-30. Measured on MMapper `mume3d` 4078071e (GUI) and mume3d-libs
+mumecore af39ea8 (core).
 
 ## Why
 The frontend protocol (the `MMapper.*` packages) lives twice: 37 files in the GUI's src/frontend (9,597 lines) and
 37 in the core's (9,230). A new package or field is written twice and the copies drift. mumetext already ended this for
-the line readers. mumeproto does the same for the messages.
+the line readers; mumeproto does the same for the messages. Two paths, one set of messages:
+
+- MUME → MMapper (GUI) → websocket → game
+- MUME → mumecore (embedded) → game
+
+## Decisions from the review (the user, 2026-11-30)
+1. **Two libraries, not three:** mumetext and mumeproto. No `mumeevents`.
+2. **One Map.Position for both paths.** Both send the same package with the map position. The core has no map, so it
+   leaves MMapper's own fields empty (room id, external id, grid position, fingerprint, ridable); it sends what MUME
+   says (name, area, terrain, exits with hidden) plus sync. The game has the map and finds the room from those. This
+   is a spec change in mume3d (docs/specs/mmapper_frontend_protocol_spec.md): today's two variants become one with
+   optional fields.
+3. **Session.State and LoginMemory are their own items**, not part of Map.Position. Session.State stays its own package
+   (the map identity is an optional part only the GUI fills). LoginMemory is internal storage, never a package.
+4. **No `outdoors()`.** Only one rule uses it (sun sickness for trolls). The core already leaves that condition to the
+   game, and the GUI will too: the game has the map and decides in both builds.
+5. **Timers: one shared library, the same messages from both builds.**
+   - The trade pacing (CommandRunner) moves into mumeproto once. The GUI and the core send exactly the same trade
+     messages at the same pace. Each build only hands the library a timer hook: Qt's event loop in the GUI, CoreTimer
+     in the core.
+   - Bleeding expiry moves to the game: MMapper sends the bleeding lines as events; the game runs its own timer and
+     decides when the bleeding has stopped.
+   - The Log batching window is dropped (or done in the game): MMapper.Log sends each line as it is ranked.
+   - So the library keeps exactly one timer, the trade pacing.
 
 ## What the two copies are today
 - **Identical (moves as is):** CommandRunner, FrontendReplay{Cache,Policy,State}, FrontendSubscriptions, ViewerClaim,
   TradeMessages, protocol_vocab.json, and the Account, Char and Xml builders. Their differences are include order only.
 - **Small differences (merged when moved):** FrontendMessagesTime and FrontendMessagesSession, FrontendPublishers,
   FrontendJson, ImportantLog.
-- **Real differences, solved by the host interface below:**
-  - **Map.Position:** the GUI sends id, externalId, fingerprint, grid layout and ridable from its map. The core sends
-    name, area, terrain, exits with hidden, and sync from RoomPosition. 4 of the 20 golden frames differ
-    (Map.Position, Room.Contents, Session.State, Weather.Ground).
-  - **Session.State:** only the GUI has the map identity (loaded, name, rooms, generation).
-  - **LoginMemory:** keychain in the GUI, in memory in the core.
-  - **LogRules:** the GUI keeps the user's rules in a file and evaluates `outdoors` (sundeath from its map). The core
-    keeps them in memory and ignores `outdoors`.
-  - **Timers:** QTimer in the GUI, CoreTimer in the core, which has no event loop.
-- **Shared foundations, nearly identical:** observer/gameobserver (26 changed lines), clock/mumeclock and mumemoment (3),
-  proxy/GmcpMessage (0), plus small helpers (TextUtils, Signal2, char_consts, utils::erase_if, CaseUtils, the room
-  enums and ServerRoomId).
+- **Real differences, each solved separately:**
+  - Map.Position: one schema with optional fields (decision 2). 4 of the 20 golden frames differ today (Map.Position,
+    Room.Contents, Session.State, Weather.Ground).
+  - Session.State: only the GUI has the map identity; it stays an optional part (decision 3).
+  - LoginMemory: keychain in the GUI, memory in the core; behind the host's account storage (decision 3).
+  - LogRules: the GUI keeps the user's rules in a file, the core in memory; behind the host's rule storage. `outdoors`
+    goes to the game (decision 4).
+  - Timers: decision 5.
+- **Shared foundations, nearly identical:** the game observer (26 changed lines), the clock and mumemoment (3),
+  GmcpMessage (0), plus small helpers (TextUtils, Signal2, char_consts, utils::erase_if, CaseUtils, the room enums and
+  ServerRoomId).
 
 ## Proposal
-1. **mumeproto holds the protocol, not the transport.** It gets:
+1. **mumeproto holds the protocol, not the transport:**
    - the message builders (all six FrontendMessages files), FrontendJson, Replay*, Subscriptions, ViewerClaim,
      TradeMessages, CommandRunner and Publishers;
    - LogRules, ImportantLog and rules.json;
    - LoginMemory and protocol_vocab.json with its check;
    - a new **FrontendHub**, cut out of FrontendServer: subscriptions, replay, dispatch of incoming packages, login and
      the CommandRunner.
-2. **The game observer, the clock and GmcpMessage move with it**, into mumeproto or a small `mumeevents` beside it.
-   Both parsers publish into the observer and the protocol listens, so it must be one type for both builds. Its small
-   differences are merged, and the core's sig2_roomPosition stays.
-3. **The host interface:** one small abstract class that each build implements:
-   - `currentRoom()` returns a HostRoom: serverId, name, area, terrain, exits (exists, hidden, targets), and optional
-     id, externalId, ridable, fingerprint and grid position. The GUI fills all of it from its map; the core fills what
-     RoomPosition knows, plus sync.
+2. **The game observer, the clock and GmcpMessage go into mumeproto too.** Both parsers publish into the observer and
+   the protocol listens, so it must be one type for both builds. Their small differences are merged; the core's
+   sig2_roomPosition stays.
+3. **The host interface**, one small abstract class each build implements:
+   - `currentRoom()` returns a HostRoom: serverId, name, area, terrain, exits (exists, hidden, targets), and the
+     optional id, externalId, ridable, fingerprint and grid position. The GUI fills all of it from its map; the core
+     fills what MUME says, plus sync.
    - `mapIdentity()`: optional. The GUI gives it; the core gives none.
-   - `outdoors()`: optional. The GUI answers from sundeath; the core gives none.
-   - `account()` and `saveAccount()`, plus `keychainAvailable()`.
+   - `account()`, `saveAccount()` and `keychainAvailable()`.
    - `loadUserRules()` and `saveUserRules(json)`: a file in the GUI, memory in the core.
-   - `startTimer(ms, fn)` and `stopTimer(id)`: QTimer in the GUI, CoreTimer in the core.
+   - `startTimer(ms, fn)` and `stopTimer(id)`: used only by the trade pacing. QTimer in the GUI, CoreTimer in the core.
 4. **Transport stays in each build:** the GUI's WebSocket server, session, MapIdentity and RenderPause; the core's
    FrontendPeer and FrontendSync. Each is a thin adapter around FrontendHub.
-5. **One Map.Position schema:** a field is sent when the host knows it. That is a spec change in mume3d
-   (docs/specs/mmapper_frontend_protocol_spec.md): today's two variants become one with optional fields, so mume3d
-   reads the same package from either link. The goldens become one set, with a GUI-host case and a core-host case for
-   the 4 frames that differ.
+5. **Game-side changes in mume3d** (one branch, with the spec):
+   - read the single Map.Position, filling missing fields from its own map;
+   - evaluate the `outdoors` condition of Log rules;
+   - run the bleeding expiry from the bleeding events;
+   - batch Log lines itself if it wants batching.
+   The goldens become one set, with a GUI-host case and a core-host case for the frames that differ.
 
 ## Order (one branch each, tests green at every step)
-- 5a: the observer, the clock, GmcpMessage and the helpers into mume3d-libs; both builds switch to them.
+- 5a: the observer, the clock, GmcpMessage and the helpers into mumeproto; both builds switch to them.
 - 5b: the identical files (CommandRunner, Replay*, Subscriptions, ViewerClaim, TradeMessages, the Account, Char and Xml
   builders) and their tests.
-- 5c: the host interface, the Time, Session and Room builders, Publishers, and the unified Map.Position (with the spec).
-- 5d: LogRules, ImportantLog and LoginMemory on the host's storage and timer.
+- 5c: the host interface, the Time, Session and Room builders, Publishers, and the single Map.Position with the
+  mume3d spec and reader change.
+- 5d: LogRules, ImportantLog and LoginMemory on the host's storage; drop `outdoors` and the Log batching; the bleeding
+  expiry moves to the game.
 - 5e: FrontendHub out of FrontendServer; both transports become adapters.
 - Each step ends with: mume3d-libs ctest, MMapper ctest, the game's protocol smokes (mumecore_godot_smoke,
   link_transports_smoke) and an Xvfb start check of the GUI. One live check at the end, if the user wants one.
 
-## Questions for the user
-1. **Map.Position:** one schema with optional fields (recommended), or keep the two variants?
-2. **The observer and the clock:** inside mumeproto (recommended: fewer libraries), or their own small `mumeevents`?
+## Open
+Nothing for the user. Code starts with 5a on the user's go.
