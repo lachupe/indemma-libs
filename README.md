@@ -1,15 +1,18 @@
 # mume3d-libs
 
-MUME-specific code shared by the two MMapper builds behind mume3d: the MMapper branch for
-mume3d (the GUI mapper with mume3d's protocol) and its stripped core (`exp/core-backend`, built
-into the game as `mumecore`). One copy here replaces the two copies that drifted apart.
+mume3d's C++ libraries around MMapper: what both MMapper builds behind mume3d share (the GUI
+mapper with mume3d's protocol, MMapper's `mume3d` branch, and the game's core) and the core
+itself. One copy here replaces the copies that drifted apart. mume3d's own GDExtensions (the band
+bodies, the gag matcher, the core's Godot wrapper) stay in mume3d's `native/`.
 
 | Library | What it is | State |
 |---|---|---|
 | `mumetext` | MUME's lines and markup read into values: combat, trade (shops, guilds, inns, the pager), the character (stat, score, info, affects, followers, needs, refusals), items and containers, the room's contents, doors and social lines, looks along exits, weather, the account menu and login, MUME's XML elements and the quiet-command window. No I/O: the host feeds lines and commands, and takes the values. | moved (step 1) |
+| `mumesync` | Keeping the player's position on the map without MUME's room id, from the room's name, description and exits (FEAT.414). Plain C++17, no Qt. | moved |
+| `mumecore` | MMapper's core without GUI, I/O or threads, built into the game through mume3d's `mumecore_godot` GDExtension. | planned (from MMapper's `exp/core-backend`) |
 | `mumeproto` | The frontend protocol: the `MMapper.*` GMCP messages, their JSON, replay and subscriptions, behind a small host interface (rooms, clock, game events) each build implements. | planned |
 
-Qt 6 Core only. Licence GPL-2.0-or-later (COPYING.txt), as the code comes from MMapper (AUTHORS.txt).
+Qt 6 Core only (mumesync: none). Licence GPL-2.0-or-later (COPYING.txt), as the code comes from MMapper (AUTHORS.txt).
 
 ## Build and test
 

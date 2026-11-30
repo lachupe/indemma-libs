@@ -21,4 +21,5 @@ if(MUME3D_LIBS_TESTS)
     enable_testing()
 endif()
 
+add_subdirectory(mumesync)
 add_subdirectory(mumetext)

@@ -1,0 +1,367 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 The MMapper Authors
+
+// mumesync's tests (FEAT.414): plain C++, no Qt, a small in-memory map per case, and generated
+// walks with MUME's ids stripped. The rule they guard: a room published as confirmed or tracked
+// is the true room; a guess may be wrong and says so.
+
+#include "mumesync/Sync.h"
+
+#include <cstdio>
+#include <random>
+#include <string>
+
+using namespace mumesync;
+
+namespace {
+
+int g_failed = 0;
+int g_checks = 0;
+
+void check(const bool ok, const char *what)
+{
+    ++g_checks;
+    if (!ok) {
+        ++g_failed;
+        std::printf("FAIL: %s\n", what);
+    }
+}
+
+size_t ix(const Dir d)
+{
+    return static_cast<size_t>(d);
+}
+
+RoomIndex addRoom(VectorMap &map,
+                  std::string name,
+                  std::string terrain,
+                  std::optional<ServerId> id,
+                  std::string description = {})
+{
+    MapRoom room;
+    room.name = std::move(name);
+    room.terrain = std::move(terrain);
+    room.serverId = id;
+    room.description = std::move(description);
+    map.rooms.push_back(std::move(room));
+    return static_cast<RoomIndex>(map.rooms.size() - 1);
+}
+
+void link(VectorMap &map, const RoomIndex a, const Dir d, const RoomIndex b, const bool both = true)
+{
+    ExitInfo &e = map.rooms[a].exits[ix(d)];
+    e.exists = true;
+    e.to.push_back(b);
+    if (both) {
+        ExitInfo &back = map.rooms[b].exits[ix(opposite(d))];
+        back.exists = true;
+        back.to.push_back(a);
+    }
+}
+
+/// What MUME shows of `room` in daylight: everything, with its id.
+Observation lit(const VectorMap &map, const RoomIndex room, const Move move)
+{
+    const MapRoom &r = map.rooms[room];
+    Observation o;
+    o.serverId = r.serverId;
+    o.name = r.name;
+    o.description = r.description;
+    o.terrain = r.terrain;
+    o.exitsKnown = true;
+    for (const Dir d : ALL_DIRS) {
+        const ExitInfo &e = r.exits[ix(d)];
+        o.exits[ix(d)].shown = (e.exists || !e.to.empty()) && !e.hidden;
+    }
+    o.move = move;
+    return o;
+}
+
+/// What MUME shows in the dark: the pitch black line and the terrain, no id, no exits.
+Observation dark(const VectorMap &map, const RoomIndex room, const Move move)
+{
+    Observation o;
+    o.name = "It is pitch black...";
+    o.terrain = map.rooms[room].terrain;
+    o.canSee = false;
+    o.move = move;
+    return o;
+}
+
+void testServerId()
+{
+    VectorMap map;
+    const RoomIndex a = addRoom(map, "A Road", "road", 100);
+    Sync sync{map};
+    check(sync.onRoom(lit(map, a, Move::None)).how == How::Confirmed, "an id confirms");
+    check(sync.result().room == a, "the id's room");
+    Observation unknown = lit(map, a, Move::Unknown);
+    unknown.serverId = 999;
+    check(sync.onRoom(unknown).how == How::Searching, "an id the map lacks: searching, no guess");
+    check(sync.result().room == NO_ROOM, "and no room");
+}
+
+void testDarkWalk()
+{
+    VectorMap map;
+    const RoomIndex a = addRoom(map, "Square", "city", 1);
+    const RoomIndex b = addRoom(map, "Alley", "city", 2);
+    const RoomIndex c = addRoom(map, "Cellar", "inside", 3);
+    link(map, a, Dir::East, b);
+    link(map, b, Dir::Down, c);
+    Sync sync{map};
+    sync.onRoom(lit(map, a, Move::None));
+    check(sync.onRoom(dark(map, b, Move::East)).how == How::Tracked, "dark step: tracked");
+    check(sync.result().room == b, "dark step: the right room");
+    check(sync.onRoom(dark(map, c, Move::Down)).room == c, "second dark step");
+    check(sync.result().stepsSinceConfirmed == 2, "two steps since the id");
+    // The terrain contradicts: no room fits, and the dark gives nothing to search with.
+    Observation wrong = dark(map, b, Move::Up);
+    wrong.terrain = "forest";
+    check(sync.onRoom(wrong).how == How::Searching, "terrain contradicts: searching");
+}
+
+void testBranchingExit()
+{
+    VectorMap map;
+    const RoomIndex a = addRoom(map, "Ford", "shallow", 1);
+    const RoomIndex b = addRoom(map, "Bank", "field", 2);
+    const RoomIndex c = addRoom(map, "Bank", "field", 3);
+    const RoomIndex bn = addRoom(map, "Meadow", "field", 4);
+    const RoomIndex cn = addRoom(map, "Rocks", "hills", 5);
+    link(map, a, Dir::North, b, false);
+    map.rooms[a].exits[ix(Dir::North)].to.push_back(c);
+    link(map, b, Dir::North, bn);
+    link(map, c, Dir::North, cn);
+    Sync sync{map};
+    sync.onRoom(lit(map, a, Move::None));
+    const Result &r = sync.onRoom(dark(map, b, Move::North));
+    check(r.how == How::Guess && r.candidates.size() == 2, "two targets: a guess with both");
+    check(r.room == b || r.room == c, "the guess is one of them");
+    check(sync.onRoom(dark(map, cn, Move::North)).how == How::Tracked, "the next terrain tells");
+    check(sync.result().room == cn, "and the right one");
+}
+
+void testTwinsAndIdConsistency()
+{
+    VectorMap map;
+    const RoomIndex a = addRoom(map, "Hall", "inside", 1);
+    const RoomIndex twin1 = addRoom(map, "Corridor", "inside", std::nullopt);
+    const RoomIndex twin2 = addRoom(map, "Corridor", "inside", std::nullopt);
+    const RoomIndex numbered = addRoom(map, "Corridor", "inside", 7);
+    link(map, a, Dir::West, twin1);
+    link(map, a, Dir::East, twin2);
+    link(map, twin2, Dir::East, numbered);
+    Sync sync{map};
+    sync.onRoom(lit(map, a, Move::None));
+    check(sync.onRoom(lit(map, twin2, Move::East)).room == twin2, "twins: the way taken decides");
+    check(sync.result().how == How::Tracked, "twins: tracked");
+    // Lost, then a lit room without an id: only rooms without a number may be it.
+    sync.reset();
+    const Result &r = sync.onRoom(lit(map, twin1, Move::Unknown));
+    bool anyNumbered = false;
+    for (const Candidate &c : r.candidates) {
+        anyNumbered = anyNumbered || c.room == numbered;
+    }
+    check(!anyNumbered && r.room == twin1, "seeing, no id: numbered rooms are out, the exits pick the twin");
+}
+
+void testPrespamAndRefusal()
+{
+    VectorMap map;
+    const RoomIndex a = addRoom(map, "A", "road", 1);
+    const RoomIndex b = addRoom(map, "B", "road", std::nullopt);
+    const RoomIndex c = addRoom(map, "C", "road", std::nullopt);
+    link(map, a, Dir::East, b);
+    link(map, b, Dir::East, c);
+    Sync sync{map};
+    sync.onRoom(lit(map, a, Move::None));
+    for (int i = 0; i < 3; ++i) {
+        sync.onStepSent(Dir::East);
+    }
+    sync.onRoom(dark(map, b, Move::East));
+    sync.onRefused(); // the second e: a closed door
+    check(sync.stepsSentAhead() == 1, "e e e, one refused: one step left ahead");
+    sync.onRoom(dark(map, c, Move::East));
+    check(sync.stepsSentAhead() == 0 && sync.result().room == c, "two moves, not three");
+    sync.onStepSent(Dir::North);
+    sync.onRoom(dark(map, b, Move::West));
+    check(sync.stepsSentAhead() == 0, "MUME moved another way (flee): the queue is cleared");
+    check(sync.result().room == b, "the flee is followed by MUME's direction");
+}
+
+void testRecovery()
+{
+    VectorMap map;
+    const RoomIndex a = addRoom(map, "Gate", "city", 1);
+    const RoomIndex far = addRoom(map, "The Temple of Lost Souls", "inside", std::nullopt);
+    addRoom(map, "Market", "city", 3);
+    Sync sync{map};
+    sync.onRoom(lit(map, a, Move::None));
+    // A teleport into an unnumbered room: nothing follows from Gate, a new round finds it.
+    check(sync.onRoom(lit(map, far, Move::Unknown)).room == far, "teleport: found again");
+    check(sync.result().how == How::Tracked, "teleport: tracked");
+    // A typo-level difference in the name still finds it (approximate index).
+    sync.reset();
+    Observation typo = lit(map, far, Move::Unknown);
+    typo.name = "The Temple of Lost Soul";
+    check(sync.onRoom(typo).room == far, "a near name: found by the approximate index");
+    // In the dark there is nothing to search with.
+    sync.reset();
+    check(sync.onRoom(dark(map, far, Move::Unknown)).how == How::Searching, "dark and lost: searching");
+}
+
+void testExitsAndCap()
+{
+    VectorMap map;
+    const RoomIndex a = addRoom(map, "Den", "cavern", std::nullopt);
+    const RoomIndex b = addRoom(map, "Den", "cavern", std::nullopt);
+    const RoomIndex x = addRoom(map, "Tunnel", "cavern", std::nullopt);
+    link(map, a, Dir::North, x);
+    link(map, b, Dir::South, x);
+    map.rooms[b].exits[ix(Dir::South)].hidden = true;
+    Sync sync{map};
+    Observation seenA = lit(map, a, Move::Unknown);
+    check(sync.onRoom(seenA).room == a, "exits tell twins apart");
+    sync.reset();
+    Observation seenB = lit(map, b, Move::Unknown);
+    check(sync.onRoom(seenB).room == b && sync.result().how == How::Tracked,
+          "a hidden exit not on the list is explained");
+    seenB.exits[ix(Dir::East)].shown = true;
+    sync.reset();
+    check(sync.onRoom(seenB).how == How::Searching, "an exit the map lacks: not that room");
+
+    VectorMap many;
+    for (int i = 0; i < 60; ++i) {
+        addRoom(many, "Forest", "forest", std::nullopt);
+    }
+    Sync capped{many};
+    Observation forest;
+    forest.name = "Forest";
+    forest.terrain = "forest";
+    forest.move = Move::Unknown;
+    check(capped.onRoom(forest).how == How::Searching, "60 alike: more than 50 is searching");
+    Sync wide{many, Params{100, 10, 10}};
+    check(wide.onRoom(forest).how == How::Guess, "with a cap of 100: a guess");
+
+    VectorMap maze;
+    const RoomIndex m0 = addRoom(maze, "Maze", "forest", 1);
+    const RoomIndex m1 = addRoom(maze, "Maze", "forest", std::nullopt);
+    link(maze, m0, Dir::North, m1);
+    maze.rooms[m0].exits[ix(Dir::North)].random = true;
+    Sync inMaze{maze};
+    inMaze.onRoom(lit(maze, m0, Move::None));
+    check(inMaze.onRoom(dark(maze, m1, Move::North)).how == How::Searching,
+          "a random exit is never followed");
+}
+
+/// Generated walks: a grid with few names and terrains (many look-alikes), some rooms without an
+/// id, ids stripped in dark stretches. Confirmed and tracked must always be the true room.
+void testStripIdWalks()
+{
+    for (const int stretch : {1, 3, 10, 40}) {
+        std::mt19937 rng(1234u + static_cast<unsigned>(stretch));
+        VectorMap map;
+        constexpr int W = 24;
+        const char *names[] = {"Road", "Forest", "Field", "Hill", "Path", "Clearing"};
+        const char *terrains[] = {"road", "forest", "field"};
+        for (int i = 0; i < W * W; ++i) {
+            const bool numbered = (rng() % 10) != 0;
+            addRoom(map,
+                    names[rng() % 6],
+                    terrains[rng() % 3],
+                    numbered ? std::optional<ServerId>(1000 + i) : std::nullopt);
+        }
+        for (int y = 0; y < W; ++y) {
+            for (int x = 0; x < W; ++x) {
+                const auto r = static_cast<RoomIndex>(y * W + x);
+                if (x + 1 < W && rng() % 5 != 0) {
+                    link(map, r, Dir::East, r + 1);
+                }
+                if (y + 1 < W && rng() % 5 != 0) {
+                    link(map, r, Dir::South, r + W);
+                }
+            }
+        }
+        // Some exits lead to one of two rooms (MMapper's "multiple connections").
+        for (auto &room : map.rooms) {
+            for (const Dir d : ALL_DIRS) {
+                ExitInfo &e = room.exits[ix(d)];
+                if (!e.to.empty() && rng() % 12 == 0) {
+                    e.to.push_back(static_cast<RoomIndex>(rng() % (W * W)));
+                }
+            }
+        }
+        Sync sync{map};
+        RoomIndex truth = 0;
+        while (truth + 1 < map.rooms.size() && map.rooms[truth].exits[ix(Dir::East)].to.empty()
+               && map.rooms[truth].exits[ix(Dir::South)].to.empty()) {
+            ++truth;
+        }
+        int placed = 0;
+        int wrongTracked = 0;
+        int steps = 0;
+        int guesses = 0;
+        int darkLeft = 0;
+        sync.onRoom(lit(map, truth, Move::None));
+        for (int i = 0; i < 3000; ++i) {
+            std::vector<Dir> ways;
+            for (const Dir d : ALL_DIRS) {
+                if (!map.rooms[truth].exits[ix(d)].to.empty()) {
+                    ways.push_back(d);
+                }
+            }
+            if (ways.empty()) {
+                break;
+            }
+            Move move;
+            if (rng() % 60 == 0) {
+                // A teleport, summon or portal: anywhere, no direction.
+                truth = static_cast<RoomIndex>(rng() % (W * W));
+                move = Move::Unknown;
+            } else {
+                const Dir d = ways[rng() % ways.size()];
+                const std::vector<RoomIndex> &to = map.rooms[truth].exits[ix(d)].to;
+                truth = to[rng() % to.size()];
+                move = moveOf(d);
+            }
+            if (darkLeft == 0 && rng() % 4 == 0) {
+                darkLeft = stretch;
+            }
+            const Observation o = darkLeft > 0 ? dark(map, truth, move) : lit(map, truth, move);
+            darkLeft = darkLeft > 0 ? darkLeft - 1 : 0;
+            const Result &r = sync.onRoom(o);
+            ++steps;
+            guesses += r.how == How::Guess ? 1 : 0;
+            if (r.how == How::Confirmed || r.how == How::Tracked) {
+                ++placed;
+                wrongTracked += r.room != truth ? 1 : 0;
+            }
+        }
+        char what[128];
+        std::snprintf(what, sizeof what, "dark stretches of %d: confirmed/tracked never wrong (%d wrong)",
+                      stretch, wrongTracked);
+        check(wrongTracked == 0, what);
+        std::printf("strip-id k=%d: %d of %d steps placed (confirmed or tracked), %d guesses\n",
+                    stretch,
+                    placed,
+                    steps,
+                    guesses);
+    }
+}
+
+} // namespace
+
+int main()
+{
+    testServerId();
+    testDarkWalk();
+    testBranchingExit();
+    testTwinsAndIdConsistency();
+    testPrespamAndRefusal();
+    testRecovery();
+    testExitsAndCap();
+    testStripIdWalks();
+    std::printf("TestMumeSync: %d checks, %d failed\n", g_checks, g_failed);
+    return g_failed == 0 ? 0 : 1;
+}
