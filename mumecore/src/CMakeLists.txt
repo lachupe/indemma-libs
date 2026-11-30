@@ -5,10 +5,6 @@ set(mmapper_SRCS
     core/HostMudSocket.h
     core/MumeCore.cpp
     core/MumeCore.h
-    clock/mumeclock.cpp
-    clock/mumeclock.h
-    clock/mumemoment.cpp
-    clock/mumemoment.h
     configuration/configuration.cpp
     configuration/configuration.h
     global/AnsiOstream.cpp
@@ -112,8 +108,6 @@ set(mmapper_SRCS
     mpi/RemoteSessionId.h
     mpi/mpifilter.cpp
     mpi/mpifilter.h
-    observer/gameobserver.cpp
-    observer/gameobserver.h
     parser/Abbrev.cpp
     parser/Abbrev.h
     parser/AbstractParser-Actions.cpp
@@ -125,8 +119,6 @@ set(mmapper_SRCS
     parser/LineFlags.h
     parser/ObserverAdapters.cpp
     parser/ObserverAdapters.h
-    parser/RoomPosition.h
-    parser/SendToUserSourceEnum.h
     parser/abstractparser.cpp
     parser/abstractparser.h
     parser/mumexmlparser-gmcp.cpp
@@ -135,8 +127,6 @@ set(mmapper_SRCS
     proxy/AbstractSocket.h
     proxy/AbstractTelnet.cpp
     proxy/AbstractTelnet.h
-    proxy/GmcpMessage.cpp
-    proxy/GmcpMessage.h
     proxy/GmcpModule.cpp
     proxy/GmcpModule.h
     proxy/GmcpUtils.cpp
@@ -261,7 +251,7 @@ list(FILTER mmapper_SRCS EXCLUDE REGEX "^global/")
 add_library(mm_global STATIC ${mmapper_global_SRCS})
 add_library(mm_map STATIC ${mmapper_map_SRCS})
 
-# mumesync (FEAT.414) and mumetext (FEAT.423) are mume3d-libs' own libraries beside this one.
+# mumesync (FEAT.414), mumetext and mumeproto (FEAT.423) are mume3d-libs' own libraries beside this one.
 add_library(mumecore STATIC ${mmapper_SRCS} ${mmapper_QRC})
 # `#include "core/MumeCore.h"` for whoever links it.
 target_include_directories(mumecore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -272,6 +262,7 @@ target_link_libraries(mumecore PUBLIC
     Qt6::Core
     # note: link order matters on some platforms. include ${mm_libs} twice if you have a link failure.
     ${mm_libs}
+    mumeproto
     mumesync
     ${CMAKE_THREAD_LIBS_INIT}
     coverage_config

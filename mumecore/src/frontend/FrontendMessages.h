@@ -2,11 +2,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
-#include "../clock/mumeclock.h"
-#include "../clock/mumemoment.h"
 #include "../global/macros.h"
 #include "../map/roomid.h"
-#include "../observer/gameobserver.h"
+#include "mumeproto/GmcpMessage.h"
+#include "mumeproto/RoomPosition.h"
+#include "mumeproto/SendToUserSourceEnum.h"
+#include "mumeproto/gameobserver.h"
+#include "mumeproto/mumeclock.h"
+#include "mumeproto/mumemoment.h"
 #include "mumetext/AccountLines.h"
 #include "mumetext/CharAffects.h"
 #include "mumetext/CharConsider.h"
@@ -23,12 +26,9 @@
 #include "mumetext/LoginLines.h"
 #include "mumetext/RoomContents.h"
 #include "mumetext/RoomDoors.h"
-#include "../parser/RoomPosition.h"
 #include "mumetext/RoomSocial.h"
-#include "../parser/SendToUserSourceEnum.h"
 #include "mumetext/WeatherLines.h"
 #include "mumetext/XmlElement.h"
-#include "../proxy/GmcpMessage.h"
 
 #include <optional>
 #include <string_view>

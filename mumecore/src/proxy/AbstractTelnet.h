@@ -5,10 +5,10 @@
 // Author: Nils Schimmelmann <nschimme@gmail.com> (Jahara)
 
 #include "../global/Array.h"
-#include "GmcpMessage.h"
 #include "GmcpModule.h"
 #include "TaggedBytes.h"
 #include "TextCodec.h"
+#include "mumeproto/GmcpMessage.h"
 
 #include <cassert>
 #include <cstdint>

@@ -3,8 +3,8 @@
 
 #include "../global/CaseUtils.h"
 #include "../map/PromptFlags.h"
-#include "../proxy/GmcpMessage.h"
 #include "abstractparser.h"
+#include "mumeproto/GmcpMessage.h"
 #include "mumexmlparser.h"
 
 #include <optional>

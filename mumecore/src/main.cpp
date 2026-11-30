@@ -13,17 +13,17 @@
 // (FrontendWebSocketServer). The core's timers run off this program's event loop through
 // core_timers' wake hook.
 
-#include "./clock/mumeclock.h"
 #include "./configuration/configuration.h"
 #include "./global/ConfigConsts-Computed.h"
 #include "./global/ConfigConsts.h"
 #include "./global/CoreTimer.h"
 #include "./global/Version.h"
 #include "./global/WinSock.h"
-#include "./observer/gameobserver.h"
 #include "./proxy/connectionlistener.h"
 #include "./standalone/NetworkMudSocket.h"
 #include "./standalone/ProxyPortServer.h"
+#include "mumeproto/gameobserver.h"
+#include "mumeproto/mumeclock.h"
 
 #ifndef MMAPPER_NO_FRONTEND
 #include "./frontend/FrontendServer.h"
@@ -202,7 +202,13 @@ int main(int argc, char **argv)
                       << (connection.tlsEncryption ? "(encrypted only)" : "(plain text allowed)");
 
     GameObserver observer;
-    MumeClock clock{getConfig().mumeClock.startEpoch, observer, nullptr};
+    MumeClock clock{getConfig().mumeClock.startEpoch,
+                    observer,
+                    mumeproto::hostTimerFactory<CoreTimer>(),
+                    nullptr};
+    QObject::connect(&clock, &MumeClock::sig_startEpochChanged, [](const int64_t startEpoch) {
+        setConfig().mumeClock.startEpoch = startEpoch;
+    });
     ConnectionListener listener{clock, observer, nullptr};
     listener.setMudSocketFactory([](QObject *const parent, MumeSocketOutputs &outputs) {
         return std::unique_ptr<MudSocket>{std::make_unique<NetworkMudSocket>(parent, outputs)};

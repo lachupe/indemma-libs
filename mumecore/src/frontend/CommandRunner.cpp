@@ -4,9 +4,9 @@
 #include "CommandRunner.h"
 
 #include "../global/parserutils.h"
-#include "../observer/gameobserver.h"
 #include "FrontendSubscriptions.h"
 #include "TradeMessages.h"
+#include "mumeproto/gameobserver.h"
 
 #include <algorithm>
 #include <cassert>

@@ -6,7 +6,6 @@
 
 #include "proxy.h"
 
-#include "../clock/mumeclock.h"
 #include "../configuration/configuration.h"
 #include "../global/CoreTimer.h"
 #include "../global/LineUtils.h"
@@ -15,7 +14,6 @@
 #include "../global/Version.h"
 #include "../global/io.h"
 #include "../mpi/mpifilter.h"
-#include "../observer/gameobserver.h"
 #include "../parser/abstractparser.h"
 #include "../parser/mumexmlparser.h"
 #include "AbstractSocket.h"
@@ -24,6 +22,8 @@
 #include "PromptNewlines.h"
 #include "UserTelnet.h"
 #include "connectionlistener.h"
+#include "mumeproto/gameobserver.h"
+#include "mumeproto/mumeclock.h"
 #include "telnetfilter.h"
 
 #include <cassert>

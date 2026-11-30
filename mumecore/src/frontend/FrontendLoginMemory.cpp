@@ -3,7 +3,7 @@
 
 #include "FrontendLoginMemory.h"
 
-#include "../proxy/GmcpMessage.h"
+#include "mumeproto/GmcpMessage.h"
 
 #include <QJsonDocument>
 #include <QJsonObject>

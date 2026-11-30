@@ -3,9 +3,12 @@
 // Copyright (C) 2023 The MMapper Authors
 // Author: Mike Repass <mike.repass@gmail.com> (Taryn)
 
-#include "../clock/mumemoment.h"
-#include "../global/Signal2.h"
-#include "../map/PromptFlags.h"
+#include "global/Signal2.h"
+#include "map/PromptFlags.h"
+#include "mumeproto/GmcpMessage.h"
+#include "mumeproto/RoomPosition.h"
+#include "mumeproto/SendToUserSourceEnum.h"
+#include "mumeproto/mumemoment.h"
 #include "mumetext/AccountLines.h"
 #include "mumetext/CharConsider.h"
 #include "mumetext/CharFollowers.h"
@@ -23,13 +26,10 @@
 #include "mumetext/QuietCapture.h"
 #include "mumetext/RoomContents.h"
 #include "mumetext/RoomDoors.h"
-#include "../parser/RoomPosition.h"
 #include "mumetext/RoomSocial.h"
-#include "../parser/SendToUserSourceEnum.h"
 #include "mumetext/TradeLines.h"
 #include "mumetext/WeatherLines.h"
 #include "mumetext/XmlElement.h"
-#include "../proxy/GmcpMessage.h"
 
 #include <cstdint>
 #include <optional>
@@ -66,7 +66,8 @@ struct NODISCARD TerminalHidden final
 
 /// A chunk of downstream terminal output, exactly as it was handed to UserTelnet.
 ///
-/// The text retains its ANSI escapes and carries the metadata a terminal needs in order to reproduce the stream faithfully.
+/// Unlike GameObserver::sig2_sentToUserString, the text retains its ANSI escapes and
+/// carries the metadata a terminal needs in order to reproduce the stream faithfully.
 struct NODISCARD TerminalOutput final
 {
     /// Who produced this chunk: MUME, or one of MMapper's own injectors.
@@ -88,9 +89,10 @@ public:
     Signal2<> sig2_connected;
     Signal2<> sig2_disconnected;
 
-    Signal2<QString> sig2_sentToMudString; // removes ANSI
+    Signal2<QString> sig2_sentToMudString;  // removes ANSI
+    Signal2<QString> sig2_sentToUserString; // removes ANSI
 
-    // The stream the user's telnet was sent, with ANSI and framing metadata intact.
+    // Same stream as sig2_sentToUserString, but with ANSI and framing metadata intact.
     Signal2<TerminalOutput> sig2_sentToUserTerminal;
 
     Signal2<GmcpMessage> sig2_sentToUserGmcp;
@@ -220,7 +222,15 @@ public:
     /// emitted on connecting or disconnecting, which set it back to UNKNOWN on their own.
     Signal2<GameStateEnum> sig2_gameStateChanged;
 
+    Signal2<MumeTimeEnum> sig2_timeOfDayChanged;
+    Signal2<MumeMoonPhaseEnum> sig2_moonPhaseChanged;
+    Signal2<MumeMoonVisibilityEnum> sig2_moonVisibilityChanged;
+    Signal2<MumeSeasonEnum> sig2_seasonChanged;
+    Signal2<PromptWeatherEnum> sig2_weatherChanged;
+    Signal2<PromptFogEnum> sig2_fogChanged;
     Signal2<MumeMoment> sig2_tick;
+
+    Signal2<> sig2_gainedLevel;
 
 private:
     MumeTimeEnum m_timeOfDay = MumeTimeEnum::UNKNOWN;
@@ -244,6 +254,7 @@ public:
     void observeConnected();
     void observeDisconnected();
     void observeSentToMud(const QString &ba);
+    void observeSentToUser(const QString &ba);
     void observeSentToUserTerminal(SendToUserSourceEnum source, const QString &text, bool goAhead);
     /// Said by the parser just before it sends MUME's chunk `text` to the user: which parts of it
     /// are a room's description. The next chunk of MUME's that reaches the terminal carries them
@@ -324,6 +335,8 @@ public:
     void observeWeather(PromptWeatherEnum weather);
     void observeFog(PromptFogEnum fog);
     void observeTick(const MumeMoment &moment) { sig2_tick.invoke(moment); }
+
+    void observeGainedLevel() { sig2_gainedLevel.invoke(); }
 
 public:
     NODISCARD MumeTimeEnum getTimeOfDay() const { return m_timeOfDay; }

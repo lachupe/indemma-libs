@@ -2,11 +2,11 @@
 // Copyright (C) 2019 The MMapper Authors
 // Author: Nils Schimmelmann <nschimme@gmail.com> (Jahara)
 
-#include "mumemoment.h"
+#include "mumeproto/mumemoment.h"
 
-#include "../global/ConfigConsts.h"
-#include "../global/logging.h"
-#include "mumeclock.h"
+#include "global/ConfigConsts.h"
+#include "global/logging.h"
+#include "mumeproto/mumeclock.h"
 
 #include <iostream>
 

@@ -15,7 +15,7 @@
 // MMapper's (RoomTerrainEnum's names, any case).
 
 #include "../global/macros.h"
-#include "../parser/RoomPosition.h"
+#include "mumeproto/RoomPosition.h"
 #include "mumesync/Sync.h"
 
 #include <memory>

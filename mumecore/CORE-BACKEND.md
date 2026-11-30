@@ -110,7 +110,7 @@ disconnect). Bytes fed before `connected()` count as the stream being open.
 
 | Where | What | Now |
 | --- | --- | --- |
-| `clock/mumeclock.*` | `QTimer m_timer` (1 s, the game clock's tick) | `CoreTimer` (type and `connect` line) |
+| `clock/mumeclock.*` | `QTimer m_timer` (1 s, the game clock's tick) | `CoreTimer` (type and `connect` line); since FEAT.423 5a the clock is mumeproto's and takes `hostTimerFactory<CoreTimer>()` |
 | `parser/mumexmlparser.cpp` | `new QTimer(this)` (1 s, item-command expiry) | `new CoreTimer(this)` |
 | `frontend/ImportantLog.*` | `QTimer m_timer` (the Log's 250 ms window) | `CoreTimer`; the 8 s fight window was already a clock read (`m_nowMs`) |
 | `frontend/FrontendServer.*` | `QTimer m_runnerTimer` (250 ms trade/quiet steps), `QTimer m_bleedTimer` | `CoreTimer` |

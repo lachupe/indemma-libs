@@ -6,7 +6,6 @@
 
 #include "abstractparser.h"
 
-#include "../clock/mumeclock.h"
 #include "../global/Consts.h"
 #include "../global/LineUtils.h"
 #include "../global/StringView.h"
@@ -16,6 +15,7 @@
 #include "../map/CommandId.h"
 #include "../map/ExitDirection.h"
 #include "CommandQueue.h"
+#include "mumeproto/mumeclock.h"
 
 #include <algorithm>
 #include <cassert>

@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # mume3d-libs (ADR 0188 in mume3d): mumetext (MUME's text), mumesync (the position sync), mumecore
-# (MMapper's core) and, later, mumeproto (the frontend protocol).
+# (MMapper's core) and mumeproto (the frontend protocol, FEAT.423 step 5; so far the game observer,
+# the clock and GmcpMessage).
 #
 # Standalone:      cmake -S . -B build -G Ninja && cmake --build build && ctest --test-dir build
-# From MMapper:    add_subdirectory(external/mume3d-libs) and link mumetext.
+# From MMapper:    set MUMEPROTO_HOST_DIR and MUMEPROTO_HOST_LIBS (mumeproto/CMakeLists.txt),
+#                  add_subdirectory(external/mume3d-libs) and link mumetext and mumeproto.
 cmake_minimum_required(VERSION 3.21)
 project(mume3d_libs LANGUAGES CXX)
 
@@ -30,4 +32,10 @@ option(MUME3D_LIBS_CORE "Build mumecore, MMapper's core" ON)
 if(MUME3D_LIBS_CORE)
     set(WITH_TESTS ${MUME3D_LIBS_TESTS} CACHE BOOL "Compile mumecore's unit tests")
     add_subdirectory(mumecore)
+endif()
+
+# mumeproto is built on its host's MMapper foundation (mumeproto/CMakeLists.txt): mumecore adds it
+# on its own when it is built; otherwise the including project (the GUI MMapper) names its own.
+if(NOT MUME3D_LIBS_CORE AND MUMEPROTO_HOST_DIR)
+    add_subdirectory(mumeproto)
 endif()

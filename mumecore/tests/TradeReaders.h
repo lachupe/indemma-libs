@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
-#include "../src/observer/gameobserver.h"
 #include "../src/parser/mumexmlparser.h"
+#include "mumeproto/gameobserver.h"
 #include "mumetext/ChunkFrame.h"
 #include "mumetext/TradeLines.h"
 

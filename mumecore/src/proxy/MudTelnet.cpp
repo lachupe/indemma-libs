@@ -4,12 +4,12 @@
 
 #include "MudTelnet.h"
 
-#include "../clock/mumeclock.h"
 #include "../global/Consts.h"
 #include "../global/LineUtils.h"
 #include "../global/TextUtils.h"
 #include "../global/Version.h"
 #include "GmcpUtils.h"
+#include "mumeproto/mumeclock.h"
 
 #include <charconv>
 #include <list>

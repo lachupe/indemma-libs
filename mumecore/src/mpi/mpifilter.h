@@ -6,8 +6,8 @@
 #include "../global/Consts.h"
 #include "../global/Signal2.h"
 #include "../mpi/RemoteSessionId.h"
-#include "../proxy/GmcpMessage.h"
 #include "../proxy/telnetfilter.h"
+#include "mumeproto/GmcpMessage.h"
 
 #include <QByteArray>
 #include <QObject>

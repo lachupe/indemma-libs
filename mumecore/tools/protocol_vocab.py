@@ -4,7 +4,7 @@
 """Writes (or checks) src/frontend/protocol_vocab.json, the frontend protocol's vocabulary.
 
 Read from the sources, never typed twice:
-  * the package and module names: the X-macros in src/proxy/GmcpMessage.h and GmcpModule.h;
+  * the package and module names: the X-macros in mumeproto's GmcpMessage.h and src/proxy/GmcpModule.h;
   * each package's replay kind: the policy table in src/frontend/FrontendReplayPolicy.cpp;
   * each wire enum's strings: the to_string_view() tables in the parser sources.
 
@@ -90,7 +90,7 @@ def enums():
 def build():
     kinds = replay_kinds()
     packages = []
-    for upper, camel, normalized, friendly in x_macro("src/proxy/GmcpMessage.h", "GMCP_MESSAGE_TYPE"):
+    for upper, camel, normalized, friendly in x_macro("../mumeproto/src/mumeproto/GmcpMessage.h", "GMCP_MESSAGE_TYPE"):
         packages.append({"name": friendly, "id": upper, "replay": kinds.get(upper, "event")})
     modules = [{"name": friendly, "id": upper}
                for upper, _camel, _norm, friendly in x_macro("src/proxy/GmcpModule.h", "GMCP_MODULE_TYPE")]

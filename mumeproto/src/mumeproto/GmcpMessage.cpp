@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2019 The MMapper Authors
 
-#include "GmcpMessage.h"
+#include "mumeproto/GmcpMessage.h"
 
-#include "../global/CaseUtils.h"
-#include "../global/Consts.h"
-#include "../global/TextUtils.h"
-#include "GmcpModule.h"
-#include "GmcpUtils.h"
+#include "global/CaseUtils.h"
+#include "global/Consts.h"
+#include "global/TextUtils.h"
 
 #include <sstream>
 

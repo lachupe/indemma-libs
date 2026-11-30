@@ -6,17 +6,10 @@
 #include "../global/Signal2.h"
 #include "../mpi/RemoteSessionId.h"
 #include "AbstractTelnet.h"
+#include "mumeproto/MsspTime.h"
 
 #include <QByteArray>
 #include <QObject>
-
-struct NODISCARD MsspTime final
-{
-    int year = -1;
-    int month = -1;
-    int day = -1;
-    int hour = -1;
-};
 
 struct NODISCARD MudTelnetOutputs
 {

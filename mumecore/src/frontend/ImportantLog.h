@@ -5,9 +5,9 @@
 #include "../global/CoreTimer.h"
 #include "../global/RuleOf5.h"
 #include "../global/macros.h"
-#include "mumetext/LineTags.h"
-#include "../proxy/GmcpMessage.h"
 #include "LogRules.h"
+#include "mumeproto/GmcpMessage.h"
+#include "mumetext/LineTags.h"
 
 #include <cstdint>
 #include <deque>

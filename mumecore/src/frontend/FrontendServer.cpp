@@ -3,15 +3,15 @@
 
 #include "FrontendServer.h"
 
-#include "../clock/mumeclock.h"
 #include "../configuration/configuration.h"
 #include "../global/ConfigConsts.h"
 #include "../global/TextUtils.h"
 #include "../global/utils.h"
-#include "../observer/gameobserver.h"
 #include "../proxy/connectionlistener.h"
 #include "FrontendMessages.h"
 #include "TradeMessages.h"
+#include "mumeproto/gameobserver.h"
+#include "mumeproto/mumeclock.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -586,7 +586,8 @@ bool FrontendServer::loadSyncMap(const QString &path, QString &error)
 void FrontendServer::onRoomPosition(const RoomPosition &position)
 {
     m_serverRoomId = position.serverId;
-    const GmcpMessage msg = frontend_messages::makeMapPosition(position, m_sync.onPosition(position));
+    const GmcpMessage msg = frontend_messages::makeMapPosition(position,
+                                                               m_sync.onPosition(position));
     m_position.reset();
     m_position.emplace(msg);
     publish(msg);

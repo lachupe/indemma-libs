@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
-#include "../global/EnumIndexedArray.h"
-#include "../global/macros.h"
-#include "../map/CommandId.h"
-#include "../map/ExitDirection.h"
-#include "../map/mmapper2room.h"
-#include "../map/roomid.h"
+#include "global/EnumIndexedArray.h"
+#include "global/macros.h"
+#include "map/CommandId.h"
+#include "map/ExitDirection.h"
+#include "map/mmapper2room.h"
+#include "map/roomid.h"
 
 #include <QString>
 

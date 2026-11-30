@@ -7,10 +7,10 @@
 // applied by publish(), so a package that is plain state or a plain event is one line here and
 // one row there. The packages that need more than that are below the table, each with its reason.
 
-#include "../observer/gameobserver.h"
 #include "FrontendMessages.h"
 #include "FrontendServer.h"
 #include "TradeMessages.h"
+#include "mumeproto/gameobserver.h"
 
 #include <QDateTime>
 

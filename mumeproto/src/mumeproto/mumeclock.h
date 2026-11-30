@@ -3,13 +3,14 @@
 // Copyright (C) 2019 The MMapper Authors
 // Author: Nils Schimmelmann <nschimme@gmail.com> (Jahara)
 
-#include "../global/CoreTimer.h"
-#include "../global/Signal2.h"
-#include "../global/macros.h"
-#include "../observer/gameobserver.h"
-#include "mumemoment.h"
+#include "global/Signal2.h"
+#include "global/macros.h"
+#include "mumeproto/HostTimer.h"
+#include "mumeproto/gameobserver.h"
+#include "mumeproto/mumemoment.h"
 
 #include <cstdint>
+#include <memory>
 
 #include <QList>
 #include <QMetaEnum>
@@ -78,7 +79,8 @@ private:
 
 private:
     Signal2Lifetime m_lifetime;
-    CoreTimer m_timer;
+    /// The game clock's tick, every second; the host's timer (HostTimer). None in the tests.
+    std::unique_ptr<mumeproto::HostTimer> m_timer;
     GameObserver &m_observer;
     int64_t m_lastSyncEpoch = 0;
     int64_t m_mumeStartEpoch = 0;
@@ -98,9 +100,12 @@ public:
     NODISCARD static DawnDusk getDawnDusk(int month);
 
 public:
-    explicit MumeClock(int64_t mumeEpoch, GameObserver &observer, QObject *parent);
+    explicit MumeClock(int64_t mumeEpoch,
+                       GameObserver &observer,
+                       const mumeproto::HostTimerFactory &timers,
+                       QObject *parent);
 
-    // For use only in test cases.
+    // For use only in test cases: no timer, so the clock never ticks on its own.
     explicit MumeClock(GameObserver &observer);
 
     NODISCARD MumeMoment getMumeMoment() const;
@@ -161,9 +166,12 @@ protected:
 private:
     void onUserGmcp(const GmcpMessage &msg);
     void updateObserver(const MumeMoment &moment, int64_t now);
+    void restartTick();
 
 signals:
     void sig_log(const QString &, const QString &);
+    /// A `time` reply moved MUME's epoch: the host keeps it for the next run (its configuration).
+    void sig_startEpochChanged(int64_t startEpoch);
 
 public slots:
     void parseMumeTime(const QString &mumeTime);

@@ -15,8 +15,8 @@
 #include "../proxy/telnetfilter.h"
 #include "Action.h"
 #include "CommandQueue.h"
-#include "RoomPosition.h"
-#include "SendToUserSourceEnum.h"
+#include "mumeproto/RoomPosition.h"
+#include "mumeproto/SendToUserSourceEnum.h"
 
 #include <functional>
 #include <map>

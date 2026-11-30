@@ -3,16 +3,16 @@
 
 #include "MumeCore.h"
 
-#include "../clock/mumeclock.h"
 #include "../configuration/configuration.h"
 #include "../frontend/FrontendPeer.h"
 #include "../frontend/FrontendServer.h"
 #include "../global/CoreTimer.h"
 #include "../global/thread_utils.h"
-#include "../observer/gameobserver.h"
 #include "../proxy/MudSocket.h"
 #include "../proxy/connectionlistener.h"
 #include "HostMudSocket.h"
+#include "mumeproto/gameobserver.h"
+#include "mumeproto/mumeclock.h"
 
 #include <utility>
 
@@ -84,7 +84,10 @@ struct MumeCore::Impl final
     bool closeRequested = false;
     std::vector<std::string> log;
     GameObserver observer;
-    MumeClock clock{getConfig().mumeClock.startEpoch, observer, nullptr};
+    MumeClock clock{getConfig().mumeClock.startEpoch,
+                    observer,
+                    mumeproto::hostTimerFactory<CoreTimer>(),
+                    nullptr};
     ConnectionListener listener{clock, observer, nullptr};
     QPointer<HostMudSocket> mud;
     InProcessPeer peer;
@@ -92,6 +95,9 @@ struct MumeCore::Impl final
 
     Impl()
     {
+        QObject::connect(&clock, &MumeClock::sig_startEpochChanged, [](const int64_t startEpoch) {
+            setConfig().mumeClock.startEpoch = startEpoch;
+        });
         listener.setMudSocketFactory([this](QObject *const parent, MumeSocketOutputs &outputs)
                                          -> std::unique_ptr<MudSocket> {
             auto socket = std::make_unique<HostMudSocket>(parent, outputs, toMud, closeRequested);
@@ -226,8 +232,8 @@ bool MumeCore::loadSyncMap(const std::string_view path, std::string *const error
 {
     QString why;
     const bool ok = m_impl->frontend->loadSyncMap(QString::fromUtf8(path.data(),
-                                                                   static_cast<qsizetype>(
-                                                                       path.size())),
+                                                                    static_cast<qsizetype>(
+                                                                        path.size())),
                                                   why);
     if (!ok && error != nullptr) {
         *error = why.toStdString();

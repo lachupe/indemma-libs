@@ -6,7 +6,7 @@
 // MumeXmlParser so the tests that drive the readers without a parser can link them.
 
 #include "../global/macros.h"
-#include "../observer/gameobserver.h"
+#include "mumeproto/gameobserver.h"
 #include "mumetext/ChunkFrame.h"
 #include "mumetext/TradeLines.h"
 

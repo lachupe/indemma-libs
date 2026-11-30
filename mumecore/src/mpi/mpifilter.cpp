@@ -5,8 +5,8 @@
 #include "mpifilter.h"
 
 #include "../configuration/configuration.h"
-#include "../proxy/GmcpMessage.h"
 #include "../proxy/telnetfilter.h"
+#include "mumeproto/GmcpMessage.h"
 
 #include <QByteArray>
 #include <QMessageLogContext>

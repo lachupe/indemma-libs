@@ -4,7 +4,7 @@
 #include "TestTradeMessages.h"
 
 #include "../src/frontend/TradeMessages.h"
-#include "../src/proxy/GmcpMessage.h"
+#include "mumeproto/GmcpMessage.h"
 #include "mumetext/TradeLines.h"
 
 #include <QJsonArray>

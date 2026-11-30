@@ -2,10 +2,10 @@
 // Copyright (C) 2019 The MMapper Authors
 // Author: Nils Schimmelmann <nschimme@gmail.com> (Jahara)
 
-#include "../clock/mumeclock.h"
 #include "../global/Consts.h"
 #include "Action.h"
 #include "abstractparser.h"
+#include "mumeproto/mumeclock.h"
 
 #include <cassert>
 #include <memory>

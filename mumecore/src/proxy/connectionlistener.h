@@ -5,7 +5,7 @@
 // Author: Marek Krejza <krejza@gmail.com> (Caligor)
 // Author: Nils Schimmelmann <nschimme@gmail.com> (Jahara)
 
-#include "../observer/gameobserver.h"
+#include "mumeproto/gameobserver.h"
 
 #include <functional>
 #include <memory>

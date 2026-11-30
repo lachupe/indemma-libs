@@ -2,15 +2,14 @@
 // Copyright (C) 2019 The MMapper Authors
 // Author: Nils Schimmelmann <nschimme@gmail.com> (Jahara)
 
-#include "mumeclock.h"
+#include "mumeproto/mumeclock.h"
 
-#include "../configuration/configuration.h"
-#include "../global/Array.h"
-#include "../global/JsonObj.h"
-#include "../global/enums.h"
-#include "../proxy/GmcpMessage.h"
-#include "../proxy/MudTelnet.h" // FIXME: move MsspTime somewhere more appropriate, or just use MumeMoment.
-#include "mumemoment.h"
+#include "global/Array.h"
+#include "global/JsonObj.h"
+#include "global/enums.h"
+#include "mumeproto/GmcpMessage.h"
+#include "mumeproto/MsspTime.h"
+#include "mumeproto/mumemoment.h"
 
 #include <cassert>
 
@@ -105,7 +104,10 @@ using westronMonthNames = mmqt::QME<MumeClock::WestronMonthNamesEnum>;
 using westronWeekDayNames = mmqt::QME<MumeClock::WestronWeekDayNamesEnum>;
 // using sindarinWeekDayNames = mmqt::QME<MumeClock::SindarinWeekDayNamesEnum>;
 
-MumeClock::MumeClock(int64_t mumeEpoch, GameObserver &observer, QObject *const parent)
+MumeClock::MumeClock(int64_t mumeEpoch,
+                     GameObserver &observer,
+                     const mumeproto::HostTimerFactory &timers,
+                     QObject *const parent)
     : QObject(parent)
     , m_observer{observer}
     , m_mumeStartEpoch(mumeEpoch)
@@ -113,13 +115,22 @@ MumeClock::MumeClock(int64_t mumeEpoch, GameObserver &observer, QObject *const p
 {
     m_observer.sig2_sentToUserGmcp.connect(m_lifetime,
                                            [this](const GmcpMessage &gmcp) { onUserGmcp(gmcp); });
-    connect(&m_timer, &CoreTimer::timeout, this, &MumeClock::slot_tick);
-    m_timer.start(1000);
+    if (timers) {
+        m_timer = timers([this]() { slot_tick(); });
+    }
+    restartTick();
 }
 
 MumeClock::MumeClock(GameObserver &observer)
-    : MumeClock(DEFAULT_MUME_START_EPOCH, observer, nullptr)
+    : MumeClock(DEFAULT_MUME_START_EPOCH, observer, mumeproto::HostTimerFactory{}, nullptr)
 {}
+
+void MumeClock::restartTick()
+{
+    if (m_timer) {
+        m_timer->start(1000);
+    }
+}
 
 MumeMoment MumeClock::getMumeMoment() const
 {
@@ -218,7 +229,7 @@ void MumeClock::parseMumeTime(const QString &mumeTime, const int64_t secsSinceEp
         qWarning() << "Calculated week day does not match MUME";
     }
     m_mumeStartEpoch = newStartEpoch;
-    setConfig().mumeClock.startEpoch = newStartEpoch;
+    emit sig_startEpochChanged(newStartEpoch);
 }
 
 void MumeClock::onUserGmcp(const GmcpMessage &msg)
@@ -267,7 +278,7 @@ void MumeClock::onUserGmcp(const GmcpMessage &msg)
 void MumeClock::parseWeather(const MumeTimeEnum time, int64_t secsSinceEpoch)
 {
     // Restart the timer to sync with the game's tick
-    m_timer.start(1000);
+    restartTick();
 
     // Update last sync timestamp
     setLastSyncEpoch(secsSinceEpoch);

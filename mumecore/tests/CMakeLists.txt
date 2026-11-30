@@ -27,12 +27,8 @@ endif()
 add_library(mm_test STATIC
     ../src/configuration/configuration.cpp
     ../src/configuration/configuration.h
-    ../src/observer/gameobserver.cpp
-    ../src/observer/gameobserver.h
     ../src/parser/ObserverAdapters.cpp
     ../src/parser/ObserverAdapters.h
-    ../src/proxy/GmcpMessage.cpp
-    ../src/proxy/GmcpMessage.h
 )
 set_target_properties(mm_test PROPERTIES
     CXX_STANDARD 20
@@ -41,6 +37,7 @@ set_target_properties(mm_test PROPERTIES
     COMPILE_FLAGS "${WARNING_FLAGS}"
 )
 target_link_libraries(mm_test
+    mumeproto
     mm_global
     mumetext
     Qt6::Core
@@ -51,29 +48,7 @@ target_link_libraries(mm_test
 add_library(mm_parser_lines INTERFACE)
 target_link_libraries(mm_parser_lines INTERFACE mumetext)
 
-# Clock
-set(clock_SRCS
-    ../src/clock/mumeclock.cpp
-    ../src/clock/mumeclock.h
-    ../src/clock/mumemoment.cpp
-    ../src/clock/mumemoment.h
-    )
-set(TestClock_SRCS testclock.cpp)
-add_executable(TestClock ${TestClock_SRCS} ${clock_SRCS})
-add_dependencies(TestClock mm_test mm_global)
-target_link_libraries(TestClock
-        mm_test
-        mm_global
-        Qt6::Test
-        coverage_config)
-set_target_properties(
-  TestClock PROPERTIES
-  CXX_STANDARD 20
-  CXX_STANDARD_REQUIRED ON
-  CXX_EXTENSIONS OFF
-  COMPILE_FLAGS "${WARNING_FLAGS}"
-)
-add_test(NAME TestClock COMMAND TestClock)
+# The clock (MumeClock, MumeMoment) is mumeproto's; its test (TestClock) is there.
 
 # Parser
 set(TestParser_SRCS testparser.cpp)
@@ -148,8 +123,7 @@ if(TRUE)
         ../src/proxy/GmcpUtils.h
         )
     set(TestFrontend_SRCS TestFrontend.cpp)
-    # The clock is there for MMapper.Time.State, which FrontendMessages builds from a MumeMoment.
-    add_executable(TestFrontend ${TestFrontend_SRCS} ${frontend_SRCS} ${clock_SRCS})
+    add_executable(TestFrontend ${TestFrontend_SRCS} ${frontend_SRCS})
     add_dependencies(TestFrontend mm_test mm_global mm_map)
     target_link_libraries(TestFrontend
             mm_parser_lines
@@ -182,7 +156,7 @@ if(TRUE)
         TestLogRules.cpp
         TestLogRules.h
         )
-    add_executable(TestLogRules ${TestLogRules_SRCS} ${frontend_SRCS} ${clock_SRCS})
+    add_executable(TestLogRules ${TestLogRules_SRCS} ${frontend_SRCS})
     add_dependencies(TestLogRules mm_test mm_global mm_map)
     target_link_libraries(TestLogRules
             mm_parser_lines

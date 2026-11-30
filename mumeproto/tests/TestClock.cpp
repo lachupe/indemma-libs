@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2019 The MMapper Authors
 
-#include "testclock.h"
+#include "TestClock.h"
 
-#include "../src/clock/mumeclock.h"
-#include "../src/configuration/configuration.h"
-#include "../src/global/HideQDebug.h"
-#include "../src/global/enums.h"
-#include "../src/observer/gameobserver.h"
-#include "../src/proxy/GmcpMessage.h"
+#include "global/HideQDebug.h"
+#include "global/enums.h"
+#include "mumeproto/GmcpMessage.h"
+#include "mumeproto/gameobserver.h"
+#include "mumeproto/mumeclock.h"
 
 #include <QDebug>
 #include <QtTest/QtTest>
@@ -48,10 +47,7 @@ void test_weekday(const QString &name, const E e)
 }
 } // namespace
 
-TestClock::TestClock()
-{
-    setEnteredMain();
-}
+TestClock::TestClock() = default;
 
 TestClock::~TestClock() = default;
 

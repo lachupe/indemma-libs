@@ -3,8 +3,8 @@
 // Copyright (C) 2026 The MMapper Authors
 
 #include "../global/macros.h"
-#include "../proxy/GmcpMessage.h"
 #include "../proxy/GmcpModule.h"
+#include "mumeproto/GmcpMessage.h"
 
 #include <string_view>
 

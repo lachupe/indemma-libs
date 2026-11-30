@@ -450,6 +450,12 @@ if(MSVC)
     endif()
 endif()
 
+# mumeproto (mume3d-libs) is built on this core's foundation (src/global, src/map), with this
+# directory's definitions; see mumeproto/CMakeLists.txt.
+set(MUMEPROTO_HOST_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src)
+set(MUMEPROTO_HOST_LIBS mm_global mm_map)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../mumeproto ${CMAKE_CURRENT_BINARY_DIR}/mumeproto)
+
 add_subdirectory(src)
 if(WITH_TESTS)
     enable_testing()
