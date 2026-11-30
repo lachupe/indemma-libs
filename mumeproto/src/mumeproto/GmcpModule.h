@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2019 The MMapper Authors
 
-#include "../global/EnumIndexedArray.h"
-#include "../global/Flags.h"
-#include "../global/RuleOf5.h"
-#include "../global/TaggedInt.h"
+#include "global/EnumIndexedArray.h"
+#include "global/Flags.h"
+#include "global/RuleOf5.h"
+#include "global/TaggedInt.h"
 
 #include <cstdint>
 #include <functional>

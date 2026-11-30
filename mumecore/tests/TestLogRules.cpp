@@ -3,9 +3,9 @@
 
 #include "TestLogRules.h"
 
+#include "../../mumeproto/tests/TradeReaders.h"
 #include "../src/frontend/ImportantLog.h"
 #include "../src/frontend/LogRules.h"
-#include "TradeReaders.h"
 #include "mumeproto/GmcpMessage.h"
 #include "mumeproto/gameobserver.h"
 #include "mumetext/CharLines.h"

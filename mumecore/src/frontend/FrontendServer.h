@@ -6,15 +6,15 @@
 #include "../global/Signal2.h"
 #include "../global/macros.h"
 #include "../map/roomid.h"
-#include "CommandRunner.h"
 #include "FrontendLoginMemory.h"
 #include "FrontendMessages.h"
 #include "FrontendPeer.h"
-#include "FrontendReplayState.h"
 #include "FrontendSession.h"
-#include "FrontendSubscriptions.h"
 #include "FrontendSync.h"
 #include "ImportantLog.h"
+#include "mumeproto/CommandRunner.h"
+#include "mumeproto/FrontendReplayState.h"
+#include "mumeproto/FrontendSubscriptions.h"
 #include "mumeproto/GmcpMessage.h"
 #include "mumeproto/mumemoment.h"
 #include "mumetext/CharAffects.h"
@@ -122,9 +122,6 @@ private:
     CommandRunner m_runner;
     /// The prioritised Log (MMapper.Log): ranks MUME's lines and keeps the user's rules.
     ImportantLog m_importantLog;
-    /// Four times a second while an operation runs: its step's time may be up, or MUME idle
-    /// at last for a quiet command that waits.
-    CoreTimer m_runnerTimer;
 
     /// What a frontend that connects mid-session is told: the state MUME has described, with
     /// every change since folded in, and the snapshots built here (time, ground, room contents,

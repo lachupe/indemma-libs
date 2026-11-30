@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
-#include "TradeMessages.h"
+#include "mumeproto/TradeMessages.h"
 
-#include "FrontendJson.h"
+#include "mumeproto/FrontendJson.h"
 
 #include <optional>
 

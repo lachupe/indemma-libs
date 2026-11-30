@@ -3,8 +3,8 @@
 
 #include "TestTradeMessages.h"
 
-#include "../src/frontend/TradeMessages.h"
 #include "mumeproto/GmcpMessage.h"
+#include "mumeproto/TradeMessages.h"
 #include "mumetext/TradeLines.h"
 
 #include <QJsonArray>

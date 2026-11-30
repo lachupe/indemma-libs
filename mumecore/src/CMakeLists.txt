@@ -127,8 +127,6 @@ set(mmapper_SRCS
     proxy/AbstractSocket.h
     proxy/AbstractTelnet.cpp
     proxy/AbstractTelnet.h
-    proxy/GmcpModule.cpp
-    proxy/GmcpModule.h
     proxy/GmcpUtils.cpp
     proxy/GmcpUtils.h
     proxy/MudSocket.cpp
@@ -154,42 +152,25 @@ set(mmapper_SRCS
 # The frontend protocol is the core's output: always in the library. WITH_FRONTEND is the
 # standalone program's WebSocket for it.
 list(APPEND mmapper_SRCS
-        frontend/CommandRunner.cpp
-        frontend/CommandRunner.h
         frontend/FrontendJson.h
         frontend/FrontendLoginMemory.cpp
         frontend/FrontendLoginMemory.h
         frontend/FrontendMessages.h
-        frontend/FrontendMessagesAccount.cpp
-        frontend/FrontendMessagesChar.cpp
         frontend/FrontendMessagesRoom.cpp
         frontend/FrontendMessagesSession.cpp
         frontend/FrontendMessagesTime.cpp
-        frontend/FrontendMessagesXml.cpp
         frontend/FrontendPeer.h
         frontend/FrontendPublishers.cpp
-        frontend/FrontendReplayCache.cpp
-        frontend/FrontendReplayCache.h
-        frontend/FrontendReplayPolicy.cpp
-        frontend/FrontendReplayPolicy.h
-        frontend/FrontendReplayState.cpp
-        frontend/FrontendReplayState.h
         frontend/FrontendServer.cpp
         frontend/FrontendSync.cpp
         frontend/FrontendSync.h
         frontend/FrontendServer.h
         frontend/FrontendSession.cpp
         frontend/FrontendSession.h
-        frontend/FrontendSubscriptions.cpp
-        frontend/FrontendSubscriptions.h
         frontend/ImportantLog.cpp
         frontend/ImportantLog.h
         frontend/LogRules.cpp
         frontend/LogRules.h
-        frontend/TradeMessages.cpp
-        frontend/TradeMessages.h
-        frontend/ViewerClaim.cpp
-        frontend/ViewerClaim.h
 )
 
 # The standalone mmapper-core: the network around the library.

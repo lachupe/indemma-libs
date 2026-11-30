@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
-#include "FrontendReplayPolicy.h"
+#include "mumeproto/FrontendReplayPolicy.h"
 
 #include <map>
 #include <span>

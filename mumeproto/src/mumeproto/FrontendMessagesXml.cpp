@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
-#include "../global/TextUtils.h"
-#include "../global/parserutils.h"
-#include "../map/ExitDirection.h"
-#include "../map/mmapper2room.h"
-#include "../map/roomid.h"
-#include "FrontendJson.h"
-#include "FrontendMessages.h"
+#include "global/TextUtils.h"
+#include "global/parserutils.h"
+#include "map/ExitDirection.h"
+#include "map/mmapper2room.h"
+#include "map/roomid.h"
+#include "mumeproto/FrontendJson.h"
+#include "mumeproto/FrontendMessages.h"
 
 #include <algorithm>
 #include <array>
@@ -21,9 +21,7 @@
 using frontend_json::maybeBool;
 using frontend_json::orNull;
 using frontend_json::putNumber;
-using frontend_json::putRoomRef;
 using frontend_json::putText;
-using frontend_json::roomRef;
 using frontend_json::toGmcpJson;
 
 namespace {

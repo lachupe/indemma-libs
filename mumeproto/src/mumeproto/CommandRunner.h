@@ -2,17 +2,19 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
-#include "../global/RuleOf5.h"
-#include "../global/Signal2.h"
-#include "../global/macros.h"
-#include "ViewerClaim.h"
+#include "global/RuleOf5.h"
+#include "global/Signal2.h"
+#include "global/macros.h"
 #include "mumeproto/GmcpMessage.h"
+#include "mumeproto/HostTimer.h"
+#include "mumeproto/ViewerClaim.h"
 #include "mumetext/GameStateLines.h"
 #include "mumetext/TradeLines.h"
 
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <memory>
 #include <optional>
 
 #include <QJsonObject>
@@ -116,7 +118,9 @@ NODISCARD GmcpMessage makeQuietHidden(const QuietReplyState &state);
 /// others; the setting itself is kept by ViewerClaim.
 ///
 /// Owned by FrontendServer; everything it hears comes from GameObserver, so it can be driven
-/// by a scripted MUME in tests.
+/// by a scripted MUME in tests. While an operation runs it checks its step's time four times a
+/// second (expire()) on a timer of the host's (HostTimer): QTimer in the GUI, CoreTimer in the
+/// core. Without one (tests) whoever owns it calls expire().
 class NODISCARD CommandRunner final
 {
 public:
@@ -127,6 +131,8 @@ public:
     using ChangedFn = std::function<void()>;
 
     static constexpr int64_t STEP_TIMEOUT_MS = 15000;
+    /// How often a running operation checks its time (expire()), four times a second.
+    static constexpr int PACING_MS = 250;
     /// A quiet command's reply: from its reaching MUME, and from each pager answer.
     static constexpr int64_t QUIET_TIMEOUT_MS = 4000;
     /// MUME is idle this long after the last line sent, once every line has had its prompt.
@@ -258,8 +264,18 @@ private:
 
     ViewerClaim m_viewerClaim;
 
+    /// The pacing timer, the host's; null without one. Last, so that it goes first.
+    std::unique_ptr<mumeproto::HostTimer> m_pacing;
+    bool m_pacingActive = false;
+
 public:
-    explicit CommandRunner(GameObserver &observer, SendFn send, PublishFn publish, NowFn now = {});
+    /// `pacing` makes the timer that runs expire() while busy: the host's
+    /// (mumeproto::hostTimerFactory<QTimer>() in the GUI, <CoreTimer> in the core).
+    explicit CommandRunner(GameObserver &observer,
+                           SendFn send,
+                           PublishFn publish,
+                           NowFn now = {},
+                           const mumeproto::HostTimerFactory &pacing = {});
     ~CommandRunner();
     DELETE_CTORS_AND_ASSIGN_OPS(CommandRunner);
 
@@ -281,7 +297,7 @@ public:
     void beforePlayerLine(const QString &line);
     /// Stops the running operation without sending anything more.
     void abort(const QString &reason);
-    /// Fails the running step if its time is up. FrontendServer calls it four times a second
+    /// Fails the running step if its time is up. The pacing timer calls it four times a second
     /// while busy.
     void expire();
     /// Whether a frontend is driving, which is what lets the runner send anything.
@@ -293,6 +309,10 @@ public:
     NODISCARD bool pagerOpen() const { return m_pagerOpen; }
 
 private:
+    void requestOperation(const QJsonObject &payload, const Context &context);
+    void requestQuietCommand(const QJsonObject &payload, const Context &context);
+    /// Starts the pacing timer if an operation runs and it is not running yet.
+    void pace();
     NODISCARD int64_t now() const;
     void submit(const QString &line, SentEnum kind);
     void startStep();

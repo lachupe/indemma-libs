@@ -4,8 +4,8 @@
 """Writes (or checks) src/frontend/protocol_vocab.json, the frontend protocol's vocabulary.
 
 Read from the sources, never typed twice:
-  * the package and module names: the X-macros in mumeproto's GmcpMessage.h and src/proxy/GmcpModule.h;
-  * each package's replay kind: the policy table in src/frontend/FrontendReplayPolicy.cpp;
+  * the package and module names: the X-macros in mumeproto's GmcpMessage.h and GmcpModule.h;
+  * each package's replay kind: the policy table in mumeproto's FrontendReplayPolicy.cpp;
   * each wire enum's strings: the to_string_view() tables in the parser sources.
 
 mume3d keeps a copy under data/protocol/ and tests its Protocol constants against it.
@@ -57,7 +57,7 @@ REPLAY_NAMES = {"EVENT": "event", "WHOLE": "whole", "MERGE_FIELDS": "merge-field
 
 
 def replay_kinds():
-    text = read("src/frontend/FrontendReplayPolicy.cpp")
+    text = read("../mumeproto/src/mumeproto/FrontendReplayPolicy.cpp")
     start = text.index("POLICIES[] = {")
     body = text[start:text.index("\n};\n", start)]
     kinds = {}
@@ -93,7 +93,7 @@ def build():
     for upper, camel, normalized, friendly in x_macro("../mumeproto/src/mumeproto/GmcpMessage.h", "GMCP_MESSAGE_TYPE"):
         packages.append({"name": friendly, "id": upper, "replay": kinds.get(upper, "event")})
     modules = [{"name": friendly, "id": upper}
-               for upper, _camel, _norm, friendly in x_macro("src/proxy/GmcpModule.h", "GMCP_MODULE_TYPE")]
+               for upper, _camel, _norm, friendly in x_macro("../mumeproto/src/mumeproto/GmcpModule.h", "GMCP_MODULE_TYPE")]
     return {
         "generated_by": "tools/protocol_vocab.py",
         "packages": sorted(packages, key=lambda p: p["name"]),

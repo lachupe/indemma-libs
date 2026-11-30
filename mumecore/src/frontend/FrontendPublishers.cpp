@@ -9,7 +9,7 @@
 
 #include "FrontendMessages.h"
 #include "FrontendServer.h"
-#include "TradeMessages.h"
+#include "mumeproto/TradeMessages.h"
 #include "mumeproto/gameobserver.h"
 
 #include <QDateTime>

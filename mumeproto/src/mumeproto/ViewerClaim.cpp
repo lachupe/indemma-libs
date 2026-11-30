@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
-#include "ViewerClaim.h"
+#include "mumeproto/ViewerClaim.h"
 
-#include "FrontendSubscriptions.h"
+#include "mumeproto/FrontendSubscriptions.h"
 
 #include <QRegularExpression>
 

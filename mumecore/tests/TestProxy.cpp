@@ -4,11 +4,11 @@
 #include "TestProxy.h"
 
 #include "../src/global/TextUtils.h"
-#include "../src/proxy/GmcpModule.h"
 #include "../src/proxy/GmcpUtils.h"
 #include "../src/proxy/PromptNewlines.h"
 #include "../src/proxy/telnetfilter.h"
 #include "mumeproto/GmcpMessage.h"
+#include "mumeproto/GmcpModule.h"
 
 #include <QDebug>
 #include <QtTest/QtTest>

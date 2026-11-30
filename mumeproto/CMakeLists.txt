@@ -1,8 +1,12 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-# mumeproto: the frontend protocol (FEAT.423 step 5, docs/mumeproto-design.md). So far (5a) what both
-# MMapper builds publish into and the protocol listens to: the game observer, the MUME clock and
-# mumemoment, GmcpMessage, RoomPosition, SendToUserSourceEnum and MsspTime; the clock's tick runs
-# on the host's timer (HostTimer).
+# mumeproto: the frontend protocol (FEAT.423 step 5, docs/mumeproto-design.md). So far:
+# - (5a) what both MMapper builds publish into and the protocol listens to: the game observer, the
+#   MUME clock and mumemoment, GmcpMessage, RoomPosition, SendToUserSourceEnum and MsspTime;
+# - (5b) what both builds had as the same files: CommandRunner (the trade operations), the replay
+#   (FrontendReplayCache, -Policy, -State), FrontendSubscriptions with GmcpModule, ViewerClaim,
+#   TradeMessages, the Account, Char and Xml builders (FrontendMessages.h) and the JSON helpers
+#   they share (FrontendJson.h).
+# The clock's tick and the trade pacing run on the host's timer (HostTimer).
 #
 # mumeproto is built on its host's MMapper foundation (global/, map/: Signal2, TaggedString,
 # JsonDoc, the room enums, ServerRoomId, ...), which both builds have; a copy here would define the
@@ -32,9 +36,19 @@ target_include_directories(mumeproto PUBLIC ${CMAKE_CURRENT_LIST_DIR}/src ${MUME
 target_link_libraries(mumeproto PUBLIC Qt6::Core mumetext ${MUMEPROTO_HOST_LIBS})
 
 if(MUME3D_LIBS_TESTS)
-    add_executable(TestClock ${CMAKE_CURRENT_LIST_DIR}/tests/TestClock.cpp
-                                      ${CMAKE_CURRENT_LIST_DIR}/tests/TestClock.h)
-    set_target_properties(TestClock PROPERTIES AUTOMOC ON CXX_EXTENSIONS OFF)
-    target_link_libraries(TestClock PRIVATE mumeproto Qt6::Test)
-    add_test(NAME TestClock COMMAND TestClock)
+    function(mumeproto_test name)
+        add_executable(${name} ${ARGN})
+        set_target_properties(${name} PROPERTIES AUTOMOC ON CXX_EXTENSIONS OFF)
+        target_link_libraries(${name} PRIVATE mumeproto Qt6::Test)
+        add_test(NAME ${name} COMMAND ${name})
+    endfunction()
+    set(T ${CMAKE_CURRENT_LIST_DIR}/tests)
+    mumeproto_test(TestClock ${T}/TestClock.cpp ${T}/TestClock.h)
+    mumeproto_test(TestTradeMessages ${T}/TestTradeMessages.cpp ${T}/TestTradeMessages.h)
+    # The trade operations against a scripted MUME. The parser's glue between mumetext's readers
+    # and the observer (parser/ObserverAdapters, the same file in both builds) is the host's.
+    mumeproto_test(TestCommandRunner ${T}/TestCommandRunner.cpp ${T}/TestCommandRunner.h
+                   ${T}/TradeReaders.h
+                   ${MUMEPROTO_HOST_DIR}/parser/ObserverAdapters.cpp
+                   ${MUMEPROTO_HOST_DIR}/parser/ObserverAdapters.h)
 endif()

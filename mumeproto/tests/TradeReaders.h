@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
-#include "../src/parser/mumexmlparser.h"
 #include "mumeproto/gameobserver.h"
 #include "mumetext/ChunkFrame.h"
 #include "mumetext/TradeLines.h"
+#include "parser/ObserverAdapters.h"
 
 /// What MumeXmlParser does with the trade tracker and its chunk frame, for the tests that drive
 /// them without a parser: begin the chunk, the line readers, the prompt readers, end the chunk.

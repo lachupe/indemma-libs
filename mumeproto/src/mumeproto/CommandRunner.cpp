@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
-#include "CommandRunner.h"
+#include "mumeproto/CommandRunner.h"
 
-#include "../global/parserutils.h"
-#include "FrontendSubscriptions.h"
-#include "TradeMessages.h"
+#include "global/parserutils.h"
+#include "mumeproto/FrontendSubscriptions.h"
+#include "mumeproto/TradeMessages.h"
 #include "mumeproto/gameobserver.h"
 
 #include <algorithm>
@@ -132,12 +132,25 @@ GmcpMessage makeQuietHidden(const QuietReplyState &state)
                        GmcpJson{QString::fromUtf8(json)}};
 }
 
-CommandRunner::CommandRunner(GameObserver &observer, SendFn send, PublishFn publish, NowFn now)
+CommandRunner::CommandRunner(GameObserver &observer,
+                             SendFn send,
+                             PublishFn publish,
+                             NowFn now,
+                             const mumeproto::HostTimerFactory &pacing)
     : m_observer{observer}
     , m_send{std::move(send)}
     , m_publish{std::move(publish)}
     , m_now{std::move(now)}
 {
+    if (pacing) {
+        m_pacing = pacing([this]() {
+            expire();
+            if (!busy()) {
+                m_pacingActive = false;
+                m_pacing->stop();
+            }
+        });
+    }
     // Every line on its way to MUME, whoever sent it: the runner's own are matched against what
     // it submitted, and anything else is foreign.
     m_observer.sig2_sentToMudString.connect(m_lifetime,
@@ -294,7 +307,27 @@ void CommandRunner::refuse(const QString &id, const QString &action, const QStri
     m_publish(makeTradeOperation(state));
 }
 
+void CommandRunner::pace()
+{
+    if (m_pacing != nullptr && busy() && !m_pacingActive) {
+        m_pacingActive = true;
+        m_pacing->start(PACING_MS);
+    }
+}
+
 void CommandRunner::request(const QJsonObject &payload, const Context &context)
+{
+    requestOperation(payload, context);
+    pace();
+}
+
+void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &context)
+{
+    requestQuietCommand(payload, context);
+    pace();
+}
+
+void CommandRunner::requestOperation(const QJsonObject &payload, const Context &context)
 {
     const QString id = payload.value("id").toString();
     const QString action = payload.value("action").toString();
@@ -432,7 +465,7 @@ void CommandRunner::request(const QJsonObject &payload, const Context &context)
     startStep();
 }
 
-void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &context)
+void CommandRunner::requestQuietCommand(const QJsonObject &payload, const Context &context)
 {
     QuietReplyState refused;
     refused.id = payload.value("id").toString();

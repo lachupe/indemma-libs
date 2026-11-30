@@ -3,9 +3,9 @@
 
 #include "TestCommandRunner.h"
 
-#include "../src/frontend/CommandRunner.h"
-#include "../src/frontend/FrontendSubscriptions.h"
 #include "TradeReaders.h"
+#include "mumeproto/CommandRunner.h"
+#include "mumeproto/FrontendSubscriptions.h"
 #include "mumeproto/GmcpMessage.h"
 #include "mumeproto/gameobserver.h"
 #include "mumetext/CharLines.h"

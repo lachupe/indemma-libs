@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
-#include "../global/macros.h"
+#include "global/macros.h"
 #include "mumeproto/GmcpMessage.h"
 
 #include <cstdint>
@@ -21,8 +21,8 @@ enum class NODISCARD ReplayKindEnum : uint8_t {
     KEYED_SET,
     /// One member change of the KEYED_SET row named in `changes`.
     SET_CHANGE,
-    /// State built by FrontendServer from the room display and the item readers, held beside the cache
-    /// and replayed in a declared place (FrontendReplayState).
+    /// State built by FrontendServer from the room (the map, or the room display) and the item
+    /// readers, held beside the cache and replayed in a declared place (FrontendReplayState).
     SNAPSHOT,
     /// A few of these are held, the most recent last, each under a key (FrontendReplayState).
     CONTAINER_LRU,

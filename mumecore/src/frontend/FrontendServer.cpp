@@ -9,7 +9,7 @@
 #include "../global/utils.h"
 #include "../proxy/connectionlistener.h"
 #include "FrontendMessages.h"
-#include "TradeMessages.h"
+#include "mumeproto/TradeMessages.h"
 #include "mumeproto/gameobserver.h"
 #include "mumeproto/mumeclock.h"
 
@@ -42,7 +42,9 @@ FrontendServer::FrontendServer(GameObserver &observer,
     , m_listener{listener}
     , m_runner{observer,
                [this](const QString &line) { m_session.sendLine(line); },
-               [this](const GmcpMessage &msg) { publish(msg); }}
+               [this](const GmcpMessage &msg) { publish(msg); },
+               {},
+               mumeproto::hostTimerFactory<CoreTimer>()}
     , m_importantLog{[this](const GmcpMessage &msg) { publish(msg); }}
 {
     // The prioritised Log: the shipped rules. The user's rules come from the driving frontend
@@ -58,13 +60,6 @@ FrontendServer::FrontendServer(GameObserver &observer,
 
     // The viewer setting is in MMapper.Session.State.
     m_runner.setViewerChanged([this]() { publishSessionState(); });
-    m_runnerTimer.setInterval(250);
-    connect(&m_runnerTimer, &CoreTimer::timeout, this, [this]() {
-        m_runner.expire();
-        if (!m_runner.busy()) {
-            m_runnerTimer.stop();
-        }
-    });
 
     // The bleeding ends when MUME has been quiet about it for a while: checked when that time
     // comes (publishCharAffects() sets the timer), as well as at the player's next event.
@@ -412,9 +407,6 @@ void FrontendServer::handleTrade(Client &client, const GmcpMessage &msg)
     }
 
     m_runner.request(payload, tradeContext());
-    if (m_runner.busy() && !m_runnerTimer.isActive()) {
-        m_runnerTimer.start();
-    }
 }
 
 CommandRunner::Context FrontendServer::tradeContext() const
@@ -458,9 +450,6 @@ void FrontendServer::handleQuiet(Client &client, const GmcpMessage &msg)
 
     // The text itself is not logged here, as no input is.
     m_runner.requestQuiet(payload, tradeContext());
-    if (m_runner.busy() && !m_runnerTimer.isActive()) {
-        m_runnerTimer.start();
-    }
 }
 
 void FrontendServer::handleLog(Client &client, const GmcpMessage &msg)
