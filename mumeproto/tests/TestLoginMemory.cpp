@@ -151,6 +151,23 @@ void TestLoginMemory::rememberLoginTest()
         QVERIFY(!msg.toRawBytes().contains(wrong.toUtf8()));
     }
 
+    // A character's own password after the account's pass phrase is not kept: the account's stays
+    // (Indemma FEAT.436, the user 2026-12-01).
+    tracker.reset();
+    QVERIFY(memory.setRequested(true));
+    mud(QStringLiteral("By what name do you wish to be known? "), true);
+    memory.noteSent(prompt.kind, QStringLiteral("dmitry"), prompt.text);
+    mud(QStringLiteral("Account pass phrase: "), true);
+    memory.noteSent(prompt.kind, phrase, prompt.text);
+    mud(QStringLiteral("Character password: "), true);
+    QCOMPARE(prompt.kind, LoginPromptKindEnum::PASSWORD);
+    memory.noteSent(prompt.kind, wrong, prompt.text);
+    {
+        const auto kept = memory.takeAccepted();
+        QVERIFY(kept.has_value());
+        QCOMPARE(kept->passPhrase, phrase);
+    }
+
     // Lines sent outside a login prompt, or after the request was withdrawn, are not held.
     QVERIFY(memory.setRequested(true));
     memory.noteSent(LoginPromptKindEnum::NONE, QStringLiteral("say hello"));

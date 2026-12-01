@@ -53,7 +53,9 @@ bool LoginMemory::setRequested(const bool remember)
     return true;
 }
 
-void LoginMemory::noteSent(const LoginPromptKindEnum prompt, const QString &line)
+void LoginMemory::noteSent(const LoginPromptKindEnum prompt,
+                           const QString &line,
+                           const QString &promptText)
 {
     if (!m_requested) {
         return;
@@ -69,6 +71,11 @@ void LoginMemory::noteSent(const LoginPromptKindEnum prompt, const QString &line
         return;
     case LoginPromptKindEnum::PASSWORD: {
         if (m_account.isEmpty()) {
+            return;
+        }
+        // A character's own password is not the account's pass phrase: keeping it would replace
+        // the one the auto-login needs.
+        if (promptText.contains(QLatin1String("character"), Qt::CaseInsensitive)) {
             return;
         }
         // The line as relayed, less the line end; a pass phrase may begin or end with a space.

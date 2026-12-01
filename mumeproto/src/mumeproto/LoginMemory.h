@@ -72,7 +72,11 @@ public:
 
     /// A line the driving frontend sent while MUME waited at `prompt` (MMapper.Session.State's
     /// `login`). Kept only while remembering was asked for, and only at a login prompt.
-    void noteSent(LoginPromptKindEnum prompt, const QString &line);
+    /// `promptText` is MUME's prompt as it printed it: an answer to a character's own password
+    /// ("Character password:") is never kept, so it cannot replace the account's pass phrase
+    /// (Indemma FEAT.436, the user 2026-12-01: "mume sometimes gas passoerd for account and then
+    /// additionally password for a char. They might be different").
+    void noteSent(LoginPromptKindEnum prompt, const QString &line, const QString &promptText = {});
 
     /// MUME accepted the login (its account menu, or a character in the game): the account and
     /// pass phrase to store, once, if remembering was asked for and both were relayed; both are

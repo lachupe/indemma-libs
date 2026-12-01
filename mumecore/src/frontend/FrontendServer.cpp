@@ -302,7 +302,9 @@ void FrontendServer::handleInput(Client &client, const GmcpMessage &msg)
     m_runner.beforePlayerLine(optText.value());
     // At MUME's own login prompts, and only while the frontend asked for it, the answer is held
     // for remembering (LoginMemory); never logged, never published.
-    m_loginMemory.noteSent(m_publishers.loginPrompt().kind, optText.value());
+    m_loginMemory.noteSent(m_publishers.loginPrompt().kind,
+                           optText.value(),
+                           m_publishers.loginPrompt().text);
     m_session.sendLine(optText.value());
 }
 
