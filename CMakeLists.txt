@@ -18,6 +18,15 @@ endif()
 
 option(INDEMMA_LIBS_TESTS "Build indemma-libs' tests" ${PROJECT_IS_TOP_LEVEL})
 
+# One C++ standard library for every library here: mumecore (MMapper's CMake) turns on the libstdc++ debug containers
+# in Debug (-D_GLIBCXX_DEBUG), which changes the std:: types' symbols (std::__debug::vector). A library compiled
+# without it (mumetext, mumesync) then does not link with mumecore (FIX.770 in Indemma). Standalone, set it here for
+# all of them; from MMapper, MMapper's own add_definitions() above add_subdirectory() already does the same.
+string(TOUPPER "${CMAKE_BUILD_TYPE}" INDEMMA_LIBS_BUILD_TYPE)  # as mumecore decides it (MMAPPER_IS_DEBUG)
+if(PROJECT_IS_TOP_LEVEL AND NOT MSVC AND INDEMMA_LIBS_BUILD_TYPE STREQUAL "DEBUG")
+    add_compile_definitions(_GLIBCXX_DEBUG)
+endif()
+
 find_package(Qt6 REQUIRED COMPONENTS Core)
 if(INDEMMA_LIBS_TESTS)
     find_package(Qt6 REQUIRED COMPONENTS Test)
