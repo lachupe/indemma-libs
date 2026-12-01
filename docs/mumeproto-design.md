@@ -1,6 +1,6 @@
 # mumeproto: design note (FEAT.423 step 5), for review before code
 
-Status: revised after the user's review, 2026-11-30. Measured on MMapper `mume3d` 4078071e (GUI) and mume3d-libs
+Status: revised after the user's review, 2026-11-30. Measured on MMapper `mume3d` 4078071e (GUI) and indemma-libs
 mumecore af39ea8 (core).
 
 ## Why
@@ -16,7 +16,7 @@ the line readers; mumeproto does the same for the messages. Two paths, one set o
 2. **One Map.Position for both paths.** Both send the same package with the map position. The core has no map, so it
    leaves MMapper's own fields empty (room id, external id, grid position, fingerprint, ridable); it sends what MUME
    says (name, area, terrain, exits with hidden) plus sync. The game has the map and finds the room from those. This
-   is a spec change in mume3d (docs/specs/mmapper_frontend_protocol_spec.md): today's two variants become one with
+   is a spec change in Indemma (docs/specs/mmapper_frontend_protocol_spec.md): today's two variants become one with
    optional fields.
 3. **Session.State and LoginMemory are their own items**, not part of Map.Position. Session.State stays its own package
    (the map identity is an optional part only the GUI fills). LoginMemory is internal storage, never a package.
@@ -69,7 +69,7 @@ the line readers; mumeproto does the same for the messages. Two paths, one set o
    - `startTimer(ms, fn)` and `stopTimer(id)`: used only by the trade pacing. QTimer in the GUI, CoreTimer in the core.
 4. **Transport stays in each build:** the GUI's WebSocket server, session, MapIdentity and RenderPause; the core's
    FrontendPeer and FrontendSync. Each is a thin adapter around FrontendHub.
-5. **Game-side changes in mume3d** (one branch, with the spec):
+5. **Game-side changes in indemma** (one branch, with the spec):
    - read the single Map.Position, filling missing fields from its own map;
    - evaluate the `outdoors` condition of Log rules;
    - run the bleeding expiry from the bleeding events;
@@ -81,11 +81,11 @@ the line readers; mumeproto does the same for the messages. Two paths, one set o
 - 5b: the identical files (CommandRunner, Replay*, Subscriptions, ViewerClaim, TradeMessages, the Account, Char and Xml
   builders) and their tests.
 - 5c: the host interface, the Time, Session and Room builders, Publishers, and the single Map.Position with the
-  mume3d spec and reader change.
+  Indemma spec and reader change.
 - 5d: LogRules, ImportantLog and LoginMemory on the host's storage; drop `outdoors` and the Log batching; the bleeding
   expiry moves to the game.
 - 5e: FrontendHub out of FrontendServer; both transports become adapters.
-- Each step ends with: mume3d-libs ctest, MMapper ctest, the game's protocol smokes (mumecore_godot_smoke,
+- Each step ends with: indemma-libs ctest, MMapper ctest, the game's protocol smokes (mumecore_godot_smoke,
   link_transports_smoke) and an Xvfb start check of the GUI. One live check at the end, if the user wants one.
 
 ## Open

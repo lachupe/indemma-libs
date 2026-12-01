@@ -717,9 +717,9 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
     if (readSheetLine(text, out)) {
         // A swim or climb sentence that opens the sheet is the reply to `swim` or `climb`, not
         // a line of `info`: `climb` answers "You will try to climb even under unsafe
-        // conditions.", the sheet's own words (mume3d's live capture all-2026-10-14-230826.log
+        // conditions.", the sheet's own words (Indemma's live capture all-2026-10-14-230826.log
         // 23:19:57). It is still published, but left untagged so that the Log keeps it as it
-        // keeps "You won't climb anymore." (mume3d FIX.143); a sheet's own line comes after its
+        // keeps "You won't climb anymore." (Indemma FIX.143); a sheet's own line comes after its
         // language line and is read above.
         const bool toggleReply = g_swim.match(text).hasMatch() || g_climb.match(text).hasMatch();
         m_lastKind = toggleReply ? CharLineKindEnum::NONE : CharLineKindEnum::INFO;

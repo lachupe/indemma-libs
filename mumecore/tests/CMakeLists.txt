@@ -44,7 +44,7 @@ target_link_libraries(mm_test
     coverage_config
 )
 
-# The parser's line readers are mumetext's (mume3d-libs); their own tests are there.
+# The parser's line readers are mumetext's (indemma-libs); their own tests are there.
 add_library(mm_parser_lines INTERFACE)
 target_link_libraries(mm_parser_lines INTERFACE mumetext)
 
@@ -122,7 +122,7 @@ if(TRUE)
         MM_FRONTEND_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../mumeproto/tests/golden/frontend")
     add_test(NAME TestFrontend COMMAND TestFrontend)
 
-    # The vocabulary file mume3d copies must match the sources it is read from.
+    # The vocabulary file Indemma copies must match the sources it is read from.
     find_package(Python3 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         add_test(NAME ProtocolVocab

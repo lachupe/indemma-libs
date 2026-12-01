@@ -32,8 +32,8 @@
 #include <QtTest/QtTest>
 
 // The golden frames (ARCH.4): one frame per builder, as mumeproto makes it today, kept in
-// mumeproto/tests/golden/frontend/ and replayed by mume3d's tests/protocol_frames_smoke.gd into the
-// game's readers (copied by hand into mume3d's tests/fixtures/protocol_frames/). A builder that
+// mumeproto/tests/golden/frontend/ and replayed by Indemma's tests/protocol_frames_smoke.gd into the
+// game's readers (copied by hand into Indemma's tests/fixtures/protocol_frames/). A builder that
 // changes a field fails here until the folder is rewritten (MM_UPDATE_GOLDEN=1 ctest -R
 // TestFrontendFrames) and copied, where the client test then shows what the reader makes of it.
 //
@@ -49,7 +49,7 @@ TestFrontendFrames::~TestFrontendFrames() = default;
 namespace {
 
 /// The one-line form a golden frame is kept in: the package and its payload, keys in the order
-/// QJsonObject keeps them (sorted), the way mume3d's PackageRouter is handed a frame.
+/// QJsonObject keeps them (sorted), the way Indemma's PackageRouter is handed a frame.
 NODISCARD QByteArray goldenText(const GmcpMessage &msg)
 {
     QJsonObject frame;

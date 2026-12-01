@@ -4,7 +4,7 @@
 // Author: Marek Krejza <krejza@gmail.com> (Caligor)
 // Author: Nils Schimmelmann <nschimme@gmail.com> (Jahara)
 
-// MMapper's core: a headless backend for a frontend such as mume3d. It connects to MUME, offers
+// MMapper's core: a headless backend for a frontend such as Indemma. It connects to MUME, offers
 // the local telnet proxy port for a MUD client, parses what MUME sends, and publishes it over
 // the frontend protocol's local WebSocket. It keeps no map and shows no window.
 //

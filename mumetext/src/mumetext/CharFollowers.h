@@ -170,7 +170,7 @@ NODISCARD bool isNpcName(const QString &name);
 NODISCARD FollowerKindEnum followerKindOf(const QString &name);
 
 /// A player in the room asking to be grouped: MUME's `raise` social, "Tipp raises his hand."
-/// Published as MMapper.Room.HandRaised, an event. Nothing groups them by itself: mume3d shows a
+/// Published as MMapper.Room.HandRaised, an event. Nothing groups them by itself: Indemma shows a
 /// "group" button beside the figure and the player's click sends `group <keyword>` (FEAT.42).
 struct NODISCARD HandRaised final
 {

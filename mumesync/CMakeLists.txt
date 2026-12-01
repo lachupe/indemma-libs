@@ -8,7 +8,7 @@ add_library(mumesync STATIC
     src/mumesync/Sync.h
     src/mumesync/TextMatch.cpp
     src/mumesync/TextMatch.h)
-add_library(mume3d::mumesync ALIAS mumesync)
+add_library(indemma::mumesync ALIAS mumesync)
 target_compile_features(mumesync PUBLIC cxx_std_17)
 set_target_properties(mumesync PROPERTIES CXX_EXTENSIONS OFF POSITION_INDEPENDENT_CODE ON)
 # Consumers write #include "mumesync/Sync.h".
@@ -19,7 +19,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(mumesync PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-if(MUME3D_LIBS_TESTS)
+if(INDEMMA_LIBS_TESTS)
     # Its own in-memory maps and generated walks.
     add_executable(TestMumeSync tests/TestMumeSync.cpp)
     target_link_libraries(TestMumeSync PRIVATE mumesync)

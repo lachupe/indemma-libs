@@ -434,7 +434,7 @@ void TestXmlElements::moverNameTest()
 
 void TestXmlElements::plainMovementTest()
 {
-    // mume3d's live test of 2026-10-03: MUME sent these with no movement markup.
+    // Indemma's live test of 2026-10-03: MUME sent these with no movement markup.
     const auto out = plainMovementElement(QStringLiteral("A townsman leaves east."));
     QVERIFY(out.has_value());
     QCOMPARE(out->tag, XmlTagEnum::MOVE_OUT);

@@ -137,7 +137,7 @@ void TestRoomContents::keywordTest()
     QCOMPARE(containerKeyword(QStringLiteral("A heavy desk, made of solid oak, stands here.")),
              QStringLiteral("desk"));
     QVERIFY(containerKeyword(QStringLiteral("On the table, there is a torch.")).isEmpty());
-    // mume3d's live test of 2026-10-03: a container's contents on a line of their own.
+    // Indemma's live test of 2026-10-03: a container's contents on a line of their own.
     QVERIFY(containerKeyword(QStringLiteral("In the rack is a cudgel.")).isEmpty());
     QCOMPARE(containerKeyword(QStringLiteral("A weapons rack stands against the wall.")),
              QStringLiteral("rack"));
@@ -165,7 +165,7 @@ void TestRoomContents::namesContainerTest()
 
 void TestRoomContents::objectKeywordTest()
 {
-    // The <object> texts of mume3d's live logs of 2026-10-03 and 2026-10-11.
+    // The <object> texts of Indemma's live logs of 2026-10-03 and 2026-10-11.
     QCOMPARE(objectKeyword(QStringLiteral("street-lamp")), QStringLiteral("street-lamp"));
     QCOMPARE(objectKeyword(QStringLiteral("torch")), QStringLiteral("torch"));
     QCOMPARE(objectKeyword(QStringLiteral("weapons rack")), QStringLiteral("rack"));
@@ -183,7 +183,7 @@ void TestRoomContents::objectKeywordTest()
 
 void TestRoomContents::objectNamesTest()
 {
-    // Fornost as mume3d's live log of 2026-10-11 shows it, with the <object> elements MUME put
+    // Fornost as Indemma's live log of 2026-10-11 shows it, with the <object> elements MUME put
     // in the lines, in their order: a linkless player's weapon among them.
     RoomContentsTracker tracker;
     receiveGmcp(
@@ -258,7 +258,7 @@ void TestRoomContents::objectNamesTest()
 
 void TestRoomContents::accentedCharactersLeftOutTest()
 {
-    // mume3d's live log of 2026-10-11: Room.Chars spells the soldier "Dúnadan", the room display
+    // Indemma's live log of 2026-10-11: Room.Chars spells the soldier "Dúnadan", the room display
     // "Dunadan", and every soldier and officer of Fornost was listed as loot for it.
     RoomContentsTracker tracker;
     receiveGmcp(

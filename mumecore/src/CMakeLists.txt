@@ -220,7 +220,7 @@ list(FILTER mmapper_SRCS EXCLUDE REGEX "^global/")
 add_library(mm_global STATIC ${mmapper_global_SRCS})
 add_library(mm_map STATIC ${mmapper_map_SRCS})
 
-# mumesync (FEAT.414), mumetext and mumeproto (FEAT.423) are mume3d-libs' own libraries beside this one.
+# mumesync (FEAT.414), mumetext and mumeproto (FEAT.423) are indemma-libs' own libraries beside this one.
 add_library(mumecore STATIC ${mmapper_SRCS})
 # `#include "core/MumeCore.h"` for whoever links it.
 target_include_directories(mumecore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

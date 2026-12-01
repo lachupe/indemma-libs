@@ -20,7 +20,7 @@ struct NODISCARD ConsiderRow final
 // Easiest first; the verdict's first place is the grade. "Easy.", "The perfect match!", "A perfect
 // match!" and "You would need some luck!" are in the user's logs, "You would need a lot of luck,
 // great equipment, powerful spells, and supportive allies!" in the user's live play
-// (2026-10-17, mume3d FIX.235); the rest is the classic Diku ladder MUME's help describes
+// (2026-10-17, Indemma FIX.235); the rest is the classic Diku ladder MUME's help describes
 // ("killing a tiny spider would be easy indeed") and has not been seen live.
 const ConsiderRow g_rows[] = {
     {"Now where did that chicken go?", "pushover"},

@@ -714,7 +714,7 @@ void TestLogRules::performanceTest()
 
 void TestLogRules::shippedDefaultsTest()
 {
-    // The rules MMapper ships (mume3d's tools/research/log_rules_seed.py made them): every one
+    // The rules MMapper ships (Indemma's tools/research/log_rules_seed.py made them): every one
     // read, the table's priorities as section 37 has them.
     QFile file{QStringLiteral(MMAPPER_LOG_RULES_JSON)};
     QVERIFY(file.open(QIODevice::ReadOnly));
@@ -949,7 +949,7 @@ void TestLogRules::quietHiddenTest()
 
 void TestLogRules::examineEquipmentTest()
 {
-    // FIX.189 (mume3d): `exa melrandir` in the 2026-10-14 capture. Someone else's "is using:"
+    // FIX.189 (Indemma): `exa melrandir` in the 2026-10-14 capture. Someone else's "is using:"
     // block is the reply the player asked for and reaches the Log with the condition line, in
     // order, once; the player's own `equipment` listing stays out (the inventory window has it).
     QFile file{QStringLiteral(MMAPPER_LOG_RULES_JSON)};

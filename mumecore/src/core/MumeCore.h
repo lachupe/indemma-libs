@@ -4,11 +4,11 @@
 
 // MMapper's core as a library with no I/O of its own: bytes in, packages out.
 //
-// The program that embeds it (mume3d's GDExtension) opens the connection to MUME itself (TCP,
+// The program that embeds it (Indemma's GDExtension) opens the connection to MUME itself (TCP,
 // TLS), feeds what it reads to feedFromMud() and writes what takeToMud() returns. The core
 // speaks telnet, GMCP and MCCP on that stream, parses MUME's XML and GMCP, and returns the same
 // packages a frontend gets on the standalone program's WebSocket: MMapper.* and the relayed GMCP,
-// each a name and a JSON object (spec: mume3d docs/specs/mmapper_frontend_protocol_spec.md).
+// each a name and a JSON object (spec: Indemma docs/specs/mmapper_frontend_protocol_spec.md).
 //
 // The caller is the one frontend that drives the session, and it speaks the protocol as a
 // WebSocket frontend would: nothing arrives until it subscribes (Core.Supports.Set), and

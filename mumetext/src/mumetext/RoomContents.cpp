@@ -18,7 +18,7 @@ namespace {
 
 // What MUME lets a player look into, open or loot. The first half is what the powwow logs show
 // as the header of a container's listing ("chest (here) :", "skeleton (here) :", "rack (here)
-// :"); the rest are the furniture and vessels MUME's zones are known to hold (a table or a desk too: what lies on it can be taken, mume3d 2026-11-03). A noun only
+// :"); the rest are the furniture and vessels MUME's zones are known to hold (a table or a desk too: what lies on it can be taken, Indemma 2026-11-03). A noun only
 // counts as a whole word, so "boxwood" and "chestnut" are not boxes and chests.
 constexpr std::array<const char *, 49>
     NOUNS{"corpse",   "chest",   "backpack",  "skeleton",    "pouch",    "sack",     "crate",
@@ -89,7 +89,7 @@ NODISCARD QString withoutFinalStop(const QString &line)
 /// A person's line as it can be compared with Room.Chars: no final stop, no status MUME adds at
 /// the end of the room line ("(linkless)"), and no accents. Room.Chars spells a name the way
 /// the game does ("A Dúnadan soldier is here busily performing his duties.") while the room
-/// display may carry it in ASCII ("A Dunadan soldier ..."), as in mume3d's live log of
+/// display may carry it in ASCII ("A Dunadan soldier ..."), as in Indemma's live log of
 /// 2026-10-11, where every soldier and officer of Fornost was left in the objects for that.
 NODISCARD QString comparable(const QString &line)
 {
@@ -159,7 +159,7 @@ QString containerKeyword(const QString &line)
 {
     const QString text = line_text::cleaned(line);
     // What lies in or on a container, on a line of its own, is not the container: "In the rack is
-    // a cudgel." (Fornost's Guild of Warriors, mume3d's live test of 2026-10-03, where the line was
+    // a cudgel." (Fornost's Guild of Warriors, Indemma's live test of 2026-10-03, where the line was
     // taken for a second rack and `examine 2.rack` found none).
     if (isContentsLine(text)) {
         return QString{};

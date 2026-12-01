@@ -32,8 +32,8 @@ NODISCARD RefusedRow row(const char *const pattern,
 
 // Sources: the powwow logs under <powwow>/logs/archives, as file:line with the
 // directory left off, and the count of whole lines in all 364 logs (2005-2006); "M row" is
-// mume3d's docs/data/combat-help-matrix.tsv (2013-2026 logs). The command a line followed is
-// from mume3d's docs/action-rules.md, sections 1.2-1.4.
+// Indemma's docs/data/combat-help-matrix.tsv (2013-2026 logs). The command a line followed is
+// from Indemma's docs/action-rules.md, sections 1.2-1.4.
 const RefusedRow g_rows[] = {
     // -- already so ------------------------------------------------------------------------
     // 6,972; log-2005.08.31-14.00.43.txt:1399. M row 80.
@@ -99,7 +99,7 @@ const RefusedRow g_rows[] = {
     // character not in the room; M row 56). Today's wordings, "Nobody here by that name." and
     // "You don't see any X here.", are MMapper.Combat.Event refused no-target.
     row(R"(^They aren't here\.$)", "", "no-target"),
-    // A numbered keyword with fewer of them here: "You don't see a second rack." (mume3d's live test of
+    // A numbered keyword with fewer of them here: "You don't see a second rack." (Indemma's live test of
     // 2026-10-03, all-2026-10-03-134913.log:1329, after `examine 2.rack`); any command that took the number.
     row(R"(^You don't see an? (?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d+(?:st|nd|rd|th)) (?<t>.+?)\.$)",
         "",
@@ -185,7 +185,7 @@ const RefusedRow g_rows[] = {
     row(R"(^You are unable to leave this place\.$)", "", "not-here"),
 
     // -- helpless: what MUME answers any command with while the character cannot act ----------
-    // mume3d's action rules (helpless.*); the condition lines are also MMapper.Combat.Event
+    // Indemma's action rules (helpless.*); the condition lines are also MMapper.Combat.Event
     // `condition`, "You are dead!" its `death`, and the stunned line its `self` `stunned`.
     row(R"(^You are stunned and cannot realize what is going on!$)", "", "helpless"),
     row(R"(^You are incapacitated and will slowly die, if not aided\.$)", "", "helpless"),
@@ -206,7 +206,7 @@ const RefusedRow g_rows[] = {
     row(R"(^You have no loyal subjects here\.$)", "order", "no-target"),
     // MMapper.Guild.Practised refused (TradeLines.cpp g_practiseRefused, elvenrunes).
     row(R"(^You have to stand in order to practi[cs]e anything\.$)", "practise", "position"),
-    // mume3d's action rules (door.no_bash): a door that will not be bashed down. No other reader.
+    // Indemma's action rules (door.no_bash): a door that will not be bashed down. No other reader.
     row(R"(^It seems too heavy to be bashed down\.\.\.$)", "", "door-heavy"),
 };
 

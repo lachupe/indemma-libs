@@ -312,7 +312,7 @@ NODISCARD QString teacherKind(const QRegularExpressionMatch &header)
 const QRegularExpression g_teacherRow{
     QStringLiteral(R"(^(\S.*?)\s+(-?\d+)/\s*(-?\d+)\s+(-?\d+)%\s+(.*)$)")};
 // "Skill / Spell  Knowledge  Difficulty  Class  Mana  Casting time" for a character with spells,
-// and "Skill  Knowledge  Difficulty  Class" for one with none (mume3d's live test of 2026-10-03:
+// and "Skill  Knowledge  Difficulty  Class" for one with none (Indemma's live test of 2026-10-03:
 // a level 2 warrior's quiet `prac` was answered whole and no table was read from it).
 const QRegularExpression g_skillsHeader{
     QStringLiteral(R"(^Skill(?:\s*/\s*Spell)?\s+Knowledge\s+Difficulty\b)")};
@@ -321,7 +321,7 @@ const QRegularExpression g_columns{QStringLiteral(R"(\s{2,})")};
 const QRegularExpression g_practised{QStringLiteral(
     R"(^You took (\S+) out of (\S+) sessions? in this (?:skill|spell)\. Your knowledge is now (-?\d+)%\.$)")};
 // "You have to stand ..." (elvenrunes), and the level's limit: "You need to be more experienced
-// before practicing this skill further." (mume3d's live test of 2026-10-03, 13:58: read as no reply
+// before practicing this skill further." (Indemma's live test of 2026-10-03, 13:58: read as no reply
 // before, so the client said the practice failed although MUME had answered).
 const QRegularExpression g_practiseRefused{QStringLiteral(
     R"(^(?:You have to stand in order to practi[cs]e anything|You need to be more experienced before practi[cs]ing this (?:skill|spell) further|You do not seem to be able to practice now)\.$)")};

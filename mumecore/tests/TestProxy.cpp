@@ -64,7 +64,7 @@ void TestProxy::gmcpModuleTest()
     QVERIFY(module3.isSupported());
 }
 
-// The newline the proxy inserts after a prompt (mume3d FIX.215): the text that follows a prompt
+// The newline the proxy inserts after a prompt (Indemma FIX.215): the text that follows a prompt
 // starts on a line of its own whether or not MUME sent a newline first, so the client's Line rules,
 // which match from a line's start, never see the prompt in front of it.
 void TestProxy::promptNewlinesTest()

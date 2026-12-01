@@ -277,7 +277,7 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
     const bool inRoom = m_lineFlags.isRoom()
                         || (m_xmlMode != XmlModeEnum::NONE && m_xmlMode != XmlModeEnum::PROMPT);
     // Someone coming or going on a plain line, where MUME sent no <move_in>/<move_out> round it
-    // (it sent none in mume3d's live tests of 2026-10-03): the element is made here, so that a
+    // (it sent none in Indemma's live tests of 2026-10-03): the element is made here, so that a
     // frontend reads arrivals and departures one way (MMapper.Xml.Element, with the direction).
     // Not inside a room display, a prompt, or a line other markup already says is speech or a blow.
     if (!isGoAhead && !inRoom) {

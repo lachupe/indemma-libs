@@ -7,7 +7,7 @@
 // `sync` field. The core has no map of its own; without a loaded map nothing here runs and
 // MMapper.Map.Position is as before.
 //
-// The file (written by the host, mume3d):
+// The file (written by the host, Indemma):
 //   {"rooms": [{"key": "...", "name": "...", "desc": "...", "terrain": "road", "id": 123,
 //               "exits": {"n": {"to": [1, 2], "hidden": false, "door": false, "random": false},
 //                         ...}}, ...]}

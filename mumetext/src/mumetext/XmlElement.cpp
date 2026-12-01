@@ -192,7 +192,7 @@ const QRegularExpression g_moverLine{QStringLiteral(
     R"(^(?<n>.+?) (?<v>leaves|has arrived|arrives|[a-z]+s(?= (?:north|south|east|west|up|down)\b)))")};
 
 // The verbs a plain line (no markup) is taken for a departure by besides "leaves", followed by the
-// way: how beasts go. mume3d's list, from its transcript reader of 2026-10 (RoomOccupantsHints,
+// way: how beasts go. Indemma's list, from its transcript reader of 2026-10 (RoomOccupantsHints,
 // LEAVING_VERBS); a marked-up line takes any verb (g_moverLine).
 const QRegularExpression g_plainGoes{QStringLiteral(
     R"(^\S.*? (?:flies|swims|rides|wades|climbs|crawls|slithers|flutters|scurries|hops) (?:north|south|east|west|up|down)(?:[ ,].*)?\.$)")};

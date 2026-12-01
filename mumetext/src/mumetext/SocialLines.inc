@@ -2,7 +2,7 @@
 // Copyright (C) 2026 The MMapper Authors
 
 // MUME's social lines, one per row: {social, form, text}. Tokens: {actor} {target} {his} {him}
-// {he} {self}. Generated from mume3d's data/socials/socials.json; regenerate rather than edit.
+// {he} {self}. Generated from Indemma's data/socials/socials.json; regenerate rather than edit.
 
 {"accuse", "alone", "{actor} accuses everyone."},
 {"accuse", "other", "{actor} looks accusingly at {target}."},

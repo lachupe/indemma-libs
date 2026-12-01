@@ -209,7 +209,7 @@ void TestCombatLines::deathAndConditionTest()
     QCOMPARE(parsed("A dirty uruk is mortally wounded and will die soon if not aided.").detail,
              QString("mortally wounded"));
 
-    // mume3d's live test of 2026-10-03 and the powwow logs: the victim shocked, a death heard away.
+    // Indemma's live test of 2026-10-03 and the powwow logs: the victim shocked, a death heard away.
     const CombatEvent shocked = parsed("Your victim is shocked by your hit!");
     QCOMPARE(shocked.kind, CombatKindEnum::CONDITION);
     QCOMPARE(shocked.detail, QString("shocked"));

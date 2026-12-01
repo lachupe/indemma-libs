@@ -37,9 +37,9 @@ struct NODISCARD QuietWord final
 /// such command), and every command that was not asked for. To let another through, add it
 /// here; nothing else knows the list.
 ///
-/// `value <item>` is not here since 2026-11-11 (mume3d FIX.351): it is MMapper's shop.value operation,
+/// `value <item>` is not here since 2026-11-11 (Indemma FIX.351): it is MMapper's shop.value operation,
 /// its reply matched to the request there.
-/// `show <number>` (mume3d FEAT.183, 2026-11-02): a shop's `show` tells what one item or piece looks like and what the
+/// `show <number>` (Indemma FEAT.183, 2026-11-02): a shop's `show` tells what one item or piece looks like and what the
 /// keeper would want for it (live at the King's Armoury: "They are a fine pair of rigid leather gloves ... It would cost you
 /// one silver and eighty-nine copper."), and changes nothing. Only the whole word is let through.
 constexpr std::array<QuietWord, 14> g_quietWords{{
@@ -72,7 +72,7 @@ enum class NODISCARD TagMeaningEnum : uint8_t {
 NODISCARD TagMeaningEnum meaningOf(const XmlTagEnum tag)
 {
     // A table's heading: MUME marks `prac`'s "Skill  Knowledge  Difficulty  Class" with
-    // <header>, outside any room (mume3d's live test of 2026-10-03: the quiet `prac` printed it in
+    // <header>, outside any room (Indemma's live test of 2026-10-03: the quiet `prac` printed it in
     // the terminal and left it out of its reply). A room's own header lies inside <room>, which
     // quietTrafficOf() takes as other traffic before asking here.
     if (tag == XmlTagEnum::HEADER) {

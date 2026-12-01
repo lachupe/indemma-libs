@@ -23,7 +23,7 @@
 /// reply to a quiet command is, whatever the command (QuietCapture), and is still read here.
 ///
 /// The shapes come from the player logs in mume-logs/elvenrunes (2013-2026) and the powwow logs
-/// (2005-2006); see mume3d's docs/shops-and-guilds.md. MUME's output depends on the player's
+/// (2005-2006); see Indemma's docs/shops-and-guilds.md. MUME's output depends on the player's
 /// settings, so these are evidence, not a spec. Replies never seen (an itemized `list <number>`,
 /// `value`, a keeper refusing to trade, can't afford) are not read yet; ShopDealKindEnum names
 /// VALUE and REFUSED so that a reader for them adds no new interface.
@@ -129,7 +129,7 @@ enum class NODISCARD ShopDealKindEnum : uint8_t {
     BUY,
     /// The keeper's tell with the sum and "You sell ...".
     SELL,
-    /// The reply to `value` (mume3d FIX.351/FIX.363): read by readKeeperReply() for the
+    /// The reply to `value` (Indemma FIX.351/FIX.363): read by readKeeperReply() for the
     /// shop.value operation, never by the tracker.
     VALUE,
     /// "There is no such thing for sale."
@@ -138,7 +138,7 @@ enum class NODISCARD ShopDealKindEnum : uint8_t {
     CLOSED,
     /// A keeper refusing the player: never seen in a log, so never read yet.
     REFUSED,
-    /// The reply to `mend <item>` and `resize <item>` (mume3d FEAT.188), read by
+    /// The reply to `mend <item>` and `resize <item>` (Indemma FEAT.188), read by
     /// readKeeperReply() for the shop.mend and shop.resize operations, as the user's logs show
     /// them: a mend is billed ("That will be ..., please.", "It should be done shortly. ..."), a
     /// resize names the item ("X resizes a coif to fit you.") and bills ("The total comes to ...").

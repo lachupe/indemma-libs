@@ -18,7 +18,7 @@ message(STATUS "MMapper version ${MMAPPER_VERSION} (${CMAKE_BUILD_TYPE} distribu
 option(WITH_ZLIB "Use zlib for MCCP, the compressed connection to MUME" ON)
 # The core library (mumecore) needs Qt Core only; the standalone mmapper-core program around it
 # needs Qt Network, and Qt WebSockets and OpenSSL for its options below. OFF builds the library
-# (and its tests) alone, as a program that embeds the core (mume3d's GDExtension) does.
+# (and its tests) alone, as a program that embeds the core (Indemma's GDExtension) does.
 option(WITH_STANDALONE "Build the standalone mmapper-core program (Qt Network)" ON)
 if(NOT WITH_STANDALONE)
     set(WITH_OPENSSL OFF CACHE BOOL "Use OpenSSL for TLS encryption" FORCE)
@@ -450,7 +450,7 @@ if(MSVC)
     endif()
 endif()
 
-# mumeproto (mume3d-libs) is built on this core's foundation (src/global, src/map), with this
+# mumeproto (indemma-libs) is built on this core's foundation (src/global, src/map), with this
 # directory's definitions; see mumeproto/CMakeLists.txt.
 set(MUMEPROTO_HOST_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src)
 set(MUMEPROTO_HOST_LIBS mm_global mm_map)

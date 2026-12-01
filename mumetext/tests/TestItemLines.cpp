@@ -666,7 +666,7 @@ void TestItemLines::notItemEventTest()
 
 void TestItemLines::ownContainerHeadersTest()
 {
-    // A keyring answers "On your", not "In your" (the user's examine, mume3d FIX.220, 2026-10-16):
+    // A keyring answers "On your", not "In your" (the user's examine, Indemma FIX.220, 2026-10-16):
     // its listing was not read, and its one line was taken for the look's failure.
     ItemBlockTracker keyring;
     keyring.receiveCommand(QStringLiteral("examine equipment.keyring"));
@@ -692,7 +692,7 @@ void TestItemLines::ownContainerHeadersTest()
     QCOMPARE(commands.finish(true).front().status, QStringLiteral("observed"));
 
     // A sable pouch is a pouch: its header was read as a "sable", so a look into equipment.pouch
-    // was not given its listing (mume3d FIX.221).
+    // was not given its listing (Indemma FIX.221).
     const QStringList pouch{QStringLiteral("In your sable pouch (worn on belt):"),
                             QStringLiteral("a golden topaz ring"),
                             QStringLiteral("an ancient ruby ring"),

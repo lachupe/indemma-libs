@@ -409,7 +409,7 @@ void TestCharLines::infoSheetTest()
 
 void TestCharLines::infoWrappedTest()
 {
-    // mume3d FIX.219: MUME wraps long sentences of the sheet over two lines (the user's paste,
+    // Indemma FIX.219: MUME wraps long sentences of the sheet over two lines (the user's paste,
     // 2026-10-16); each is read as one.
     CharLinesTracker tracker;
     CharReplies r;
@@ -1044,9 +1044,9 @@ void TestCharLines::notCharTest()
     const CharReplies swim = tracker.receivePrompt();
     QCOMPARE(swim.scores.size(), size_t{1});
     QVERIFY(!swim.scores.front().effectsKnown);
-    // The reply to `climb` is the sheet's climb line alone (mume3d's live capture
+    // The reply to `climb` is the sheet's climb line alone (Indemma's live capture
     // all-2026-10-14-230826.log 23:19:57): published, but not tagged `info`, so the Log keeps it
-    // like "You won't climb anymore." (mume3d FIX.143). Inside a sheet the same line is `info`'s.
+    // like "You won't climb anymore." (Indemma FIX.143). Inside a sheet the same line is `info`'s.
     QVERIFY(tracker.receiveLine("You will try to climb even under unsafe conditions.").empty());
     QCOMPARE(tracker.lastLineKind(), CharLineKindEnum::NONE);
     const CharReplies climb = tracker.receivePrompt();

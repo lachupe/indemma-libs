@@ -11,7 +11,7 @@ file(GLOB MUMETEXT_SOURCES CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/mumetext/support/*.h)
 
 add_library(mumetext STATIC ${MUMETEXT_SOURCES})
-add_library(mume3d::mumetext ALIAS mumetext)
+add_library(indemma::mumetext ALIAS mumetext)
 target_compile_features(mumetext PUBLIC cxx_std_20)
 set_target_properties(mumetext PROPERTIES CXX_EXTENSIONS OFF POSITION_INDEPENDENT_CODE ON)
 # Consumers write #include "mumetext/CombatLines.h"; the library's own files include each
@@ -24,6 +24,6 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(mumetext PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-if(MUME3D_LIBS_TESTS)
+if(INDEMMA_LIBS_TESTS)
     add_subdirectory(tests)
 endif()

@@ -13,7 +13,7 @@
 // Whether a newline is missing in front of a chunk sent to the user: the text after a prompt
 // (MUME sends a prompt without a newline, ended by a go-ahead) or a prompt that would otherwise
 // sit at the end of the line before it. Proxy::allocParser() sends the missing "\n" as a chunk of
-// its own. Kept apart from the proxy so that tests/TestProxy.cpp can drive it (mume3d FIX.215: every
+// its own. Kept apart from the proxy so that tests/TestProxy.cpp can drive it (Indemma FIX.215: every
 // client line must start at its start, because the client's Line rules match from there).
 class NODISCARD PromptNewlines final
 {

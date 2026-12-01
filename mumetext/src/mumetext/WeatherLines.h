@@ -26,7 +26,7 @@
 /// MMapper.Weather.Event, with the ground as MMapper.Weather.Ground. Every frontend would
 /// otherwise have to match MUME's sentences itself.
 ///
-/// The sentences come from the powwow logs (mume3d's docs/weather.md and
+/// The sentences come from the powwow logs (Indemma's docs/weather.md and
 /// tools/weather_logs.py). Those logs are old, and MUME words the same weather differently in
 /// different places, so matching is by the words that matter ("lightning", "thunder") where
 /// the sentences vary. A line nothing here knows is passed on as UNKNOWN with its text.

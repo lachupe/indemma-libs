@@ -317,7 +317,7 @@ private:
     bool m_sheetHasFigure = false;
     int m_sheetStrangers = 0;
     /// The first part of a sentence MUME wrapped over two lines inside an open reply, held
-    /// until its next line completes it (mume3d FIX.219).
+    /// until its next line completes it (Indemma FIX.219).
     QString m_wrapped;
 
 public:

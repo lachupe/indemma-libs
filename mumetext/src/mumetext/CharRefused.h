@@ -15,7 +15,7 @@
 ///
 /// MUME says no in prose, one sentence per reason, and the sentence seldom names the command.
 /// This is every refusal MMapper reads, in one shape, so that a frontend learns refusals from one
-/// package and never from the text: the table in CharRefused.cpp (mume3d's docs/action-rules.md
+/// package and never from the text: the table in CharRefused.cpp (Indemma's docs/action-rules.md
 /// section 1, the powwow logs of 2005-2006, cited row by row; matched whole, none seen live), a
 /// door's refusals (refusedFromDoorReply()), and the refusals the fight reader reads
 /// (refusedFromCombat(): MMapper.Combat.Event `refused`, and `cast`, `rescue`, `assist`,

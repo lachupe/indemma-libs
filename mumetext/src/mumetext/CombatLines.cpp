@@ -128,7 +128,7 @@ const QRegularExpression g_armourGap{QStringLiteral(
 const QRegularExpression g_fumble{QStringLiteral(
     R"(^(?:Ooops! (?<you>You) fumble\.\.\. and hit yourself HARD!|(?<a>.+?) fumbles and hits (?:himself|herself|itself) HARD\.)$)")};
 
-// A missile weapon made ready (docs/combat-messages.md in mume3d, sections 3.11 and 5d row 37);
+// A missile weapon made ready (docs/combat-messages.md in Indemma, sections 3.11 and 5d row 37);
 // the shot itself is an ordinary blow with the verb "shoot" ("You strongly shoot the sage's body
 // and tickle it."). Aimed at the player: "A dark orkish archer is aiming a vicious bow at you."
 // (the logs show no such line for somebody else as the target); a bow readied, seen from the
@@ -471,7 +471,7 @@ const QRegularExpression g_escaped{QStringLiteral(R"(^(?<w>.+?) escaped the figh
 const QRegularExpression g_escapeStart{QStringLiteral(R"(^You seek to escape\.\.\.$)")};
 const QRegularExpression g_escapedYou{QStringLiteral(R"(^You successfully escaped the fight!$)")};
 // The room's line for disengage: somebody stops fighting without leaving the room. The help files
-// file it under disengage, not escape (docs/combat-messages.md in mume3d, section 3.8).
+// file it under disengage, not escape (docs/combat-messages.md in Indemma, section 3.8).
 const QRegularExpression g_avoidsFight{QStringLiteral(R"(^(?<w>.+?) seems to avoid the fight\.$)")};
 const QRegularExpression g_escapeFailed{
     QStringLiteral(R"(^(?<w>.+?) tried to escape but failed\.$)")};
@@ -649,7 +649,7 @@ const QRegularExpression g_deathCry{QStringLiteral(
 // 1,200 lines; "from above"/"from below" too). Nobody is named; `detail` is the direction.
 const QRegularExpression g_deathCryAway{QStringLiteral(
     R"(^You hear a death cry from (?:the )?(?<d>north|south|east|west|above|below)\.$)")};
-// The player's blow stunned the one fought: "Your victim is shocked by your hit!" (mume3d's live
+// The player's blow stunned the one fought: "Your victim is shocked by your hit!" (Indemma's live
 // test of 2026-10-03, all-2026-10-03-110500.log:973; some 14,000 lines in the powwow logs).
 const QRegularExpression g_victimShocked{QStringLiteral(R"(^Your victim is shocked by your hit!$)")};
 // The tail is MUME's prognosis, "and will slowly die, if not aided", and nothing else, so that
@@ -671,7 +671,7 @@ const QRegularExpression g_concentrationBroken{QStringLiteral(
 // Before any concentration began: "resting" when MUME says why, otherwise no detail.
 const QRegularExpression g_castRefused{QStringLiteral(
     R"(^(?:You can't concentrate enough while (?<why>resting)\.|Impossible! You can't concentrate enough!?\.|You can't concentrate enough\.|Alas, not enough (?<mana>mana) flows through you\.\.\.)$)")};
-// The framing refusals of cast (docs/combat-messages.md in mume3d, section 5d row 30): a spell
+// The framing refusals of cast (docs/combat-messages.md in Indemma, section 5d row 30): a spell
 // that needs a target typed without one, and a character who knows no spell. The logs have the
 // first as "... cast UPon?" four times in 69, from MUME itself, so "upon" is read in any case.
 const Refusal g_castFraming[] = {
@@ -692,7 +692,7 @@ const QRegularExpression g_utters{QStringLiteral(R"(^(?<a>.+?) utters the words?
 
 /// What an observer hears when the caster's language is not one they know: MUME garbles the
 /// spell's name, one fixed form per spell, as many words as the name has. The table is
-/// docs/combat-messages.md section 6.5 in mume3d, inferred from the effect line that follows in
+/// docs/combat-messages.md section 6.5 in Indemma, inferred from the effect line that follows in
 /// 1,035 logs of 2013-2026; the weakest mappings are cure light (8 of 13 effect lines agree),
 /// portal (3 of 5), blindness (74 of 91) and cure serious (43 of 53). The client-made forms some
 /// players see instead ("<-~~~~ bolt ~~~~->") are not MUME's and are not here.
@@ -918,7 +918,7 @@ const AffectLine g_affectLines[] = {
     // is the watch room's "Your awareness decreases.", so it is not told apart.
     AFFECT_LINE(R"(^You feel aware of all that is foul and evil\.$)", UP, "detect evil"),
     AFFECT_LINE(R"(^You feel a strange taste in your mouth\.$)", DOWN, "antidote"),
-    // Community-observed lines (FEAT.419 in mume3d, its ADR 0184): the timer table of Khazdul's
+    // Community-observed lines (FEAT.419 in Indemma, its ADR 0184): the timer table of Khazdul's
     // mumecockpit (github.com/Khazdul/mumecockpit, lua/core/affects_data.lua at 0fffa08b), which
     // the user allows to copy; no powwow log had them. Where one line ends an effect and starts
     // its after-effect (second wind and winded, the haste tea, heightened senses, dark aura), it

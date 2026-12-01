@@ -21,7 +21,7 @@ FrontendSession::FrontendSession()
     // whatever is taller than it ("*** Return: continue, ... (84%) ***"), at the account menu
     // too, where no character's `change pager off` holds yet. A frontend scrolls its own
     // terminal and has no screen height, and left at AbstractTelnet's 80x24 its account list
-    // and the banner after `play` waited for a Return nobody had asked for (mume3d's live test
+    // and the banner after `play` waited for a Return nobody had asked for (Indemma's live test
     // of 2026-10-03). The width stays a terminal's, since MUME wraps the descriptions to it.
     m_currentNaws.width = WINDOW_WIDTH;
     m_currentNaws.height = WINDOW_HEIGHT;

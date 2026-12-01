@@ -14,7 +14,7 @@
 #include <QtTest/QtTest>
 
 // The lines are MUME's own, from the powwow logs under <powwow>/logs/archives; each
-// row names where it was found, with that directory left off. "M row" is a row of mume3d's
+// row names where it was found, with that directory left off. "M row" is a row of Indemma's
 // docs/data/combat-help-matrix.tsv, for a wording of today that his logs do not have.
 
 namespace {
@@ -128,7 +128,7 @@ const RefusedCase g_refused[] = {
      "no-target",
      "rack",
      false,
-     "mume3d all-2026-10-03-134913.log:1329"},
+     "Indemma all-2026-10-03-134913.log:1329"},
     {"No one here by that name.", "", "no-target", "", false, "log-2005.09.05-19.23.16.txt:58262"},
     {"No one responds to your commanding voice.",
      "order",
@@ -1381,7 +1381,7 @@ void TestRefusedDoors::othersTest()
              QStringLiteral("n:irondoor:open"));
     QCOMPARE(line("The irondoor is closed from the other side.", T0 + 7),
              QStringLiteral("n:irondoor:closed"));
-    // Who did it (mume3d TODO G.3): the far side, the door itself, somebody here.
+    // Who did it (Indemma TODO G.3): the far side, the door itself, somebody here.
     {
         const auto far = tracker.receiveLine(QStringLiteral(
                                                  "The irondoor is opened from the other side."),

@@ -419,7 +419,7 @@ void CommandRunner::requestOperation(const QJsonObject &payload, const Context &
         op.commands << QStringLiteral("trop");
     } else if (action == QStringLiteral("shop.value") || action == QStringLiteral("shop.mend")
                || action == QStringLiteral("shop.resize")) {
-        // mume3d FIX.351, FEAT.188: one item, its reply matched to this request.
+        // Indemma FIX.351, FEAT.188: one item, its reply matched to this request.
         const auto item = argumentOf(payload.value("item"));
         if (!item.has_value()) {
             return refuse(id, action, invalid);

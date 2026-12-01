@@ -62,7 +62,7 @@ struct ExitInfo final
     bool random = false;
 };
 
-/// The host's map, read-only. Implement it over your own structures (mume3d's baked map, MMapper's
+/// The host's map, read-only. Implement it over your own structures (Indemma's baked map, MMapper's
 /// World); VectorMap below is a ready one.
 class MapView
 {

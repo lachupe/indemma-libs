@@ -258,7 +258,7 @@ To merge new `mume3d` commits:
 
 ```sh
 git switch exp/core-backend
-git merge lachupe/mume3d
+git merge lachupe/indemma
 ```
 
 - **modify/delete conflicts** on anything this branch deleted: resolve by deleting again
@@ -291,7 +291,7 @@ git merge lachupe/mume3d
   Then build, run `ctest` and the checks above.
 
 A test merge with `git merge-tree --write-tree` (no branch or worktree touched) on 2026-11-29:
-`lachupe/mume3d` is still at `32d9445d`, this branch's base, so merging it brings nothing.
+`lachupe/indemma` is still at `32d9445d`, this branch's base, so merging it brings nothing.
 Merging upstream `origin/master` (`7cc85eec`) gives **47 conflicts: 33 modify/delete
 (re-delete) and 14 content**, the same count and the same files as after the second cut
 (`src/CMakeLists.txt`, `tests/CMakeLists.txt`, `configuration.{h,cpp}`, `ConfigEnums.h`,

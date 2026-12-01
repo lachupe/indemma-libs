@@ -1140,7 +1140,7 @@ void TestFrontend::roomContentsTest()
 
     const GmcpMessage msg = frontend_messages::makeRoomContents(contents,
                                                                 roomWithId(ServerRoomId{4321}));
-    // The whole frame, as the spec shows it and mume3d's tests/room_contents_smoke.gd feeds it.
+    // The whole frame, as the spec shows it and Indemma's tests/room_contents_smoke.gd feeds it.
     QCOMPARE(msg.toRawBytes(),
              QByteArray(
                  R"(MMapper.Room.Contents {"entered":true,"objects":[)"
@@ -1269,7 +1269,7 @@ void TestFrontend::charEquipmentTest()
          QStringLiteral("")});
     QCOMPARE(blocks.size(), size_t{1});
     const GmcpMessage msg = frontend_messages::makeCharEquipment(blocks.front());
-    // The whole frame, as the spec shows it and mume3d's tests/char_items_smoke.gd feeds it.
+    // The whole frame, as the spec shows it and Indemma's tests/char_items_smoke.gd feeds it.
     QCOMPARE(msg.toRawBytes(),
              QByteArray(
                  R"(MMapper.Char.Equipment {"items":[)"
@@ -2525,7 +2525,7 @@ void TestFrontend::charConsiderTest()
     QVERIFY(!parseConsiderLine(QStringLiteral("Easy.  Really?")).has_value());
     QCOMPARE(considerVerdicts().size(), 12);
 
-    // MUME's reply as the user saw it live (2026-10-17, mume3d FIX.235): the level sentence, then
+    // MUME's reply as the user saw it live (2026-10-17, Indemma FIX.235): the level sentence, then
     // the advice wrapped over two lines.
     {
         ConsiderReader reader;
@@ -2751,7 +2751,7 @@ void TestFrontend::charRefusedTest()
 
 void TestFrontend::charRefusedEveryRefusalTest()
 {
-    // Every refusal mume3d's action rules (data/ui/action_rules.json, the rows that are not
+    // Every refusal Indemma's action rules (data/ui/action_rules.json, the rows that are not
     // `available`) know MUME's line of, fed as MumeXmlParser feeds a line: the fight reader
     // first, then refusalOfLine(). Each is one MMapper.Char.Refused, so that the client learns
     // refusals from the package alone (ARCH.8 part 2). {line, action, reason, target}
@@ -2922,7 +2922,7 @@ void TestFrontend::movementVerbTest()
     QCOMPARE(verbOf("A townsman leaves east."), QStringLiteral("leaves"));
     QCOMPARE(verbOf("An old man has arrived from the north."), QStringLiteral("has arrived"));
     QCOMPARE(verbOf("A bat arrives from above."), QStringLiteral("arrives"));
-    // mume3d's transcript reader's verbs (RoomOccupantsHints.LEAVING_VERBS), now MMapper's.
+    // Indemma's transcript reader's verbs (RoomOccupantsHints.LEAVING_VERBS), now MMapper's.
     for (const char *const verb : {"flies",
                                    "swims",
                                    "rides",
@@ -3425,7 +3425,7 @@ void TestFrontend::itemObservationMetadataTest()
 namespace {
 
 /// The one-line form a golden frame is kept in: the package and its payload, keys in the order
-/// QJsonObject keeps them (sorted), the way mume3d's PackageRouter is handed a frame.
+/// QJsonObject keeps them (sorted), the way Indemma's PackageRouter is handed a frame.
 NODISCARD QByteArray goldenText(const GmcpMessage &msg)
 {
     QJsonObject frame;
@@ -3659,8 +3659,8 @@ void TestFrontend::replayVoidTest()
     QVERIFY(told(state).empty());
 }
 
-/// The golden frames are mumeproto's (mume3d-libs mumeproto/tests/golden/frontend/, written by its
-/// TestFrontendFrames and copied into mume3d's tests/fixtures/protocol_frames/). What is this build's
+/// The golden frames are mumeproto's (indemma-libs mumeproto/tests/golden/frontend/, written by its
+/// TestFrontendFrames and copied into Indemma's tests/fixtures/protocol_frames/). What is this build's
 /// own is the room the frames name: MMapper.Map.Position, MMapper.Weather.Ground and
 /// MMapper.Room.Contents built from this build's host (FrontendHostRoom) must be the core-host cases.
 void TestFrontend::goldenFramesTest()

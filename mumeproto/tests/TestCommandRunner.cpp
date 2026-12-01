@@ -480,7 +480,7 @@ void TestCommandRunner::shopSellTest()
 void TestCommandRunner::shopValueMendResizeTest()
 {
     // value: one Shop.Deal with the request's id and item, before the operation is done; the
-    // price and the mending quote apart (mume3d FIX.351).
+    // price and the mending quote apart (Indemma FIX.351).
     Mume mume;
     mume.request(R"({"id":"v","action":"shop.value","item":"2.jerkin"})");
     QCOMPARE(mume.sent, QStringList{"value 2.jerkin"});

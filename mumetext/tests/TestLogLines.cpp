@@ -11,7 +11,7 @@
 #include <QStringList>
 #include <QtTest/QtTest>
 
-// The logs as parser tests (mume3d TODO G.15): every distinct line of the user's powwow logs of the door, follower and
+// The logs as parser tests (Indemma TODO G.15): every distinct line of the user's powwow logs of the door, follower and
 // refused-move shapes MMapper reads must be read. A line that is not is listed, so that a pattern can be widened.
 void TestLogLines::logLinesTest()
 {

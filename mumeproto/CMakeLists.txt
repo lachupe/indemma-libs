@@ -32,7 +32,7 @@ file(GLOB MUMEPROTO_SOURCES CONFIGURE_DEPENDS
 qt_add_resources(MUMEPROTO_QRC ${CMAKE_CURRENT_LIST_DIR}/resources/mumeproto.qrc)
 
 add_library(mumeproto STATIC ${MUMEPROTO_SOURCES} ${MUMEPROTO_QRC})
-add_library(mume3d::mumeproto ALIAS mumeproto)
+add_library(indemma::mumeproto ALIAS mumeproto)
 target_compile_features(mumeproto PUBLIC cxx_std_20)
 set_target_properties(mumeproto PROPERTIES
     AUTOMOC ON
@@ -43,7 +43,7 @@ set_target_properties(mumeproto PROPERTIES
 target_include_directories(mumeproto PUBLIC ${CMAKE_CURRENT_LIST_DIR}/src ${MUMEPROTO_HOST_DIR})
 target_link_libraries(mumeproto PUBLIC Qt6::Core mumetext ${MUMEPROTO_HOST_LIBS})
 
-if(MUME3D_LIBS_TESTS)
+if(INDEMMA_LIBS_TESTS)
     function(mumeproto_test name)
         add_executable(${name} ${ARGN})
         set_target_properties(${name} PROPERTIES AUTOMOC ON CXX_EXTENSIONS OFF)

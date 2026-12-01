@@ -1,15 +1,15 @@
-# mume3d-libs
+# indemma-libs
 
-mume3d's C++ libraries around MMapper: what both MMapper builds behind mume3d share (the GUI
-mapper with mume3d's protocol, MMapper's `mume3d` branch, and the game's core) and the core
-itself. One copy here replaces the copies that drifted apart. mume3d's own GDExtensions (the band
-bodies, the gag matcher, the core's Godot wrapper) stay in mume3d's `native/`.
+Indemma's C++ libraries around MMapper: what both MMapper builds behind Indemma share (the GUI
+mapper with Indemma's protocol, MMapper's `mume3d` branch, and the game's core) and the core
+itself. One copy here replaces the copies that drifted apart. Indemma's own GDExtensions (the band
+bodies, the gag matcher, the core's Godot wrapper) stay in Indemma's `native/`.
 
 | Library | What it is | State |
 |---|---|---|
 | `mumetext` | MUME's lines and markup read into values: combat, trade (shops, guilds, inns, the pager), the character (stat, score, info, affects, followers, needs, refusals), items and containers, the room's contents, doors and social lines, looks along exits, weather, the account menu and login, MUME's XML elements and the quiet-command window. No I/O: the host feeds lines and commands, and takes the values. | moved (step 1) |
 | `mumesync` | Keeping the player's position on the map without MUME's room id, from the room's name, description and exits (FEAT.414). Plain C++17, no Qt. | moved |
-| `mumecore` | MMapper's core without GUI, I/O or threads, built into the game through mume3d's `mumecore_godot` GDExtension. | moved (from `exp/core-backend` 7bcd9e9a; 26/26 tests) |
+| `mumecore` | MMapper's core without GUI, I/O or threads, built into the game through Indemma's `mumecore_godot` GDExtension. | moved (from `exp/core-backend` 7bcd9e9a; 26/26 tests) |
 | `mumeproto` | The frontend protocol: the `MMapper.*` GMCP messages, their JSON, replay and subscriptions, behind a small host interface (rooms, clock, game events) each build implements (docs/mumeproto-design.md). | step 5a: the game observer, the MUME clock and mumemoment, GmcpMessage, RoomPosition; 5b: CommandRunner (trades, quiet command), the replay, FrontendSubscriptions and GmcpModule, ViewerClaim, TradeMessages, the Account, Char and Xml builders; the rest follows (5c-5e) |
 
 Qt 6 Core only (mumesync: none). mumeproto is built on its host's MMapper foundation (`global/`,
@@ -26,11 +26,11 @@ ctest --test-dir build
 
 ## Use from MMapper
 
-Add this repository as a submodule (for example `external/mume3d-libs`), then:
+Add this repository as a submodule (for example `external/indemma-libs`), then:
 
 ```cmake
-add_subdirectory(external/mume3d-libs)        # tests are off when not the top-level project
-target_link_libraries(mmapper PRIVATE mume3d::mumetext)
+add_subdirectory(external/indemma-libs)        # tests are off when not the top-level project
+target_link_libraries(mmapper PRIVATE indemma::mumetext)
 ```
 
 Include as `#include "mumetext/CombatLines.h"`.
@@ -41,8 +41,8 @@ own):
 ```cmake
 set(MUMEPROTO_HOST_DIR ${CMAKE_SOURCE_DIR}/src)   # holds global/ and map/
 set(MUMEPROTO_HOST_LIBS mm_global mm_map)         # the targets that build them
-add_subdirectory(external/mume3d-libs)
-target_link_libraries(mmapper PRIVATE mume3d::mumetext mume3d::mumeproto)
+add_subdirectory(external/indemma-libs)
+target_link_libraries(mmapper PRIVATE indemma::mumetext indemma::mumeproto)
 ```
 
 Include as `#include "mumeproto/gameobserver.h"`. The host hands the clock its timer

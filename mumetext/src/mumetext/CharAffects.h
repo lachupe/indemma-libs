@@ -95,7 +95,7 @@ NODISCARD QString charAffectName(const QString &name);
 /// bound without saying how well -- "poorly bound" leaves it on), or when a `stat` or `info`
 /// lists no wound or only bound ones. `stat` never lists it, so its list does not drop it. It is
 /// never ended by time here: MUME never says the bleeding stopped, and the game decides when it
-/// has from `refreshed` (FEAT.423 decision 5; mume3d's CharAffects.BLEED_QUIET_SECONDS).
+/// has from `refreshed` (FEAT.423 decision 5; Indemma's CharAffects.BLEED_QUIET_SECONDS).
 ///
 /// Wounds are kept one entry per wound (name "wound", CharAffect::wound). Each `stat` (and each
 /// `info` with its effects list) replaces them (receiveWounds()). The lines that tend the

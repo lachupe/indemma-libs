@@ -8,7 +8,7 @@ Read from the sources, never typed twice:
   * each package's replay kind: the policy table in mumeproto's FrontendReplayPolicy.cpp;
   * each wire enum's strings: the to_string_view() tables in the parser sources.
 
-mume3d keeps a copy under data/protocol/ and tests its Protocol constants against it.
+Indemma keeps a copy under data/protocol/ and tests its Protocol constants against it.
 
   tools/protocol_vocab.py            rewrite src/frontend/protocol_vocab.json
   tools/protocol_vocab.py --check    exit 1 when the checked-in file is stale
@@ -50,7 +50,7 @@ def x_macro(rel, table):
 # Rows of the table in FrontendReplayPolicy.cpp, and what each kind is called in the vocabulary.
 # SNAPSHOT and CONTAINER_LRU packages (the clock, ground, room contents, items) are held by
 # FrontendReplayState and replayed, but the vocabulary has called them "event" since it began and
-# mume3d keeps a copy of it: changing that is a separate step.
+# Indemma keeps a copy of it: changing that is a separate step.
 REPLAY_NAMES = {"EVENT": "event", "WHOLE": "whole", "MERGE_FIELDS": "merge-fields",
                 "KEYED_SET": "keyed-set", "SET_CHANGE": "set-change",
                 "SNAPSHOT": "event", "CONTAINER_LRU": "event"}

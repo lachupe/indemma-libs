@@ -856,7 +856,7 @@ void TestTradeLines::practisedTest()
     QCOMPARE(refused.practised[0].name, QStringLiteral("block door"));
     QVERIFY(!refused.practised[0].used.has_value());
 
-    // mume3d's live test of 2026-10-03 (all-2026-10-03-134913.log:1479): the level's limit.
+    // Indemma's live test of 2026-10-03 (all-2026-10-03-134913.log:1479): the level's limit.
     TradeLinesTracker limited;
     limited.receiveCommand(QStringLiteral("prac slashing weapons"));
     const TradeReplies limit = limited.receiveLine(
@@ -1024,7 +1024,7 @@ void TestTradeLines::charSkillsOwnLogTest()
 
 void TestTradeLines::charSkillsNoSpellsTest()
 {
-    // mume3d's live test of 2026-10-03 (docs/tasks/live-test-2026-10-03/all-2026-10-03-110500.log:
+    // Indemma's live test of 2026-10-03 (docs/tasks/live-test-2026-10-03/all-2026-10-03-110500.log:
     // 209-218), a level 2 warrior with no spells: the heading is "Skill" alone, a rule of dashes
     // follows it, and the table ends at the prompt.
     const char *const lines[] = {
@@ -1401,7 +1401,7 @@ void TestTradeLines::quietCommandAllowedTest()
         QVERIFY2(allowed(line), line);
     }
 
-    // `value` is MMapper's shop.value operation since 2026-11-11 (mume3d FIX.351), never a quiet read.
+    // `value` is MMapper's shop.value operation since 2026-11-11 (Indemma FIX.351), never a quiet read.
     for (const char *const line : {"value sword", "VALUE 2.helm"}) {
         QVERIFY2(!allowed(line), line);
     }
@@ -1515,7 +1515,7 @@ void TestTradeLines::quietTrafficTest()
     QCOMPARE(of("Needed: 999 xp, 0 tp.", {element(XmlTagEnum::HIGHLIGHT, "999")}),
              QuietTrafficEnum::REPLY);
     QCOMPARE(of("Bandage  Average", none, {XmlTagEnum::EM}), QuietTrafficEnum::REPLY);
-    // `prac`'s heading, which MUME marks <header> outside any room (mume3d's live test of
+    // `prac`'s heading, which MUME marks <header> outside any room (Indemma's live test of
     // 2026-10-03), is the reply's; a header inside a room display is not.
     const char *const heading = "Skill             Knowledge  Difficulty  Class";
     QCOMPARE(of(heading, {element(XmlTagEnum::HEADER, heading)}), QuietTrafficEnum::REPLY);
@@ -1875,7 +1875,7 @@ void TestTradeLines::resetTest()
 void TestTradeLines::keeperReplyTest()
 {
     // A value at an artisan: the price (wrapped over two lines) and the mending quote, in either
-    // order (mume3d FIX.351, live at the King's Armoury 2026-11-03).
+    // order (Indemma FIX.351, live at the King's Armoury 2026-11-03).
     const QStringList
         price{QStringLiteral(
                   "An armourer tells you 'Well ... I wouldn't give more than one silver and"),

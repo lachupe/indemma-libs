@@ -147,7 +147,7 @@ void TestAccountLines::menuMergeVariantTest()
 
 void TestAccountLines::menu2026Test()
 {
-    // mume3d docs/tasks/live-test-2026-10-03/all-2026-10-03-110500.log:36-83, the menu after the
+    // Indemma docs/tasks/live-test-2026-10-03/all-2026-10-03-110500.log:36-83, the menu after the
     // pass phrase today: "Available commands:", lowercase commands, the sorts on a line after them.
     const AccountReplies out = feed({
         "",

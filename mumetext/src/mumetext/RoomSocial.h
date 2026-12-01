@@ -11,7 +11,7 @@
 /// One social or emote MUME showed (MMapper.Room.Social): who did which social, and at whom.
 ///
 /// MUME's XML mode wraps these lines in <social>, but says nothing of which social it is; the
-/// lines of the social table (SocialLines.inc, generated from mume3d's data/socials/socials.json)
+/// lines of the social table (SocialLines.inc, generated from Indemma's data/socials/socials.json)
 /// say that. A line is matched whole, the most specific line first.
 struct NODISCARD RoomSocial final
 {

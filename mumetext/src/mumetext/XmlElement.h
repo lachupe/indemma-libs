@@ -170,7 +170,7 @@ NODISCARD QString readMoverVerb(const XmlElement &element);
 void completeMovementElement(XmlElement &element);
 
 /// A MOVE_IN or MOVE_OUT element made from a plain line, for a MUME that sent the line with no
-/// movement markup round it (mume3d's live tests of 2026-10-03: 51 such lines, not one
+/// movement markup round it (Indemma's live tests of 2026-10-03: 51 such lines, not one
 /// <move_in>): "A townsman leaves east.", "An old man has arrived from the north.", "A rat arrives
 /// from below.", "A trout swims west." Completed as MUME's own would be (completeMovementElement()).
 /// Only the plain shapes "<who> leaves <way>[ ...].", "<who> <beast's verb> <way>[ ...]." (flies,
