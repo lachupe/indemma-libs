@@ -277,6 +277,11 @@
    "replay": "event"
   },
   {
+   "name": "MMapper.Input.Ping",
+   "id": "MMAPPER_INPUT_PING",
+   "replay": "event"
+  },
+  {
    "name": "MMapper.Input.Quiet",
    "id": "MMAPPER_INPUT_QUIET",
    "replay": "event"
@@ -284,6 +289,11 @@
   {
    "name": "MMapper.Input.Reply",
    "id": "MMAPPER_INPUT_REPLY",
+   "replay": "event"
+  },
+  {
+   "name": "MMapper.Link.Ping",
+   "id": "MMAPPER_LINK_PING",
    "replay": "event"
   },
   {
@@ -560,6 +570,10 @@
   {
    "name": "MMapper.Input",
    "id": "MMAPPER_INPUT"
+  },
+  {
+   "name": "MMapper.Link",
+   "id": "MMAPPER_LINK"
   },
   {
    "name": "MMapper.Log",

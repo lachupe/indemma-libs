@@ -5,6 +5,7 @@
 // Author: Marek Krejza <krejza@gmail.com> (Caligor)
 // Author: Nils Schimmelmann <nschimme@gmail.com> (Jahara)
 
+#include "mumeproto/LinkPing.h"
 #include "mumeproto/gameobserver.h"
 
 #include <functional>
@@ -41,10 +42,16 @@ private:
     MumeClock &m_mumeClock;
     GameObserver &m_gameOberver;
     QPointer<Proxy> m_proxy;
+    /// MMapper's own Core.Ping (MMapper.Input.Ping): it outlives each session's Proxy, which
+    /// hands it MUME's answers, and FrontendServer publishes what it measures.
+    mumeproto::LinkPing m_linkPing;
 
 public:
     explicit ConnectionListener(MumeClock &, GameObserver &, QObject *parent);
     ~ConnectionListener() final;
+
+public:
+    NODISCARD mumeproto::LinkPing &linkPing() { return m_linkPing; }
 
 public:
     /// Makes the connection to MUME of each new Proxy: MumeFallbackSocket in the standalone

@@ -13,7 +13,8 @@
 // The caller is the one frontend that drives the session, and it speaks the protocol as a
 // WebSocket frontend would: nothing arrives until it subscribes (Core.Supports.Set), and
 // subscribing replays the state so far. Its input goes through sendFromFrontend()
-// (MMapper.Input.Command, .Input.Quiet, .Log.SetRule, .Session.RememberLogin, ...).
+// (MMapper.Input.Command, .Input.Quiet, .Input.Ping, .Log.SetRule, .Session.RememberLogin, ...).
+// MMapper.Input.Ping times GMCP Core.Ping on the clock tick() is given (MMapper.Link.Ping).
 //
 // There is no event loop and no thread: everything happens inside these calls. Timers (the
 // Log's window, the fight window, the game clock, trade steps) run off tick(): call it often

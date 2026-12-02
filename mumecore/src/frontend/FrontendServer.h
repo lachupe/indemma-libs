@@ -58,7 +58,7 @@ struct RoomContentsSnapshot;
 /// Everything MUME sends is relayed verbatim under its own package name, except Core and
 /// MUME.Client, which are never relayed (FrontendSubscriptions::isRelayable). MMapper's own
 /// additions live under MMapper.Combat, MMapper.Char, MMapper.Map, MMapper.Room, MMapper.Session,
-/// MMapper.Terminal, MMapper.Time, MMapper.Weather, MMapper.Xml and MMapper.Log (the prioritised
+/// MMapper.Terminal, MMapper.Time, MMapper.Weather, MMapper.Xml, MMapper.Link and MMapper.Log (the prioritised
 /// Log, ImportantLog: MMapper.Log.SetRule and .DeleteRule from the driving frontend only, Explain
 /// from any). The one package a frontend
 /// sends besides Core.Hello and Core.Supports are MMapper.Input.Command, MMapper.Input.Quiet,
@@ -69,6 +69,13 @@ struct RoomContentsSnapshot;
 /// MMapper.Trade.Operation; so is a quiet command, one line whose reply goes to the frontend as
 /// MMapper.Input.Reply and not to the terminal. MUME's viewer is claimed while the driving
 /// frontend subscribes to MMapper.View.
+///
+/// Any frontend, driving or not, may send MMapper.Input.Ping (payload `{}`, ignored): MMapper sends
+/// GMCP Core.Ping to MUME, its average round trip so far as the body, unless a ping of its own is
+/// already out, and answers every frontend subscribed to MMapper.Link with MMapper.Link.Ping
+/// `{"rttMs": n}` when MUME answers, or `{"lost": true}` after 8 s (mumeproto::LinkPing). Without a
+/// connection to MUME nothing is sent and nothing answered. MUME's answer never reaches the
+/// player's own telnet client; a Core.Ping the player's client sends is relayed as before.
 ///
 /// Any frontend, driving or not, may send MMapper.Terminal.Filter to be spared parts of its own
 /// MMapper.Terminal.Output (a room's description): kept per connection, and of no effect on any

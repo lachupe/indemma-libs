@@ -9,6 +9,7 @@
 #include "../configuration/configuration.h"
 #include "../global/AnsiOstream.h"
 #include "../global/Charset.h"
+#include "../global/CoreTimer.h"
 #include "../global/MakeQPointer.h"
 #include "../global/TextUtils.h"
 #include "MudSocket.h"
@@ -22,7 +23,13 @@ ConnectionListener::ConnectionListener(MumeClock &mc, GameObserver &go, QObject 
     : QObject(parent)
     , m_mumeClock{mc}
     , m_gameOberver{go}
-{}
+    , m_linkPing{mumeproto::hostTimerFactory<CoreTimer>(), []() { return core_timers::now(); }}
+{
+    m_linkPing.setSendToMud([this](const GmcpMessage &msg) {
+        Proxy *const proxy = m_proxy;
+        return proxy != nullptr && proxy->sendOwnGmcpToMud(msg);
+    });
+}
 
 ConnectionListener::~ConnectionListener()
 {

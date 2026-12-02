@@ -131,7 +131,8 @@ int main()
     core.sendFromFrontend("Core.Supports.Set",
                           R"(["MMapper.Session 1","MMapper.Terminal 1","MMapper.Map 1",)"
                           R"("MMapper.Log 1","MMapper.Weather 1","MMapper.Comm 1",)"
-                          R"("MMapper.Room 1","MMapper.Char 1","MMapper.Time 1","Room 1","Char 1"])");
+                          R"("MMapper.Room 1","MMapper.Char 1","MMapper.Time 1","MMapper.Link 1",)"
+                          R"("Room 1","Char 1"])");
     seen.take(core);
     check(seen.has("MMapper.Session.State", R"("role":"driving")"),
           "subscribing replays Session.State: the in-process frontend drives");
@@ -190,6 +191,39 @@ int main()
     core.tick(now);
     seen.take(core);
     check(seen.has("MMapper.Time.State"), "the clock's timer runs off tick(): Time.State");
+    seen.clear();
+
+    // The link's round trip (Indemma FEAT.466): MMapper.Input.Ping sends GMCP Core.Ping, MUME's
+    // answer becomes MMapper.Link.Ping, timed on the caller's clock.
+    core.sendFromFrontend("MMapper.Input.Ping", "{}");
+    check(core.takeToMud() == gmcp("Core.Ping"),
+          "Input.Ping sends one Core.Ping to MUME, no average before the first answer");
+    core.sendFromFrontend("MMapper.Input.Ping", "{}");
+    check(core.takeToMud().empty(), "a second Input.Ping while one is out sends nothing");
+    now += 42;
+    core.tick(now);
+    core.feedFromMud(gmcp("Core.Ping"));
+    seen.take(core);
+    check(seen.has("MMapper.Link.Ping", R"({"rttMs":42})"), "MUME's answer: Link.Ping rttMs 42");
+    check(!seen.has("Core.Ping"), "MUME's Core.Ping is not relayed to the frontend");
+    seen.clear();
+    core.sendFromFrontend("MMapper.Input.Ping", "{}");
+    check(core.takeToMud() == gmcp("Core.Ping 42"), "the next Core.Ping carries the average, 42");
+    now += 8001;
+    core.tick(now);
+    seen.take(core);
+    check(seen.has("MMapper.Link.Ping", R"({"lost":true})"), "no answer in 8 s: Link.Ping lost");
+    seen.clear();
+    core.feedFromMud(gmcp("Core.Ping"));
+    seen.take(core);
+    check(!seen.has("MMapper.Link.Ping"), "the late answer to the lost ping is taken, unmeasured");
+    core.sendFromFrontend("MMapper.Input.Ping", "{}");
+    check(contains(core.takeToMud(), "Core.Ping"), "after the loss, Input.Ping sends again");
+    now += 7;
+    core.tick(now);
+    core.feedFromMud(gmcp("Core.Ping"));
+    seen.take(core);
+    check(seen.has("MMapper.Link.Ping", R"({"rttMs":7})"), "and its answer: Link.Ping rttMs 7");
     seen.clear();
 
     // MUME closes; a second connection, compressed with MCCP.

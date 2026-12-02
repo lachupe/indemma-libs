@@ -117,8 +117,10 @@ class ParseEvent;
     X(MMAPPER_GUILD_TEACHER, MMapperGuildTeacher, "mmapper.guild.teacher", "MMapper.Guild.Teacher") \
     X(MMAPPER_INN_OFFER, MMapperInnOffer, "mmapper.inn.offer", "MMapper.Inn.Offer") \
     X(MMAPPER_INPUT_COMMAND, MMapperInputCommand, "mmapper.input.command", "MMapper.Input.Command") \
+    X(MMAPPER_INPUT_PING, MMapperInputPing, "mmapper.input.ping", "MMapper.Input.Ping") \
     X(MMAPPER_INPUT_QUIET, MMapperInputQuiet, "mmapper.input.quiet", "MMapper.Input.Quiet") \
     X(MMAPPER_INPUT_REPLY, MMapperInputReply, "mmapper.input.reply", "MMapper.Input.Reply") \
+    X(MMAPPER_LINK_PING, MMapperLinkPing, "mmapper.link.ping", "MMapper.Link.Ping") \
     X(MMAPPER_LOG_DELETE_RULE, \
       MMapperLogDeleteRule, \
       "mmapper.log.deleterule", \
@@ -191,7 +193,7 @@ enum class NODISCARD GmcpMessageTypeEnum {
 #define X_COUNT(...) +1
 static constexpr const size_t NUM_GMCP_MESSAGES = XFOREACH_GMCP_MESSAGE_TYPE(X_COUNT);
 #undef X_COUNT
-static_assert(NUM_GMCP_MESSAGES == 102);
+static_assert(NUM_GMCP_MESSAGES == 104);
 DEFINE_ENUM_COUNT(GmcpMessageTypeEnum, NUM_GMCP_MESSAGES)
 
 namespace tags {

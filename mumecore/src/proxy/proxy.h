@@ -177,6 +177,13 @@ private:
 
 private:
     NODISCARD bool isConnected() const;
+
+public:
+    /// Sends one GMCP message of MMapper's own to MUME (LinkPing's Core.Ping). False, and nothing
+    /// sent, while there is no connection to MUME with GMCP on.
+    NODISCARD bool sendOwnGmcpToMud(const GmcpMessage &msg);
+
+private:
     void connectToMud();
 
 private:

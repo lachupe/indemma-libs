@@ -79,5 +79,7 @@ public:
     void onRelayNaws(int, int);
     void onRelayTermType(const TelnetTermTypeBytes &);
     void onGmcpToMud(const GmcpMessage &);
+    /// True once MUME has turned GMCP on for this connection.
+    NODISCARD bool isGmcpOn() const;
     void onLoginCredentials(const QString &, const QString &);
 };

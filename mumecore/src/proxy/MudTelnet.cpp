@@ -285,6 +285,11 @@ MudTelnet::MudTelnet(MudTelnetOutputs &outputs)
     resetGmcpModules();
 }
 
+bool MudTelnet::isGmcpOn() const
+{
+    return getOptions().hisOptionState[OPT_GMCP];
+}
+
 void MudTelnet::onDisconnected()
 {
     // Reset Telnet options but retain GMCP modules

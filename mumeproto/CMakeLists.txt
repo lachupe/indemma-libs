@@ -76,6 +76,8 @@ if(INDEMMA_LIBS_TESTS)
         MMAPPER_LOG_RULES_JSON="${CMAKE_CURRENT_LIST_DIR}/resources/log/rules.json")
     # MMapper.Session.RememberLogin: the login held until MUME accepts it, then the host's.
     mumeproto_test(TestLoginMemory ${T}/TestLoginMemory.cpp ${T}/TestLoginMemory.h ${T}/TestHost.h)
+    # MMapper.Input.Ping: GMCP Core.Ping to MUME, its answer to the frontends (Indemma FEAT.466).
+    mumeproto_test(TestLinkPing ${T}/TestLinkPing.cpp ${T}/TestLinkPing.h)
     # The client language's reader (Indemma FEAT.457, ADR 0214): tt++ text, patterns, key names,
     # the rule records; round trips, malformed input and a fuzz pass with a time budget.
     mumeproto_test(TestTtScript ${T}/TestTtScript.cpp ${T}/TestTtScript.h)
