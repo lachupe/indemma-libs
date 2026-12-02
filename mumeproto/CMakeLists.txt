@@ -10,7 +10,10 @@
 #   Session and Time builders, the single MMapper.Map.Position, and FrontendPublishers, the table
 #   from the observer's signals to the packages;
 # - (5d) the prioritised Log (LogRules, ImportantLog and the shipped rules, resources/log/rules.json)
-#   and LoginMemory, on the host's storage (Host.h: the account, the user's rules).
+#   and LoginMemory, on the host's storage (Host.h: the account, the user's rules);
+# - the client language's reader (Indemma FEAT.457, ADR 0214): TtScript (tt++ text into rule
+#   records, losslessly), TtPattern (the tt++ pattern compiler, plain C++), TtKeys (#macro key
+#   names) and TtRegex (the embedded {regex} parts on QRegularExpression).
 # Two timers run on the host's timer (HostTimer): the clock's tick and the trade pacing.
 #
 # mumeproto is built on its host's MMapper foundation (global/, map/: Signal2, TaggedString,
@@ -73,4 +76,7 @@ if(INDEMMA_LIBS_TESTS)
         MMAPPER_LOG_RULES_JSON="${CMAKE_CURRENT_LIST_DIR}/resources/log/rules.json")
     # MMapper.Session.RememberLogin: the login held until MUME accepts it, then the host's.
     mumeproto_test(TestLoginMemory ${T}/TestLoginMemory.cpp ${T}/TestLoginMemory.h ${T}/TestHost.h)
+    # The client language's reader (Indemma FEAT.457, ADR 0214): tt++ text, patterns, key names,
+    # the rule records; round trips, malformed input and a fuzz pass with a time budget.
+    mumeproto_test(TestTtScript ${T}/TestTtScript.cpp ${T}/TestTtScript.h)
 endif()
