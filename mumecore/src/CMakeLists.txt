@@ -37,6 +37,7 @@ set(mmapper_SRCS
     global/Flags.h
     global/HideQDebug.cpp
     global/HideQDebug.h
+    global/IgnoredInput.h
     global/JsonArray.h
     global/JsonDoc.h
     global/JsonObj.cpp

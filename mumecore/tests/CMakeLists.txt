@@ -171,3 +171,21 @@ set_target_properties(
 )
 add_test(NAME TestMumeCore COMMAND TestMumeCore)
 
+
+# What MUME (or anything posing as it) sends must never stop the core (Indemma FIX.823, ADR 0223):
+# an unasked CHARSET TTABLE-IS, corrupt MCCP2 streams, odd subnegotiations, GMCP and lines, and
+# seeded random telnet streams, each followed by a plain line the core must still read.
+add_executable(TestNetRobust TestNetRobust.cpp)
+target_link_libraries(TestNetRobust mumecore Qt6::Core)
+if(WITH_ZLIB)
+    target_include_directories(TestNetRobust SYSTEM PRIVATE ${ZLIB_INCLUDE_DIRS})
+    target_link_libraries(TestNetRobust ${ZLIB_LIBRARIES})
+endif()
+set_target_properties(
+  TestNetRobust PROPERTIES
+  CXX_STANDARD 20
+  CXX_STANDARD_REQUIRED ON
+  CXX_EXTENSIONS OFF
+  COMPILE_FLAGS "${WARNING_FLAGS}"
+)
+add_test(NAME TestNetRobust COMMAND TestNetRobust)

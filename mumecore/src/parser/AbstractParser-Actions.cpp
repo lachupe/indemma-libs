@@ -36,17 +36,13 @@ void MumeXmlParserBase::initActionMap()
         map.emplace(hint, std::make_unique<EndsWithAction>(match, callback));
     };
 
-    auto addRegex = [&map](const std::string &match, const ActionCallback &callback) {
-        assert(!match.empty());
-        const char hint = std::invoke([&match]() -> char {
-            using namespace char_consts;
-            if (match.length() > 2 && match[0] == C_CARET && match[1] != C_BACKSLASH
-                && match[1] != C_OPEN_PARENS) {
-                return match[1];
-            }
-            return 0;
-        });
-        map.emplace(hint, std::make_unique<RegexAction>(match, callback));
+    auto addPrefixSuffix = [&map](const std::string &prefix,
+                                  std::vector<std::string> suffixes,
+                                  const ActionCallback &callback) {
+        assert(!prefix.empty());
+        const char hint = prefix[0];
+        map.emplace(hint,
+                    std::make_unique<PrefixSuffixAction>(prefix, std::move(suffixes), callback));
     };
 
     /// Positions
@@ -85,7 +81,12 @@ void MumeXmlParserBase::initActionMap()
     addEndsWith("is too steep, you need to climb to go there.", failedMovement);
     // A pack horse
     addEndsWith("is too exhausted.", failedMovement);
-    addRegex(R"(^ZBLAM! .+ doesn't want you riding (him|her|it) anymore.$)", failedMovement);
+    // "ZBLAM! <someone> doesn't want you riding him|her|it anymore." (no std::regex: FIX.823)
+    addPrefixSuffix("ZBLAM! ",
+                    {" doesn't want you riding him anymore.",
+                     " doesn't want you riding her anymore.",
+                     " doesn't want you riding it anymore."},
+                    failedMovement);
 
     /// Time
     addStartsWith("The current time is",

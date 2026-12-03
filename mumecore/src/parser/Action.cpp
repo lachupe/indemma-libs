@@ -4,8 +4,6 @@
 
 #include "Action.h"
 
-#include <regex>
-
 IAction::~IAction() = default;
 
 void IAction::match(const StringView input) const
@@ -27,19 +25,15 @@ void EndsWithAction::virt_match(const StringView input) const
     }
 }
 
-NODISCARD static std::regex createRegex(const std::string &pattern)
+void PrefixSuffixAction::virt_match(const StringView input) const
 {
-    return std::regex(pattern, std::regex::nosubs | std::regex::optimize);
-}
-
-RegexAction::RegexAction(const std::string &pattern, const ActionCallback &callback)
-    : m_regex{createRegex(pattern)}
-    , m_callback{callback}
-{}
-
-void RegexAction::virt_match(const StringView input) const
-{
-    if (std::regex_match(input.begin(), input.end(), m_regex)) {
-        m_callback(input);
+    if (!input.startsWith(m_prefix)) {
+        return;
+    }
+    for (const std::string &suffix : m_suffixes) {
+        if (input.length() > m_prefix.length() + suffix.length() && input.endsWith(suffix)) {
+            m_callback(input);
+            return;
+        }
     }
 }

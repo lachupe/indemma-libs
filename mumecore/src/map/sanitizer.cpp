@@ -6,6 +6,7 @@
 #include "../global/AnsiTextUtils.h"
 #include "../global/Charset.h"
 #include "../global/ConfigConsts.h"
+#include "../global/IgnoredInput.h"
 #include "../global/LineUtils.h"
 #include "../global/PrintUtils.h"
 #include "../global/parserutils.h"
@@ -214,7 +215,13 @@ static void addSanitized(std::ostream &os, const std::string_view sv)
         return;
     }
 
-    charset::conversion::utf8ToAscii(os, sv);
+    std::ostringstream ascii;
+    charset::conversion::utf8ToAscii(ascii, sv);
+    for (const char c : std::move(ascii).str()) {
+        // A control character (MUME sends none in room text; a broken or hostile stream may)
+        // becomes '?', as an unknown character does: what comes out is always clean ASCII.
+        os << (isPureAsciiChar(c) ? c : '?');
+    }
 }
 
 // returns true if it inserted anything
@@ -298,7 +305,10 @@ NODISCARD static SanitizedString sanitize_wordwrapped(std::string input, const s
     std::ignore = sanitize_wordwrapped(os, sv, width);
 
     auto str = std::move(os).str();
-    assert(!needsSanitizer_wordwrapped(str, width));
+    if (needsSanitizer_wordwrapped(str, width)) {
+        // Text from MUME the sanitizer cannot clean fully: kept as it is (Indemma FIX.823).
+        ignored_input::note("text the word-wrap sanitizer could not clean");
+    }
     return SanitizedString{std::move(str)};
 }
 
@@ -329,7 +339,10 @@ NODISCARD static SanitizedString sanitize_multiline(std::string input)
     });
 
     auto str = std::move(os).str();
-    assert(!needsSanitizer_multiline(str));
+    if (needsSanitizer_multiline(str)) {
+        // Text from MUME the sanitizer cannot clean fully: kept as it is (Indemma FIX.823).
+        ignored_input::note("text the multiline sanitizer could not clean");
+    }
     return SanitizedString{std::move(str)};
 }
 
@@ -429,7 +442,10 @@ SanitizedString sanitizeOneLine(std::string input)
     std::ignore = detail::sanitize_oneline(os, input);
     auto output = std::move(os).str();
 
-    assert(isSanitizedOneLine(output));
+    if (!isSanitizedOneLine(output)) {
+        // Text from MUME the sanitizer cannot clean fully: kept as it is (Indemma FIX.823).
+        ignored_input::note("text the one-line sanitizer could not clean");
+    }
     return SanitizedString{std::move(output)};
 }
 

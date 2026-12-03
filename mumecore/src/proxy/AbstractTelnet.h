@@ -169,6 +169,11 @@ private:
     bool m_recvdGA = false;
     bool m_inflateTelnet = false;
     bool m_recvdCompress = false;
+    /// MCCP failed on this connection: compression is off and refused until reset().
+    bool m_compressFailed = false;
+    /// The subnegotiation being read passed MAX_SUBNEG_BYTES; it is dropped at its IAC SE.
+    bool m_subnegOverflow = false;
+    static constexpr qsizetype MAX_SUBNEG_BYTES = 4 * 1024 * 1024;
     bool m_debug = false;
 
 public:
@@ -279,5 +284,6 @@ private:
 private:
     NODISCARD int onReadInternalInflate(const char *, int, AppendBuffer &);
     void resetCompress();
+    void abandonCompression(const char *why);
     void processGA(AppendBuffer &cleanData);
 };

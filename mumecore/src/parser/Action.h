@@ -8,10 +8,10 @@
 
 #include <functional>
 #include <memory>
-#include <regex>
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 using ActionCallback = std::function<void(StringView)>;
 
@@ -61,14 +61,24 @@ private:
     void virt_match(StringView input) const override;
 };
 
-class NODISCARD RegexAction : public IAction
+/// A line that starts with `prefix`, ends with one of `suffixes`, and has at least one character
+/// between them. A plain test where a std::regex used to run on MUME's lines: libstdc++'s regex
+/// recurses once per character, so one very long line could overflow the stack (Indemma FIX.823).
+class NODISCARD PrefixSuffixAction : public IAction
 {
 private:
-    const std::regex m_regex;
+    const std::string m_prefix;
+    const std::vector<std::string> m_suffixes;
     const ActionCallback m_callback;
 
 public:
-    explicit RegexAction(const std::string &pattern, const ActionCallback &callback);
+    explicit PrefixSuffixAction(std::string moved_prefix,
+                                std::vector<std::string> moved_suffixes,
+                                ActionCallback moved_callback)
+        : m_prefix{std::move(moved_prefix)}
+        , m_suffixes{std::move(moved_suffixes)}
+        , m_callback{std::move(moved_callback)}
+    {}
 
 private:
     void virt_match(StringView input) const override;

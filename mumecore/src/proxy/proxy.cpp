@@ -8,6 +8,7 @@
 
 #include "../configuration/configuration.h"
 #include "../global/CoreTimer.h"
+#include "../global/IgnoredInput.h"
 #include "../global/LineUtils.h"
 #include "../global/MakeQPointer.h"
 #include "../global/SendToUser.h"
@@ -590,9 +591,13 @@ void Proxy::allocParser()
                 return;
             }
 
-            const bool endsInNewline = s.back() == char_consts::C_NEWLINE;
-            assert(goAhead == (isPrompt || isTwiddler));
-            assert(goAhead == !endsInNewline);
+            // A go-ahead with no text before it (s empty) has no last character.
+            const bool endsInNewline = !s.isEmpty() && s.back() == char_consts::C_NEWLINE;
+            if (!s.isEmpty() && (goAhead != (isPrompt || isTwiddler) || goAhead != !endsInNewline)) {
+                // Text whose go-ahead and line end disagree (a broken or hostile stream): sent on
+                // as it is, counted (these were asserts; Indemma FIX.823).
+                ignored_input::note("MUME text whose go-ahead and line end disagree");
+            }
 
             // The text after a prompt, or a prompt at the end of a line, starts on a line of its
             // own (PromptNewlines; tests/TestProxy.cpp).
