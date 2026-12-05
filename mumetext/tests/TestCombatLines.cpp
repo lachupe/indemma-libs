@@ -4,6 +4,7 @@
 #include "TestCombatLines.h"
 
 #include "mumetext/CombatLines.h"
+#include "mumetext/LineTags.h"
 
 #include <tuple>
 
@@ -2450,3 +2451,183 @@ void TestCombatLines::rangedTest()
 }
 
 QTEST_MAIN(TestCombatLines)
+
+void TestCombatLines::healStrengthTest()
+{
+    const std::tuple<const char *, const char *> cases[] = {
+        {"Your scratches and bruises disappear.", "cure light"},
+        {"You begin to see scars fade away and a feeling of health comes over you.", "cure serious"},
+        {"You can feel the broken bones within you heal and reshape themselves.", "cure critic"},
+        {"A warm feeling fills your body.", "heal"},
+        {"You heal yourself.", "heal"},
+        {"*a Half-Elf* heals *Kuntet the Dwarf*.", "heal"},
+        {"You feel a surge of healing power flow through you.", "stone"},
+        {"Ibuki glows briefly as healing energy flows into her.", ""},
+        {"*Stitch the Half-Elf* looks better.", ""},
+    };
+    for (const auto &[line, strength] : cases) {
+        const CombatEvent e = parsed(line);
+        QCOMPARE(e.kind, CombatKindEnum::AFFECT);
+        QCOMPARE(e.detail, QString("heal"));
+        QCOMPARE(e.effect, QString::fromLatin1(strength));
+    }
+}
+
+void TestCombatLines::spellOfCastCommandTest()
+{
+    QCOMPARE(spellOfCastCommand("cast", "'cure light' bob"), QString("cure light"));
+    QCOMPARE(spellOfCastCommand("c", "'cu cr' bob"), QString("cure critic"));
+    QCOMPARE(spellOfCastCommand("cas", "'fireb' orc"), QString("fireball"));
+    QCOMPARE(spellOfCastCommand("cast", "'heal'"), QString("heal"));
+    QCOMPARE(spellOfCastCommand("cast", "'watch room' borqueya hilltop"), QString("watch room"));
+    QCOMPARE(spellOfCastCommand("cast", "'magic missile"), QString("magic missile"));
+    QVERIFY(spellOfCastCommand("cast", "'cure' bob").isEmpty());
+    QVERIFY(spellOfCastCommand("cast", "fireball orc").isEmpty());
+    QVERIFY(spellOfCastCommand("cast", "'xyzzy'").isEmpty());
+    QVERIFY(spellOfCastCommand("chat", "'fireball'").isEmpty());
+}
+
+void TestCombatLines::ownSpellNameTest()
+{
+    OwnCastTracker tracker;
+    const auto feed = [&tracker](const char *const line) {
+        std::optional<CombatEvent> event = parseCombatLine(QString::fromUtf8(line));
+        if (event) {
+            tracker.attribute(*event);
+            tracker.receiveEvent(*event);
+        }
+        return event;
+    };
+    tracker.receiveCommand(SentCommand{"cast 'cu se' Torkild", 1000});
+    const auto started = feed("You start to concentrate...");
+    QCOMPARE(started->detail, QString("cure serious"));
+    const auto done = tracker.receivePrompt();
+    QCOMPARE(done->phase, CombatPhaseEnum::DONE);
+    QCOMPARE(done->detail, QString("cure serious"));
+
+    tracker.receiveCommand(SentCommand{"cast 'fireball' orc", 2000});
+    tracker.receiveCommand(SentCommand{"cast 'magic missile' orc", 2100});
+    QCOMPARE(feed("You can't concentrate enough while resting.")->phase, CombatPhaseEnum::REFUSED);
+    QCOMPARE(feed("You start to concentrate...")->detail, QString("magic missile"));
+    QCOMPARE(tracker.receivePrompt()->detail, QString("magic missile"));
+
+    tracker.receiveCommand(SentCommand{"cast 'fireball' orc", 10000});
+    tracker.receiveCommand(SentCommand{"look", 10000 + OwnCastTracker::CAST_COMMAND_MS + 1});
+    QVERIFY(feed("You start to concentrate...")->detail.isEmpty());
+    std::ignore = tracker.receivePrompt();
+}
+
+void TestCombatLines::itemCastTest()
+{
+    OwnCastTracker tracker;
+    const auto feed = [&tracker](const char *const line) {
+        std::optional<CombatEvent> event = parseCombatLine(QString::fromUtf8(line));
+        if (event) {
+            tracker.attribute(*event);
+            tracker.receiveEvent(*event);
+        }
+        return event;
+    };
+    tracker.receiveCommand(SentCommand{"recite purplescroll"});
+    const auto start = feed("You start reciting an azure scroll.");
+    QCOMPARE(start->kind, CombatKindEnum::CAST);
+    QCOMPARE(start->phase, CombatPhaseEnum::STARTED);
+    QCOMPARE(start->actor, QString("you"));
+    QCOMPARE(start->effect, QString("azure scroll"));
+    QVERIFY(start->detail.isEmpty());
+    QVERIFY(tracker.casting());
+    const auto done = feed("You recite an azure scroll which dissolves.");
+    QCOMPARE(done->phase, CombatPhaseEnum::DONE);
+    QCOMPARE(done->effect, QString("azure scroll"));
+    QCOMPARE(feed("You heal yourself.")->effect, QString("heal"));
+    QVERIFY(!tracker.receivePrompt().has_value());
+
+    const CombatEvent other = parsed("Auluua (Au) begins to recite a purple scroll.");
+    QCOMPARE(other.kind, CombatKindEnum::CAST);
+    QCOMPARE(other.phase, CombatPhaseEnum::STARTED);
+    QCOMPARE(other.actor, QString("Auluua"));
+    QCOMPARE(other.effect, QString("purple scroll"));
+
+    const auto stone = feed("You attempt to use the power of a pale blue stone.");
+    QCOMPARE(stone->phase, CombatPhaseEnum::STARTED);
+    QCOMPARE(stone->effect, QString("pale blue stone"));
+    QCOMPARE(feed("You feel a surge of healing power flow through you.")->effect, QString("stone"));
+    QCOMPARE(tracker.receivePrompt()->phase, CombatPhaseEnum::DONE);
+}
+
+void TestCombatLines::castingHereTest()
+{
+    const std::tuple<const char *, const char *, const char *> cases[] = {
+        {"*Mahugil the Dwarf* is standing here trying to concentrate.", "*Mahugil the Dwarf*", ""},
+        {"Kazadoe (K) is standing here trying to concentrate (glowing).", "Kazadoe", ""},
+        {"*a Man* is here trying to concentrate, riding a warhorse.", "*a Man*", ""},
+        {"Obbah is standing here reciting a scroll.", "Obbah", "scroll"},
+    };
+    for (const auto &[line, actor, item] : cases) {
+        const CombatEvent e = parsed(line);
+        QCOMPARE(e.kind, CombatKindEnum::CAST);
+        QCOMPARE(e.phase, CombatPhaseEnum::STARTED);
+        QCOMPARE(e.quality, QString("midway"));
+        QCOMPARE(e.actor, QString::fromUtf8(actor));
+        QCOMPARE(e.effect, QString::fromLatin1(item));
+    }
+    QVERIFY(!parseCombatLine("The guard is standing here, guarding the gate.").has_value());
+}
+
+void TestCombatLines::skillTest()
+{
+    const std::tuple<const char *, CombatPhaseEnum, const char *, const char *> cases[] = {
+        {"You try to bind your wounds.", CombatPhaseEnum::STARTED, "you", "bandage"},
+        {"Using your lockpicks, you try to pick the lock...",
+         CombatPhaseEnum::STARTED,
+         "you",
+         "pick"},
+        {"You stop trying to pick the lock.", CombatPhaseEnum::BROKEN, "you", "pick"},
+        {"You begin to search...", CombatPhaseEnum::STARTED, "you", "search"},
+        {"You begin to search the camp to the north.", CombatPhaseEnum::STARTED, "you", "search"},
+        {"You carefully examine the ground around you, looking for tracks...",
+         CombatPhaseEnum::STARTED,
+         "you",
+         "track"},
+        {"Lixz carefully examines the ground around her, looking for tracks...",
+         CombatPhaseEnum::STARTED,
+         "Lixz",
+         "track"},
+        {"You attempt to hide yourself.", CombatPhaseEnum::STARTED, "you", "hide"},
+        {"*a Hobbit* is standing here picking a lock.",
+         CombatPhaseEnum::STARTED,
+         "*a Hobbit*",
+         "pick"},
+    };
+    for (const auto &[line, phase, actor, skill] : cases) {
+        const CombatEvent e = parsed(line);
+        QCOMPARE(e.kind, CombatKindEnum::SKILL);
+        QCOMPARE(e.phase, phase);
+        QCOMPARE(e.actor, QString::fromUtf8(actor));
+        QCOMPARE(e.detail, QString::fromLatin1(skill));
+    }
+    QCOMPARE(to_string_view(CombatKindEnum::SKILL), std::string_view("skill"));
+    LineFacts facts;
+    tagCombat(facts, parsed("You begin to search..."));
+    QVERIFY(facts.tags.contains(LineTagEnum::COMBAT_SKILL));
+    QVERIFY(!facts.tags.contains(LineTagEnum::COMBAT));
+
+    OwnCastTracker tracker;
+    tracker.receiveEvent(parsed("You attempt to hide yourself."));
+    QVERIFY(!tracker.casting());
+    const auto done = tracker.receivePrompt();
+    QCOMPARE(done->kind, CombatKindEnum::SKILL);
+    QCOMPARE(done->phase, CombatPhaseEnum::DONE);
+    QCOMPARE(done->detail, QString("hide"));
+    QVERIFY(!tracker.receivePrompt().has_value());
+
+    tracker.receiveCommand(SentCommand{"bash orc"});
+    tracker.receiveCommand(SentCommand{"b"});
+    const std::vector<CombatEvent> started = tracker.takeCommandEvents();
+    QCOMPARE(started.size(), size_t{1});
+    QCOMPARE(started.front().kind, CombatKindEnum::SKILL);
+    QCOMPARE(started.front().phase, CombatPhaseEnum::STARTED);
+    QCOMPARE(started.front().detail, QString("bash"));
+    QVERIFY(tracker.takeCommandEvents().empty());
+    QCOMPARE(tracker.receivePrompt()->detail, QString("bash"));
+}

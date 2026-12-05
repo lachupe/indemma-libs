@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 #include <QString>
 
@@ -61,8 +62,8 @@ enum class NODISCARD CombatKindEnum : uint8_t {
     AFFECT,
     /// somebody stepping in to take a fight off somebody else: the actor rescued the target
     RESCUE,
-    /// somebody joining a fight on somebody's side: the actor joins the target's fight
-    ASSIST
+    ASSIST,
+    SKILL
 };
 
 /// A blow stopped by a block or by somebody stepping in to take it is a PARRY, with detail
@@ -70,25 +71,6 @@ enum class NODISCARD CombatKindEnum : uint8_t {
 /// a shimmering tunic turned aside is a DODGE with detail "shimmer".
 enum class NODISCARD BlowOutcomeEnum : uint8_t { HIT, PARRY, DODGE, MISS };
 
-/// For BLOW: none for a blow that was struck, attempt for the swing that opens a fight ("You
-/// approach X, trying to pound him.", "X quickly approaches, trying to hit you.") or a called
-/// shot ("X strikes for a weakness in your armour!"), or a missile weapon made ready (aimed,
-/// nocked, loaded), whose outcome is not known yet and is left at HIT; where it lands is a line
-/// of its own. An opening that was held off or turned aside
-/// keeps attempt with its outcome, PARRY or DODGE.
-/// For FLEE: an attempt, a failure, or getting away, the player's or anybody's; disengaged for
-/// somebody leaving the fight without leaving the room ("X seems to avoid the fight.").
-/// For CAST: started, went off, broken (a backfire too), or refused before it started; step for
-/// each turn of the spinner while the player's own spell is being cast (see OwnCastTracker).
-/// For BASH: none for a bash that landed, dodged for one that missed and floored the one who
-/// tried it, recovered for somebody getting over one.
-/// For SELF: stunned, sleepy, stood, fell.
-/// For AFFECT: up when it takes hold (a heal too), down when it wears off, refresh when it is
-/// renewed while still on; none for the player's own wound tended (detail "wound").
-/// For BACKSTAB: none for a stab that landed, attempt for one being set up (sneaking behind),
-/// failed for one the victim noticed, refused before it began.
-/// For RESCUE: none for a rescue made, failed, or refused before it began. For ASSIST: none, or
-/// refused.
 enum class NODISCARD CombatPhaseEnum : uint8_t {
     NONE,
     ATTEMPT,
@@ -135,17 +117,6 @@ struct NODISCARD CombatEvent final
     /// as MUME named it: "ebony tunic", "tunic". For a missile weapon made ready, the weapon
     /// without its article: "vicious bow", "crossbow".
     QString effect;
-    /// FLEE: the direction fled in. CONDITION: the condition. CAST: the spell, named by the words
-    /// uttered (understood, or the incantation MUME garbles them to for an observer who does not
-    /// know the caster's language, looked up in a table), the words as uttered where the table
-    /// does not know them, the spell named, why it was refused, "stored" for a stored spell
-    /// recalled, "backfire". BACKSTAB, RESCUE, ASSIST: why it failed or was refused. SELF: what
-    /// threw the player down ("earthquake").
-    /// REFUSED: why the move was refused, one of the words listed at parseCombatLine(). BLOW:
-    /// "block" or "intercept" for how a PARRY was made, "shimmer" for a tunic's DODGE,
-    /// "keep-at-bay", "armour-gap" or "fumble", "aim", "nock" or "load" for a missile weapon made
-    /// ready, or the spell that struck ("magic missile",
-    /// "lightning bolt", ...); empty otherwise. AFFECT: the effect ("armour", "heal", ...).
     QString detail;
     /// The line as it was recognised, twiddlers and a trailing "[Damage:N]" removed.
     QString text;
@@ -169,29 +140,26 @@ struct NODISCARD CombatEvent final
 /// mana, no-target ("What should the spell be cast upon?"), no-spells, or empty.
 NODISCARD std::optional<CombatEvent> parseCombatLine(const QString &line);
 
-/// When the player's own spell goes off.
-///
-/// MUME says when the player starts to concentrate and when the concentration breaks, but
-/// not when the spell goes off: there is no "You utter the words" for the player, only
-/// whatever the spell does, which is a different line for every spell ("Ok.", "You feel
-/// better.", nothing at all). What does mark the end is the prompt. While a delayed action
-/// runs MUME sends no prompt, only the spinner the twiddlers option draws, and the prompt
-/// comes back once the action is over. So the first prompt after the player started to
-/// concentrate, with no broken or refused line in between, is the spell going off, and this
-/// turns it into a CAST DONE event with actor "you" and empty text.
-///
-/// The spinner itself is one character of `\|/-` and a backspace, a chunk of its own about
-/// every quarter second ("prompt \^H", "prompt |^H", ... in the powwow movies). While the
-/// player's own spell is being cast each one is a CAST STEP event, actor "you", with the
-/// character as text, so that a client can advance a ring rather than guess. None come when
-/// the player has the spinner turned off.
-///
-/// The same state says whose spell a line that names no caster is (CombatEvent::casterUnnamed):
-/// the player's while the player's own spell is being cast, and until the prompt after the one
-/// that ended it, since the spell's line may come either side of that prompt; nobody's otherwise.
+NODISCARD QString combatName(const QString &name);
+
+NODISCARD QString spellOfCastCommand(const QString &verb, const QString &args);
+
 class NODISCARD OwnCastTracker final : public LineReader
 {
+public:
+    static constexpr const EpochMs CAST_COMMAND_MS = 30000;
+    static constexpr const size_t MAX_CAST_COMMANDS = 4;
+
 private:
+    struct NODISCARD CastCommand final
+    {
+        QString spell;
+        EpochMs sentMs = 0;
+    };
+    std::vector<CastCommand> m_castCommands;
+    std::vector<CombatEvent> m_commandEvents;
+    QString m_spell;
+    QString m_skill;
     bool m_casting = false;
     /// The last prompt ended the player's own cast.
     bool m_released = false;
@@ -199,13 +167,13 @@ private:
 public:
     /// Every event parseCombatLine() found, in order.
     void receiveEvent(const CombatEvent &event);
-    /// Before receiveEvent(): names the player as the caster of a line that names none, when
-    /// the player's own spell is the one going off.
     void attribute(CombatEvent &event) const;
     /// A prompt arrived (MUME's <prompt> element, not a twiddler).
     NODISCARD std::optional<CombatEvent> receivePrompt();
     /// A chunk MUME ended with a backspace (TelnetDataEnum::Backspace), as received.
     NODISCARD std::optional<CombatEvent> receiveTwiddler(const QByteArray &chunk) const;
+    void receiveCommand(const SentCommand &command) override;
+    NODISCARD std::vector<CombatEvent> takeCommandEvents();
     NODISCARD bool casting() const { return m_casting; }
     NODISCARD ResetSet resetsOn() const override
     {
@@ -213,6 +181,10 @@ public:
     }
     void reset() override
     {
+        m_castCommands.clear();
+        m_commandEvents.clear();
+        m_spell.clear();
+        m_skill.clear();
         m_casting = false;
         m_released = false;
     }

@@ -17,6 +17,7 @@
 #include "mumetext/CommGroup.h"
 #include "mumetext/ExitLooks.h"
 #include "mumetext/RoomContents.h"
+#include "mumetext/RoomEvents.h"
 #include "mumetext/RoomSocial.h"
 #include "mumetext/WeatherLines.h"
 #include "mumetext/XmlElement.h"
@@ -209,6 +210,9 @@ void TestFrontendFrames::goldenFramesTest()
     add(frames,
         frontend_messages::makeRoomHandRaised(
             *parseHandRaised(QStringLiteral("Tipp raises his hand."))));
+    add(frames,
+        frontend_messages::makeRoomEvent(
+            *parseRoomEventLine(QStringLiteral("There is a portal up, leading to 'tzadyeomoo'."))));
 
     ExitLookTracker looks;
     looks.receiveRoom(1101);

@@ -352,6 +352,11 @@
    "replay": "whole"
   },
   {
+   "name": "MMapper.Room.Event",
+   "id": "MMAPPER_ROOM_EVENT",
+   "replay": "event"
+  },
+  {
    "name": "MMapper.Room.HandRaised",
    "id": "MMAPPER_ROOM_HAND_RAISED",
    "replay": "event"
@@ -703,6 +708,10 @@
    {
     "name": "ASSIST",
     "wire": "assist"
+   },
+   {
+    "name": "SKILL",
+    "wire": "skill"
    }
   ],
   "CombatPhaseEnum": [
@@ -1071,6 +1080,82 @@
    {
     "name": "CONTAINER",
     "wire": "container"
+   }
+  ],
+  "RoomEventKindEnum": [
+   {
+    "name": "TRAVEL",
+    "wire": "travel"
+   },
+   {
+    "name": "CREATE",
+    "wire": "create"
+   },
+   {
+    "name": "STEALTH",
+    "wire": "stealth"
+   },
+   {
+    "name": "WARD",
+    "wire": "ward"
+   }
+  ],
+  "RoomEventPhaseEnum": [
+   {
+    "name": "PORTAL_OPEN",
+    "wire": "portal-open"
+   },
+   {
+    "name": "PORTAL",
+    "wire": "portal"
+   },
+   {
+    "name": "PORTAL_SENSE",
+    "wire": "portal-sense"
+   },
+   {
+    "name": "DEPART",
+    "wire": "depart"
+   },
+   {
+    "name": "ARRIVE",
+    "wire": "arrive"
+   },
+   {
+    "name": "SUMMONED",
+    "wire": "summoned"
+   },
+   {
+    "name": "TRANSFERRED",
+    "wire": "transferred"
+   },
+   {
+    "name": "RECALLED",
+    "wire": "recalled"
+   },
+   {
+    "name": "MUSHROOM",
+    "wire": "mushroom"
+   },
+   {
+    "name": "SNEAK_MOVE",
+    "wire": "sneak-move"
+   },
+   {
+    "name": "SNEAK_ARRIVE",
+    "wire": "sneak-arrive"
+   },
+   {
+    "name": "HIDE_LEAVE",
+    "wire": "hide-leave"
+   },
+   {
+    "name": "THINNER",
+    "wire": "thinner"
+   },
+   {
+    "name": "SHATTER",
+    "wire": "shatter"
    }
   ],
   "WeatherLineKindEnum": [

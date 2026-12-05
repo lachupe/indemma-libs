@@ -108,6 +108,19 @@ void ImportantLog::receiveFacts(const LineFacts &facts)
     if (facts.tags.contains(LineTagEnum::COMBAT_BLOW) && facts.about == LineAboutEnum::YOU) {
         m_lastFightMs = m_nowMs();
     }
+    if (!facts.watch.isEmpty()) {
+        ++m_seq;
+        m_publish(frontend_messages::makeLogLine(m_seq,
+                                                 facts.text,
+                                                 facts.plain,
+                                                 WATCH_PRIORITY,
+                                                 QStringLiteral("watch"),
+                                                 facts.tags.names(),
+                                                 QStringLiteral("other"),
+                                                 QString{},
+                                                 facts.watch));
+        return;
+    }
     LogLine line;
     line.plain = facts.plain;
     line.tags = facts.tags;

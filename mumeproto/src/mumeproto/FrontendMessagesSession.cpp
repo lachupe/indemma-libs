@@ -239,7 +239,8 @@ GmcpMessage makeLogLine(const int64_t seq,
                         const QString &route,
                         const QStringList &tags,
                         const QString &about,
-                        const QString &ruleId)
+                        const QString &ruleId,
+                        const QString &watch)
 {
     QJsonObject obj;
     obj["seq"] = static_cast<qint64>(seq);
@@ -250,6 +251,9 @@ GmcpMessage makeLogLine(const int64_t seq,
     obj["tags"] = QJsonArray::fromStringList(tags);
     obj["about"] = about;
     obj["rule"] = idOrNull(ruleId);
+    if (!watch.isEmpty()) {
+        obj["watch"] = watch;
+    }
     return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_LOG_LINE, toGmcpJson(obj)};
 }
 

@@ -25,6 +25,7 @@
 #include "mumetext/LoginLines.h"
 #include "mumetext/RoomContents.h"
 #include "mumetext/RoomDoors.h"
+#include "mumetext/RoomEvents.h"
 #include "mumetext/RoomSocial.h"
 #include "mumetext/WeatherLines.h"
 #include "mumetext/XmlElement.h"
@@ -481,6 +482,8 @@ NODISCARD GmcpMessage makeContainerEvent(const ContainerEvent &event);
 /// not replayed. See HandRaised.
 NODISCARD GmcpMessage makeRoomHandRaised(const HandRaised &hand);
 
+NODISCARD GmcpMessage makeRoomEvent(const RoomEvent &event);
+
 /// MMapper.Comm.Group -- a message on the group's channel, from the `<tell>` lines "X tells the
 /// group '...'" and "You tell the group '...'": `speaker` as MUME wrote it ("you" for the player),
 /// `text` (what was said) and `line` (the whole line). An event: not replayed. See CommGroup.
@@ -513,13 +516,6 @@ NODISCARD GmcpMessage makeRoomDoor(const RoomDoors &doors);
 /// to every subscriber of MMapper.Room, driving or observing. See ExitLookTracker.
 NODISCARD GmcpMessage makeRoomLook(const ExitLook &look);
 
-/// MMapper.Log.Line -- one line of MUME's that the prioritised Log shows (spec section 37):
-/// `seq` (one more for every line classified since MMapper started), `text` (as the terminal had
-/// it, ANSI kept; a message over several lines joined by "\n"), `plain` (colour removed,
-/// trimmed), `priority` 1 to 10, `route` "log" or "screen", `tags` (what MMapper's readers made
-/// of it: "comm", "comm.gtell", ...), `about` ("you", "group" or "other") and `rule` (the id of
-/// the rule that ranked it, or null for a line no rule knows). An event, batched per prompt
-/// window; never sent for priority 0. See ImportantLog.
 NODISCARD GmcpMessage makeLogLine(int64_t seq,
                                   const QString &text,
                                   const QString &plain,
@@ -527,7 +523,8 @@ NODISCARD GmcpMessage makeLogLine(int64_t seq,
                                   const QString &route,
                                   const QStringList &tags,
                                   const QString &about,
-                                  const QString &ruleId);
+                                  const QString &ruleId,
+                                  const QString &watch = QString{});
 
 /// MMapper.Log.Rules -- the rules as they stand: `version`, `file` (the user's rule file; GUI only),
 /// `user` (the user's rules in full), `disabled` (default rules switched off), `defaults` (how

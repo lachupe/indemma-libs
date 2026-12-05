@@ -201,6 +201,18 @@ GmcpMessage makeRoomHandRaised(const HandRaised &hand)
     return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_ROOM_HAND_RAISED, toGmcpJson(obj)};
 }
 
+GmcpMessage makeRoomEvent(const RoomEvent &event)
+{
+    QJsonObject obj;
+    obj["kind"] = mmqt::toQStringUtf8(to_string_view(event.kind));
+    obj["phase"] = mmqt::toQStringUtf8(to_string_view(event.phase));
+    putText(obj, "actor", event.actor);
+    putText(obj, "target", event.target);
+    putText(obj, "detail", event.detail);
+    obj["text"] = event.text;
+    return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_ROOM_EVENT, toGmcpJson(obj)};
+}
+
 GmcpMessage makeRoomDoor(const RoomDoors &doors)
 {
     QJsonArray rows;

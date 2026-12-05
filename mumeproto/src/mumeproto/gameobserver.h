@@ -26,6 +26,7 @@
 #include "mumetext/QuietCapture.h"
 #include "mumetext/RoomContents.h"
 #include "mumetext/RoomDoors.h"
+#include "mumetext/RoomEvents.h"
 #include "mumetext/RoomSocial.h"
 #include "mumetext/TradeLines.h"
 #include "mumetext/WeatherLines.h"
@@ -159,6 +160,7 @@ public:
     Signal2<RoomSocial> sig2_roomSocial;
     /// A player in the room raised a hand to be grouped. An event. See HandRaised.
     Signal2<HandRaised> sig2_handRaised;
+    Signal2<RoomEvent> sig2_roomEvent;
     /// The doors of the room the character stands in, whole, after a change. See RoomDoorTracker.
     Signal2<RoomDoors> sig2_roomDoors;
     /// Where MUME says the player is, at the end of each room display (MMapper.Map.Position).
@@ -294,6 +296,7 @@ public:
     void observeCommGroup(const CommGroup &group) { sig2_commGroup.invoke(group); }
     void observeRoomSocial(const RoomSocial &social) { sig2_roomSocial.invoke(social); }
     void observeHandRaised(const HandRaised &hand) { sig2_handRaised.invoke(hand); }
+    void observeRoomEvent(const RoomEvent &event) { sig2_roomEvent.invoke(event); }
     void observeRoomDoors(const RoomDoors &doors) { sig2_roomDoors.invoke(doors); }
     void observeRoomPosition(const RoomPosition &position) { sig2_roomPosition.invoke(position); }
     void observeExitLook(const ExitLook &look) { sig2_exitLook.invoke(look); }

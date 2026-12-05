@@ -3,6 +3,7 @@
 // Copyright (C) 2026 The MMapper Authors
 
 #include "LineReader.h"
+#include "RoomEvents.h"
 #include "XmlElement.h"
 #include "support/macros.h"
 
@@ -110,6 +111,7 @@ private:
     QString m_roomKey;
     bool m_seen = true;
     bool m_dirty = false;
+    bool m_fromDisplay = true;
 
 public:
     /// Folds a Room.Chars.Set, .Add, .Update or .Remove into who is in the room: `json` is the
@@ -121,6 +123,7 @@ public:
     NODISCARD std::optional<RoomContentsSnapshot> receive(const XmlElement &element,
                                                           const QString &roomLines,
                                                           const QString &roomKey);
+    void receiveRoomEvent(const RoomEvent &event);
     /// For a new session, or when XML mode goes away.
     NODISCARD ResetSet resetsOn() const override
     {

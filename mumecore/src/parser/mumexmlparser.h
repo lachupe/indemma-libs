@@ -30,8 +30,10 @@
 #include "mumetext/LoginLines.h"
 #include "mumetext/RoomContents.h"
 #include "mumetext/RoomDoors.h"
+#include "mumetext/RoomEvents.h"
 #include "mumetext/RoomSocial.h"
 #include "mumetext/TradeLines.h"
+#include "mumetext/WatchRoom.h"
 #include "mumetext/WeatherLines.h"
 #include "mumetext/XmlElementTracker.h"
 
@@ -124,6 +126,7 @@ private:
     /// When the player's own spell goes off, which MUME marks only by sending the prompt
     /// again. See OwnCastTracker.
     OwnCastTracker m_ownCastTracker;
+    WatchRoomLines m_watchRoom;
     Signal2Lifetime m_lifetime;
     CommandEnum m_move = CommandEnum::NONE;
     ServerRoomId m_serverId = INVALID_SERVER_ROOMID;

@@ -40,6 +40,7 @@
     X(COMBAT_AFFECT, "combat.affect") \
     X(COMBAT_RESCUE, "combat.rescue") \
     X(COMBAT_ASSIST, "combat.assist") \
+    X(COMBAT_SKILL, "combat.skill") \
     X(COMBAT_HIT, "combat.hit") \
     X(COMBAT_PARRY, "combat.parry") \
     X(COMBAT_DODGE, "combat.dodge") \
@@ -74,6 +75,7 @@
     X(MAGIC, "magic") \
     X(ACHIEVEMENT, "achievement") \
     X(WEATHER, "weather") \
+    X(WATCH, "watch") \
     X(TEXT, "text") \
     /* define line tags above */
 
@@ -126,6 +128,7 @@ struct NODISCARD LineFacts final
     /// one of them.
     QStringList names;
     LineAboutEnum about = LineAboutEnum::UNKNOWN;
+    QString watch;
 };
 
 /// Communication kinds, from MUME's elements (`<tell>`, `<narrate>`, ...). A `<tell>` to the

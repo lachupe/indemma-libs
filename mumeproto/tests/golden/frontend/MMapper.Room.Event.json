@@ -1,0 +1,10 @@
+{
+    "package": "MMapper.Room.Event",
+    "payload": {
+        "detail": "up",
+        "kind": "travel",
+        "phase": "portal",
+        "target": "tzadyeomoo",
+        "text": "There is a portal up, leading to 'tzadyeomoo'."
+    }
+}

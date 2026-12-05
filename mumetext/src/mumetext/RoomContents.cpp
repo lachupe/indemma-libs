@@ -317,6 +317,7 @@ std::optional<RoomContentsSnapshot> RoomContentsTracker::receive(const XmlElemen
             }
         }
         m_dirty = true;
+        m_fromDisplay = true;
         return std::nullopt;
     case XmlTagEnum::PROMPT:
         if (!m_dirty) {
@@ -352,7 +353,7 @@ RoomContentsSnapshot RoomContentsTracker::build() const
     RoomContentsSnapshot result;
     result.roomKey = m_roomKey;
     result.seen = m_seen;
-    result.entered = true;
+    result.entered = m_fromDisplay;
     if (!m_seen) {
         return result;
     }
@@ -415,6 +416,20 @@ RoomContentsSnapshot RoomContentsTracker::build() const
     return result;
 }
 
+void RoomContentsTracker::receiveRoomEvent(const RoomEvent &event)
+{
+    const QString line = createdObjectLine(event);
+    if (line.isEmpty()) {
+        return;
+    }
+    if (!m_dirty) {
+        m_fromDisplay = false;
+    }
+    m_lines.append(line);
+    m_objectNames.append(event.detail);
+    m_dirty = true;
+}
+
 void RoomContentsTracker::reset()
 {
     m_chars.clear();
@@ -425,4 +440,5 @@ void RoomContentsTracker::reset()
     m_roomKey.clear();
     m_seen = true;
     m_dirty = false;
+    m_fromDisplay = true;
 }

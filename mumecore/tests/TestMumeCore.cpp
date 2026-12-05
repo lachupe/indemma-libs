@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #ifndef MMAPPER_NO_ZLIB
@@ -128,11 +129,12 @@ int main()
 
     // The game subscribes, as a WebSocket frontend would; that replays the state so far.
     core.sendFromFrontend("Core.Hello", R"({"client":"TestMumeCore","version":"1"})");
-    core.sendFromFrontend("Core.Supports.Set",
-                          R"(["MMapper.Session 1","MMapper.Terminal 1","MMapper.Map 1",)"
-                          R"("MMapper.Log 1","MMapper.Weather 1","MMapper.Comm 1",)"
-                          R"("MMapper.Room 1","MMapper.Char 1","MMapper.Time 1","MMapper.Link 1",)"
-                          R"("Room 1","Char 1"])");
+    core.sendFromFrontend(
+        "Core.Supports.Set",
+        R"(["MMapper.Session 1","MMapper.Terminal 1","MMapper.Map 1",)"
+        R"("MMapper.Log 1","MMapper.Weather 1","MMapper.Comm 1",)"
+        R"("MMapper.Room 1","MMapper.Char 1","MMapper.Time 1","MMapper.Link 1","MMapper.Combat 1",)"
+        R"("Room 1","Char 1"])");
     seen.take(core);
     check(seen.has("MMapper.Session.State", R"("role":"driving")"),
           "subscribing replays Session.State: the in-process frontend drives");
@@ -224,6 +226,29 @@ int main()
     core.feedFromMud(gmcp("Core.Ping"));
     seen.take(core);
     check(seen.has("MMapper.Link.Ping", R"({"rttMs":7})"), "and its answer: Link.Ping rttMs 7");
+    seen.clear();
+
+    core.sendFromFrontend("MMapper.Input.Command", R"({"text":"cast 'watch room' onsmiuxlha"})");
+    std::ignore = core.takeToMud();
+    const std::string watched = "[onsmiuxlha] A tower-guard opens the metaldoor.\r\n"
+                                "[onsmiuxlha] *a Man* heals *an Elf*.\r\n"
+                                "A magic mushroom suddenly appears.\r\n"
+                                "<prompt>* HP:Fine&gt;</prompt>"
+                                + bytes({IAC, GA});
+    core.feedFromMud(watched);
+    now += 400;
+    core.tick(now);
+    seen.take(core);
+    check(!seen.has("MMapper.Room.Door"), "a watched room's door line changes no door here");
+    check(!seen.has("MMapper.Combat.Event", "heal"), "a watched room's heal is no heal here");
+    check(seen.has("MMapper.Terminal.Output", "[onsmiuxlha] A tower-guard opens the metaldoor."),
+          "a watched room's line is still in the transcript");
+    check(seen.has("MMapper.Log.Line", R"("watch":"onsmiuxlha")"),
+          "a watched room's line goes to the Log with its name");
+    check(seen.has("MMapper.Room.Event", R"("phase":"mushroom")"),
+          "a mushroom made here is MMapper.Room.Event create mushroom");
+    check(seen.has("MMapper.Room.Contents", "A magic mushroom lies here."),
+          "the mushroom joins Room.Contents without a look");
     seen.clear();
 
     // MUME closes; a second connection, compressed with MCCP.

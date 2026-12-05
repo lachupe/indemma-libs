@@ -344,6 +344,7 @@ std::optional<CharRefused> refusedFromCombat(const CombatEvent &event)
             break;
         case CombatKindEnum::BLOW:
         case CombatKindEnum::FLEE:
+        case CombatKindEnum::SKILL:
         case CombatKindEnum::REFUSED:
         case CombatKindEnum::BASH:
         case CombatKindEnum::CONDITION:

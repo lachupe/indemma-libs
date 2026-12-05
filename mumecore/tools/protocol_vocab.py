@@ -27,6 +27,7 @@ ENUM_SOURCES = [
     "../mumetext/src/mumetext/CharFollowers.cpp",
     "../mumetext/src/mumetext/ContainerLines.cpp",
     "../mumetext/src/mumetext/RoomDoors.cpp",
+    "../mumetext/src/mumetext/RoomEvents.cpp",
     "../mumetext/src/mumetext/WeatherLines.cpp",
     "../mumetext/src/mumetext/ExitLooks.cpp",
     "../mumetext/src/mumetext/ItemLines.cpp",

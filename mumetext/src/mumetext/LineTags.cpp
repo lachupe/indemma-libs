@@ -120,7 +120,9 @@ std::optional<LineTagEnum> commTagOf(const XmlElement &element)
 
 void tagCombat(LineFacts &facts, const CombatEvent &event)
 {
-    facts.tags.insert(LineTagEnum::COMBAT);
+    if (event.kind != CombatKindEnum::SKILL) {
+        facts.tags.insert(LineTagEnum::COMBAT);
+    }
     switch (event.kind) {
     case CombatKindEnum::BLOW:
         facts.tags.insert(LineTagEnum::COMBAT_BLOW);
@@ -171,6 +173,9 @@ void tagCombat(LineFacts &facts, const CombatEvent &event)
         break;
     case CombatKindEnum::ASSIST:
         facts.tags.insert(LineTagEnum::COMBAT_ASSIST);
+        break;
+    case CombatKindEnum::SKILL:
+        facts.tags.insert(LineTagEnum::COMBAT_SKILL);
         break;
     }
     const bool you = event.actor == QStringLiteral("you") || event.target == QStringLiteral("you")

@@ -5,6 +5,8 @@
 
 #include "LineText.h"
 
+#include <utility>
+
 #include <QRegularExpression>
 
 namespace {
@@ -690,6 +692,123 @@ const QRegularExpression g_incantation{
 // "utters the words 'lightning bolt'", and for a spell of one word "utters the word 'pabraw'".
 const QRegularExpression g_utters{QStringLiteral(R"(^(?<a>.+?) utters the words? '(?<w>[^']+)'$)")};
 
+const QRegularExpression g_reciteStart{QStringLiteral(R"(^You start reciting (?<i>.+?)\.$)")};
+const QRegularExpression g_reciteDone{QStringLiteral(R"(^You recite (?<i>.+?) which dissolves\.$)")};
+const QRegularExpression g_recites{QStringLiteral(R"(^(?<a>.+?) begins to recite (?<i>.+?)\.$)")};
+const QRegularExpression g_usePower{
+    QStringLiteral(R"(^You attempt to use the power of (?<i>.+?)\.$)")};
+const QRegularExpression g_castingHere{QStringLiteral(
+    R"(^(?<a>.+?) is (?:standing |sitting |resting )?here,? (?:trying to concentrate|(?<scroll>reciting a scroll))(?:, riding .+?)?(?: \([a-z ]+\))*\.$)")};
+
+struct NODISCARD SkillLine final
+{
+    QRegularExpression pattern;
+    CombatPhaseEnum phase;
+    const char *skill;
+    bool midway = false;
+};
+
+#define SKILL_LINE(re, phase, skill) \
+    {QRegularExpression{QStringLiteral(re)}, CombatPhaseEnum::phase, skill}
+
+const SkillLine g_skillLines[] = {
+    SKILL_LINE(R"(^You try to bind your wounds\.$)", STARTED, "bandage"),
+    SKILL_LINE(R"(^Using your lockpicks, you try to pick the lock\.\.\.$)", STARTED, "pick"),
+    SKILL_LINE(R"(^You stop trying to pick the lock\.$)", BROKEN, "pick"),
+    SKILL_LINE(R"(^You begin to search(?:\.\.\.| .+\.)$)", STARTED, "search"),
+    SKILL_LINE(R"(^You carefully examine the ground around you, looking for tracks\.\.\.$)",
+               STARTED,
+               "track"),
+    SKILL_LINE(
+        R"(^(?<a>.+?) carefully examines the ground around (?:him|her|it), looking for tracks\.\.\.$)",
+        STARTED,
+        "track"),
+    SKILL_LINE(R"(^You attempt to hide yourself\.$)", STARTED, "hide"),
+    {QRegularExpression{QStringLiteral(
+         R"(^(?<a>.+?) is (?:standing |sitting |resting )?here,? picking a lock\.$)")},
+     CombatPhaseEnum::STARTED,
+     "pick",
+     true},
+};
+
+#undef SKILL_LINE
+
+const char *const g_spellNames[] = {
+    "armour",
+    "black breath",
+    "bless",
+    "blindness",
+    "block door",
+    "break door",
+    "breath of briskness",
+    "burning hands",
+    "call familiar",
+    "call lightning",
+    "charm",
+    "chill touch",
+    "colour spray",
+    "control weather",
+    "corrupt",
+    "create focus",
+    "create food",
+    "create light",
+    "create water",
+    "cure blindness",
+    "cure critic",
+    "cure disease",
+    "cure light",
+    "cure serious",
+    "curse",
+    "darkness",
+    "detect evil",
+    "detect invisibility",
+    "detect magic",
+    "detect poison",
+    "dispel evil",
+    "dispel magic",
+    "divination",
+    "earthquake",
+    "enchant",
+    "energy drain",
+    "fear",
+    "find the path",
+    "fireball",
+    "harm",
+    "heal",
+    "hold",
+    "identify",
+    "lightning bolt",
+    "locate",
+    "locate life",
+    "locate magic",
+    "magic blast",
+    "magic missile",
+    "night vision",
+    "poison",
+    "portal",
+    "protection from evil",
+    "raise dead",
+    "remove curse",
+    "remove poison",
+    "sanctuary",
+    "scry",
+    "sense life",
+    "shield",
+    "shocking grasp",
+    "shroud",
+    "silence",
+    "sleep",
+    "smother",
+    "store",
+    "strength",
+    "summon",
+    "teleport",
+    "transfer",
+    "ventriloquate",
+    "watch room",
+    "word of recall",
+};
+
 /// What an observer hears when the caster's language is not one they know: MUME garbles the
 /// spell's name, one fixed form per spell, as many words as the name has. The table is
 /// docs/combat-messages.md section 6.5 in Indemma, inferred from the effect line that follows in
@@ -799,6 +918,12 @@ struct NODISCARD AffectLine final
     const char *effect = nullptr;
 };
 
+#define HEAL_LINE(re, strength) \
+    {QRegularExpression{QStringLiteral(re)}, \
+     CombatKindEnum::AFFECT, \
+     CombatPhaseEnum::UP, \
+     "heal", \
+     strength}
 #define AFFECT_LINE(re, phase, detail) \
     {QRegularExpression{QStringLiteral(re)}, CombatKindEnum::AFFECT, CombatPhaseEnum::phase, detail}
 #define CONDITION_LINE(re, detail) \
@@ -987,20 +1112,17 @@ const AffectLine g_affectLines[] = {
                 "heightened senses"),
     AFFECT_LINE(R"(^You are surrounded by a murky aura\.$)", UP, "dark aura"),
     AFFECT_LINE(R"(^The dark aura surrounding you fades\.$)", DOWN, "dark aura"),
-    // Heals: cure light, cure serious, cure critic, heal, a pale blue stone, and on others.
-    AFFECT_LINE(R"(^Your scratches and bruises disappear\.$)", UP, "heal"),
-    AFFECT_LINE(R"(^You begin to see scars fade away and a feeling of health comes over you\.$)",
-                UP,
-                "heal"),
-    AFFECT_LINE(R"(^You can feel the broken bones within you heal and reshape themselves\.$)",
-                UP,
-                "heal"),
-    AFFECT_LINE(R"(^A warm feeling fills your body\.$)", UP, "heal"),
-    AFFECT_LINE(R"(^You feel a surge of healing power flow through you\.$)", UP, "heal"),
-    AFFECT_LINE(R"(^You heal yourself\.$)", UP, "heal"),
-    AFFECT_LINE(R"(^You heal (?<w>.+?)\.$)", UP, "heal"),
-    AFFECT_LINE(R"(^(?<w>.+?) heals (?:himself|herself|itself)\.$)", UP, "heal"),
-    AFFECT_LINE(R"(^.+? heals (?<w>.+?)\.$)", UP, "heal"),
+    HEAL_LINE(R"(^Your scratches and bruises disappear\.$)", "cure light"),
+    HEAL_LINE(R"(^You begin to see scars fade away and a feeling of health comes over you\.$)",
+              "cure serious"),
+    HEAL_LINE(R"(^You can feel the broken bones within you heal and reshape themselves\.$)",
+              "cure critic"),
+    HEAL_LINE(R"(^A warm feeling fills your body\.$)", "heal"),
+    HEAL_LINE(R"(^You feel a surge of healing power flow through you\.$)", "stone"),
+    HEAL_LINE(R"(^You heal yourself\.$)", "heal"),
+    HEAL_LINE(R"(^You heal (?<w>.+?)\.$)", "heal"),
+    HEAL_LINE(R"(^(?<w>.+?) heals (?:himself|herself|itself)\.$)", "heal"),
+    HEAL_LINE(R"(^.+? heals (?<w>.+?)\.$)", "heal"),
     AFFECT_LINE(R"(^(?<w>.+?) glows briefly as healing energy flows into (?:him|her|it)\.$)",
                 UP,
                 "heal"),
@@ -1052,6 +1174,7 @@ const AffectLine g_affectLines[] = {
 
 #undef AFFECT_LINE
 #undef CONDITION_LINE
+#undef HEAL_LINE
 
 /// "you" for the player in any grammatical form, otherwise the name without its group label.
 NODISCARD QString who(QString name)
@@ -1063,6 +1186,12 @@ NODISCARD QString who(QString name)
     }
     name.remove(g_label);
     return name;
+}
+
+NODISCARD QString withoutArticle(QString item)
+{
+    item.remove(g_article);
+    return item;
 }
 
 /// A verb or effect as MUME conjugates it for a third person, back to its base form:
@@ -1666,6 +1795,50 @@ std::optional<CombatEvent> parseCombatLine(const QString &raw)
         event.detail = spellUttered(m.captured(u"w"));
         return event;
     }
+    if ((m = g_reciteStart.match(line)).hasMatch() || (m = g_usePower.match(line)).hasMatch()) {
+        CombatEvent event = make(CombatKindEnum::CAST, line);
+        event.phase = CombatPhaseEnum::STARTED;
+        event.actor = QStringLiteral("you");
+        event.effect = withoutArticle(m.captured(u"i"));
+        return event;
+    }
+    if ((m = g_reciteDone.match(line)).hasMatch()) {
+        CombatEvent event = make(CombatKindEnum::CAST, line);
+        event.phase = CombatPhaseEnum::DONE;
+        event.actor = QStringLiteral("you");
+        event.effect = withoutArticle(m.captured(u"i"));
+        return event;
+    }
+    if ((m = g_recites.match(line)).hasMatch()) {
+        CombatEvent event = make(CombatKindEnum::CAST, line);
+        event.phase = CombatPhaseEnum::STARTED;
+        event.actor = who(m.captured(u"a"));
+        event.effect = withoutArticle(m.captured(u"i"));
+        return event;
+    }
+    if ((m = g_castingHere.match(line)).hasMatch()) {
+        CombatEvent event = make(CombatKindEnum::CAST, line);
+        event.phase = CombatPhaseEnum::STARTED;
+        event.actor = who(m.captured(u"a"));
+        event.quality = QStringLiteral("midway");
+        if (!m.captured(u"scroll").isEmpty()) {
+            event.effect = QStringLiteral("scroll");
+        }
+        return event;
+    }
+    for (const SkillLine &skill : g_skillLines) {
+        if ((m = skill.pattern.match(line)).hasMatch()) {
+            CombatEvent event = make(CombatKindEnum::SKILL, line);
+            event.phase = skill.phase;
+            event.actor = m.captured(u"a").isEmpty() ? QStringLiteral("you")
+                                                     : who(m.captured(u"a"));
+            event.detail = QString::fromLatin1(skill.skill);
+            if (skill.midway) {
+                event.quality = QStringLiteral("midway");
+            }
+            return event;
+        }
+    }
     if (g_stunned.match(line).hasMatch()) {
         CombatEvent event = make(CombatKindEnum::SELF, line);
         event.phase = CombatPhaseEnum::STUNNED;
@@ -1754,6 +1927,8 @@ std::string_view to_string_view(const CombatKindEnum kind)
         return "rescue";
     case CombatKindEnum::ASSIST:
         return "assist";
+    case CombatKindEnum::SKILL:
+        return "skill";
     }
     return "unknown";
 }
@@ -1818,15 +1993,110 @@ std::string_view to_string_view(const CombatPhaseEnum phase)
     return "unknown";
 }
 
+QString combatName(const QString &name)
+{
+    return who(name);
+}
+
+QString spellOfCastCommand(const QString &verb, const QString &args)
+{
+    if (verb.isEmpty() || !QStringLiteral("cast").startsWith(verb)) {
+        return QString{};
+    }
+    const qsizetype open = args.indexOf(QLatin1Char('\''));
+    if (open < 0) {
+        return QString{};
+    }
+    qsizetype close = args.indexOf(QLatin1Char('\''), open + 1);
+    if (close < 0) {
+        close = args.size();
+    }
+    const QStringList typed
+        = args.mid(open + 1, close - open - 1).toLower().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (typed.isEmpty()) {
+        return QString{};
+    }
+    QString found;
+    for (const char *const name : g_spellNames) {
+        const QString spell = QString::fromLatin1(name);
+        const QStringList words = spell.split(QLatin1Char(' '));
+        if (typed.size() > words.size()) {
+            continue;
+        }
+        bool fits = true;
+        for (qsizetype k = 0; k < typed.size() && fits; ++k) {
+            fits = words.at(k).startsWith(typed.at(k));
+        }
+        if (!fits) {
+            continue;
+        }
+        if (typed.join(QLatin1Char(' ')) == spell) {
+            return spell;
+        }
+        if (!found.isEmpty()) {
+            return QString{};
+        }
+        found = spell;
+    }
+    return found;
+}
+
+namespace {
+NODISCARD bool answersCastCommand(const CombatEvent &event)
+{
+    return event.kind == CombatKindEnum::CAST && event.actor == QStringLiteral("you")
+           && (event.phase == CombatPhaseEnum::STARTED || event.phase == CombatPhaseEnum::REFUSED)
+           && event.effect.isEmpty() && event.quality != QStringLiteral("midway");
+}
+} // namespace
+
+void OwnCastTracker::receiveCommand(const SentCommand &command)
+{
+    std::erase_if(m_castCommands, [&command](const CastCommand &waiting) {
+        return command.nowMs - waiting.sentMs > CAST_COMMAND_MS;
+    });
+    if (QStringLiteral("cast").startsWith(command.verb) && !command.verb.isEmpty()) {
+        if (m_castCommands.size() >= MAX_CAST_COMMANDS) {
+            m_castCommands.erase(m_castCommands.begin());
+        }
+        m_castCommands.push_back(
+            CastCommand{spellOfCastCommand(command.verb, command.args), command.nowMs});
+        return;
+    }
+    if (command.verb.size() >= 2 && QStringLiteral("bash").startsWith(command.verb)) {
+        CombatEvent event;
+        event.kind = CombatKindEnum::SKILL;
+        event.phase = CombatPhaseEnum::STARTED;
+        event.actor = QStringLiteral("you");
+        event.detail = QStringLiteral("bash");
+        event.text = command.line;
+        m_skill = event.detail;
+        m_commandEvents.push_back(std::move(event));
+    }
+}
+
+std::vector<CombatEvent> OwnCastTracker::takeCommandEvents()
+{
+    return std::exchange(m_commandEvents, {});
+}
+
 void OwnCastTracker::receiveEvent(const CombatEvent &event)
 {
     const bool yours = event.actor == QStringLiteral("you");
+    if (answersCastCommand(event) && !m_castCommands.empty()) {
+        m_castCommands.erase(m_castCommands.begin());
+    }
     if (event.kind == CombatKindEnum::CAST && yours) {
         m_casting = event.phase == CombatPhaseEnum::STARTED;
-        m_released = false;
+        m_released = event.phase == CombatPhaseEnum::DONE;
+        m_spell = m_casting ? event.detail : QString{};
+        m_skill.clear();
+    } else if (event.kind == CombatKindEnum::SKILL && yours) {
+        m_skill = event.phase == CombatPhaseEnum::STARTED ? event.detail : QString{};
     } else if (event.kind == CombatKindEnum::DEATH && yours) {
         m_casting = false;
         m_released = false;
+        m_skill.clear();
     } else if (event.kind == CombatKindEnum::REFUSED
                && event.detail == QStringLiteral("victim-gone")) {
         // The one the spell was aimed at has gone: it did not go off, whatever the prompt says.
@@ -1838,6 +2108,10 @@ void OwnCastTracker::attribute(CombatEvent &event) const
 {
     if (event.casterUnnamed && event.actor.isEmpty() && (m_casting || m_released)) {
         event.actor = QStringLiteral("you");
+    }
+    if (answersCastCommand(event) && event.phase == CombatPhaseEnum::STARTED
+        && !m_castCommands.empty() && !m_castCommands.front().spell.isEmpty()) {
+        event.detail = m_castCommands.front().spell;
     }
 }
 
@@ -1863,6 +2137,14 @@ std::optional<CombatEvent> OwnCastTracker::receivePrompt()
     // The spell's own line may come after the prompt that ended the cast, not before it; it is
     // still the player's until the next prompt.
     m_released = m_casting;
+    if (!m_skill.isEmpty()) {
+        CombatEvent event;
+        event.kind = CombatKindEnum::SKILL;
+        event.phase = CombatPhaseEnum::DONE;
+        event.actor = QStringLiteral("you");
+        event.detail = std::exchange(m_skill, QString{});
+        return event;
+    }
     if (!m_casting) {
         return std::nullopt;
     }
@@ -1871,5 +2153,6 @@ std::optional<CombatEvent> OwnCastTracker::receivePrompt()
     event.kind = CombatKindEnum::CAST;
     event.phase = CombatPhaseEnum::DONE;
     event.actor = QStringLiteral("you");
+    event.detail = m_spell;
     return event;
 }

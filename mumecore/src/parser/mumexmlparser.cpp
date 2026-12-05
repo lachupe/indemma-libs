@@ -135,6 +135,7 @@ MumeXmlParser::MumeXmlParser(MumeClock &mc,
     m_readers.add(m_groundTracker);
     m_readers.add(m_roomContentsTracker);
     m_readers.add(m_ownCastTracker);
+    m_readers.add(m_watchRoom);
     m_readers.add(m_lineTagger);
 }
 
@@ -148,6 +149,9 @@ void MumeXmlParser::receiveSent(const QString &text)
             continue;
         }
         m_readers.receiveCommand(command);
+    }
+    for (const CombatEvent &event : m_ownCastTracker.takeCommandEvents()) {
+        m_observer.observeSentToUserCombat(event);
     }
     publishItemCommands();
 }
@@ -273,6 +277,16 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
     // The elements that closed on this chunk, taken here because a quiet command's window asks
     // what they say of the line before the line is sent anywhere; published further down.
     std::vector<XmlElement> elements = m_xmlTracker.take();
+    if (!isGoAhead && !m_lineToUser.isEmpty()) {
+        if (const auto remote = m_watchRoom.receiveLine(chunkText)) {
+            sendToUser(SendToUserSourceEnum::FromMud, m_lineToUser, isGoAhead);
+            for (const LineFacts &record :
+                 m_lineTagger.finish(remoteLineFacts(*remote, m_lineToUser), false)) {
+                m_observer.observeLineFacts(record);
+            }
+            return;
+        }
+    }
     // A room display is being read: its lines are nobody's reply.
     const bool inRoom = m_lineFlags.isRoom()
                         || (m_xmlMode != XmlModeEnum::NONE && m_xmlMode != XmlModeEnum::PROMPT);
@@ -450,6 +464,10 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                 // Somebody asking to be grouped (MMapper.Room.HandRaised).
                 if (const auto hand = parseHandRaised(plain)) {
                     m_observer.observeHandRaised(*hand);
+                }
+                if (const auto roomEvent = parseRoomEventLine(plain)) {
+                    m_roomContentsTracker.receiveRoomEvent(*roomEvent);
+                    m_observer.observeRoomEvent(*roomEvent);
                 }
             }
             // What the player wears and carries: listings that name themselves in their first

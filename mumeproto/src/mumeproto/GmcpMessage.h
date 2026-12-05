@@ -141,6 +141,7 @@ class ParseEvent;
       "MMapper.Room.Container") \
     X(MMAPPER_ROOM_CONTENTS, MMapperRoomContents, "mmapper.room.contents", "MMapper.Room.Contents") \
     X(MMAPPER_ROOM_DOOR, MMapperRoomDoor, "mmapper.room.door", "MMapper.Room.Door") \
+    X(MMAPPER_ROOM_EVENT, MMapperRoomEvent, "mmapper.room.event", "MMapper.Room.Event") \
     X(MMAPPER_ROOM_HAND_RAISED, \
       MMapperRoomHandRaised, \
       "mmapper.room.handraised", \
@@ -193,7 +194,7 @@ enum class NODISCARD GmcpMessageTypeEnum {
 #define X_COUNT(...) +1
 static constexpr const size_t NUM_GMCP_MESSAGES = XFOREACH_GMCP_MESSAGE_TYPE(X_COUNT);
 #undef X_COUNT
-static_assert(NUM_GMCP_MESSAGES == 104);
+static_assert(NUM_GMCP_MESSAGES == 105);
 DEFINE_ENUM_COUNT(GmcpMessageTypeEnum, NUM_GMCP_MESSAGES)
 
 namespace tags {

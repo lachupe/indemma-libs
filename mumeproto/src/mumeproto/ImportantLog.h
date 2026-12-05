@@ -47,6 +47,7 @@ class NODISCARD ImportantLog final
 public:
     static constexpr const int64_t FIGHT_MS = 8000;
     static constexpr const size_t KEPT_LINES = 1000;
+    static constexpr const int WATCH_PRIORITY = 2;
 
     using Publish = std::function<void(const GmcpMessage &)>;
     using NowMs = std::function<int64_t()>;
