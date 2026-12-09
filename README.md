@@ -17,7 +17,7 @@ and one copy here replaces the copies that had drifted apart:
 | `mumetext` | MUME's lines and markup read into values: combat, trade (shops, guilds, inns, the pager), the character (stat, score, info, affects, followers, needs, refusals), items and containers, the room's contents, doors and social lines, looks along exits, weather, the account menu and login, MUME's XML elements and the quiet-command window. No I/O: the host feeds lines and commands, and takes the values. |
 | `mumesync` | Keeping the player's position on the map without MUME's room id, from the room's name, description and exits. Plain C++17, no Qt. |
 | `mumecore` | MMapper's core as a library without GUI, I/O or threads of its own, behind a small C++ API (`mumecore/src/core/MumeCore.h`); `mumecore/CORE-BACKEND.md` tells how it was cut from MMapper. The optional program `mmapper-core` (`WITH_STANDALONE`) puts Qt Network around it. |
-| `mumeproto` | The frontend protocol: the `MMapper.*` GMCP messages, their JSON, replay and subscriptions, behind a small host interface (rooms, clock, game events) each build implements (`docs/mumeproto-design.md`). Also the reader of the client language: tt++ text read into rule records (`TtScript.h`), the tt++ pattern compiler (`TtPattern.h`) and `#macro` key names (`TtKeys.h`). |
+| `mumeproto` | The frontend protocol: the `MMapper.*` GMCP messages, their JSON, replay and subscriptions, behind a small host interface (rooms, clock, game events) each build implements (`docs/mumeproto-design.md`). |
 
 Qt 6 Core only (mumesync: none). mumeproto is built on its host's MMapper foundation (`global/`,
 `map/`: Signal2, TaggedString, JsonDoc, the room enums, ServerRoomId), which both builds have and

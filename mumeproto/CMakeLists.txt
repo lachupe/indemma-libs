@@ -11,9 +11,6 @@
 #   from the observer's signals to the packages;
 # - (5d) the prioritised Log (LogRules, ImportantLog and the shipped rules, resources/log/rules.json)
 #   and LoginMemory, on the host's storage (Host.h: the account, the user's rules);
-# - the client language's reader (Indemma FEAT.457, ADR 0214): TtScript (tt++ text into rule
-#   records, losslessly), TtPattern (the tt++ pattern compiler, plain C++), TtKeys (#macro key
-#   names) and TtRegex (the embedded {regex} parts on QRegularExpression).
 # Two timers run on the host's timer (HostTimer): the clock's tick and the trade pacing.
 #
 # mumeproto is built on its host's MMapper foundation (global/, map/: Signal2, TaggedString,
@@ -78,7 +75,4 @@ if(INDEMMA_LIBS_TESTS)
     mumeproto_test(TestLoginMemory ${T}/TestLoginMemory.cpp ${T}/TestLoginMemory.h ${T}/TestHost.h)
     # MMapper.Input.Ping: GMCP Core.Ping to MUME, its answer to the frontends (Indemma FEAT.466).
     mumeproto_test(TestLinkPing ${T}/TestLinkPing.cpp ${T}/TestLinkPing.h)
-    # The client language's reader (Indemma FEAT.457, ADR 0214): tt++ text, patterns, key names,
-    # the rule records; round trips, malformed input and a fuzz pass with a time budget.
-    mumeproto_test(TestTtScript ${T}/TestTtScript.cpp ${T}/TestTtScript.h)
 endif()
