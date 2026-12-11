@@ -88,6 +88,62 @@ Observation dark(const VectorMap &map, const RoomIndex room, const Move move)
     return o;
 }
 
+Observation dim(const VectorMap &map, const RoomIndex room, const Move move)
+{
+    Observation o = lit(map, room, move);
+    o.serverId.reset();
+    o.description.reset();
+    return o;
+}
+
+void testDimWalk()
+{
+    VectorMap map;
+    const RoomIndex a = addRoom(map, "Square", "city", 1, "A wide square.");
+    const RoomIndex b = addRoom(map, "Road", "city", 2, "A road.");
+    const RoomIndex c = addRoom(map, "Gate", "city", 3, "A gate.");
+    link(map, a, Dir::North, b);
+    link(map, b, Dir::North, c);
+    link(map, c, Dir::East, a, false);
+    Sync sync{map};
+    check(sync.onRoom(lit(map, a, Move::None)).how == How::Confirmed, "dim walk: start confirmed");
+    check(sync.onRoom(dim(map, b, Move::North)).how == How::Tracked, "dim step with a mapped id: tracked");
+    check(sync.result().room == b, "dim step: the right room");
+    check(sync.onRoom(dim(map, c, Move::North)).room == c, "second dim step");
+    check(sync.result().stepsSinceConfirmed == 2, "dim steps counted");
+    check(sync.onRoom(lit(map, c, Move::None)).how == How::Confirmed, "a lit room confirms again");
+}
+
+void testDimEvidenceFilters()
+{
+    VectorMap map;
+    const RoomIndex a = addRoom(map, "Square", "city", 1, "A wide square.");
+    const RoomIndex b = addRoom(map, "Road", "city", 2, "A road.");
+    link(map, a, Dir::North, b);
+    Sync sync{map};
+    sync.onRoom(lit(map, a, Move::None));
+    Observation otherName = dim(map, b, Move::North);
+    otherName.name = "Orchard";
+    check(sync.onRoom(otherName).how == How::Searching, "dim: a different name filters");
+    sync.onRoom(lit(map, a, Move::None));
+    Observation extraExit = dim(map, b, Move::North);
+    extraExit.exits[ix(Dir::West)].shown = true;
+    check(sync.onRoom(extraExit).how == How::Searching, "dim: an exit the map lacks filters");
+}
+
+void testFullDisplayWithoutIdRejectsNumbered()
+{
+    VectorMap map;
+    const RoomIndex a = addRoom(map, "Square", "city", 1, "A wide square.");
+    const RoomIndex b = addRoom(map, "Road", "city", 2, "A road.");
+    link(map, a, Dir::North, b);
+    Sync sync{map};
+    sync.onRoom(lit(map, a, Move::None));
+    Observation full = lit(map, b, Move::North);
+    full.serverId.reset();
+    check(sync.onRoom(full).how == How::Searching, "full display without an id is not a numbered room");
+}
+
 void testServerId()
 {
     VectorMap map;
@@ -355,6 +411,9 @@ void testStripIdWalks()
 int main()
 {
     testServerId();
+    testDimWalk();
+    testDimEvidenceFilters();
+    testFullDisplayWithoutIdRejectsNumbered();
     testDarkWalk();
     testBranchingExit();
     testTwinsAndIdConsistency();

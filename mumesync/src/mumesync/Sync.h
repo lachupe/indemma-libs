@@ -67,8 +67,8 @@ struct Observation final
     /// Whether the exits were listed at all (none in the dark).
     bool exitsKnown = false;
     std::array<SeenExit, NUM_DIRS> exits{};
-    /// The player can see: lit room, not blind, no dense fog. MUME's missing id then means a room
-    /// without a number.
+    /// The player can see: not blind, no dense fog, not dark. A dim room still shows its name and
+    /// exits but no id and no description; a room shown with its description and no id has no number.
     bool canSee = true;
     Move move = Move::None;
 };

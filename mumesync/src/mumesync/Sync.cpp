@@ -112,8 +112,7 @@ std::optional<int> Sync::fit(const RoomIndex room, const Observation &seen) cons
 {
     int score = 0;
     const auto id = m_map.serverId(room);
-    // Seeing, MUME gives an id wherever the room has a number: no id means a room without one.
-    if (!seen.serverId && seen.canSee && id) {
+    if (!seen.serverId && seen.description && id) {
         return std::nullopt;
     }
     if (seen.terrain && !seen.terrain->empty()) {
