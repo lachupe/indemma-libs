@@ -39,5 +39,6 @@ private Q_SLOTS:
     static void badRulesAreReportedTest();
     static void shippedFileTest();
     static void givenRecognitionTest();
+    static void wantedPartsTest();
     static void performanceTest();
 };

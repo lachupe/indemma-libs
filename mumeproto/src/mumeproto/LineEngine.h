@@ -57,6 +57,8 @@ struct NODISCARD LineInput final
     LogContext context;
     bool own = false;
     std::optional<LineGiven> given;
+    bool wantFate = true;
+    bool wantActions = true;
 };
 
 struct NODISCARD LineMark final

@@ -188,6 +188,10 @@ LineFate LineEngine::run(const LineInput &input, const bool count) const
             continue;
         }
         const FateRuleSpec &spec = rule.spec;
+        const bool isAction = spec.kind == FateRuleKindEnum::ACTION;
+        if (isAction ? !input.wantActions : !input.wantFate) {
+            continue;
+        }
         const bool byKind = !spec.kindId.isEmpty() && spec.pattern.isEmpty();
         std::optional<PowwowCaptures> found;
         if (byKind) {

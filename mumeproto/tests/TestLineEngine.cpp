@@ -538,6 +538,28 @@ void TestLineEngine::givenRecognitionTest()
     QVERIFY(engine.evaluate(input).gagged());
 }
 
+void TestLineEngine::wantedPartsTest()
+{
+    LineEngine engine = shipped();
+    QVERIFY(engine.setRules({level("g", "hungry", 0), action("a", "hungry"), mark("m", "hungry", "red")})
+                .size()
+            == 3);
+    LineInput input = plainLine("You feel hungry.");
+    input.wantFate = false;
+    LineFate fate = engine.evaluate(input);
+    QCOMPARE(fate.actions.size(), size_t{1});
+    QVERIFY(!fate.gagged());
+    QVERIFY(!fate.mark.has_value());
+    input.wantFate = true;
+    input.wantActions = false;
+    fate = engine.evaluate(input);
+    QCOMPARE(fate.actions.size(), size_t{0});
+    QVERIFY(fate.gagged());
+    QVERIFY(fate.mark.has_value());
+    QCOMPARE(engine.hits("a"), 1);
+    QCOMPARE(engine.hits("g"), 1);
+}
+
 void TestLineEngine::performanceTest()
 {
     LineEngine engine = shipped();
