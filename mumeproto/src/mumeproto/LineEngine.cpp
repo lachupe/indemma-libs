@@ -39,7 +39,12 @@ const FateDecision *LineFate::decisionOf(const QString &field) const
 
 QString LineEngine::kindIdOf(const LogRule &rule)
 {
-    return trimmedPrefix(trimmedPrefix(rule.id, QStringLiteral("d.tag.")), QStringLiteral("d."));
+    return kindIdOfRuleId(rule.id);
+}
+
+QString LineEngine::kindIdOfRuleId(const QString &ruleId)
+{
+    return trimmedPrefix(trimmedPrefix(ruleId, QStringLiteral("d.tag.")), QStringLiteral("d."));
 }
 
 bool LineEngine::loadShipped(const QByteArray &json, QString *const error)
@@ -116,23 +121,32 @@ LineFate LineEngine::run(const LineInput &input, const bool count) const
     LineFate fate;
     fate.cleaned = cleanLine(input.plain);
 
-    LogLine logLine;
-    logLine.plain = input.plain;
-    logLine.tags = input.tags;
-    logLine.about = input.about;
-    const LogResult ranked = m_shipped.classify(logLine, input.context);
-    fate.level = ranked.priority;
-    fate.route = ranked.route;
     FateDecision shippedDecision;
     shippedDecision.field = FIELD_LEVEL;
     shippedDecision.layer = FateLayerEnum::SYSTEM;
     shippedDecision.shipped = true;
-    if (ranked.rule != nullptr) {
-        fate.kindId = kindIdOf(*ranked.rule);
-        shippedDecision.ruleId = ranked.rule->id;
-        shippedDecision.source = ranked.rule->text.isEmpty() ? ranked.rule->id : ranked.rule->text;
+    if (input.given.has_value()) {
+        fate.level = clampLevel(input.given->level);
+        fate.route = input.given->route;
+        fate.kindId = input.given->kindId;
+        shippedDecision.ruleId = input.given->ruleId.isEmpty() ? QStringLiteral("default")
+                                                               : input.given->ruleId;
+        shippedDecision.source = shippedDecision.ruleId;
     } else {
-        shippedDecision.ruleId = QStringLiteral("default");
+        LogLine logLine;
+        logLine.plain = input.plain;
+        logLine.tags = input.tags;
+        logLine.about = input.about;
+        const LogResult ranked = m_shipped.classify(logLine, input.context);
+        fate.level = ranked.priority;
+        fate.route = ranked.route;
+        if (ranked.rule != nullptr) {
+            fate.kindId = kindIdOf(*ranked.rule);
+            shippedDecision.ruleId = ranked.rule->id;
+            shippedDecision.source = ranked.rule->text.isEmpty() ? ranked.rule->id : ranked.rule->text;
+        } else {
+            shippedDecision.ruleId = QStringLiteral("default");
+        }
     }
     fate.decisions.push_back(shippedDecision);
 

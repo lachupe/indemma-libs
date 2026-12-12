@@ -38,5 +38,6 @@ private Q_SLOTS:
     static void explainNamesTheWinnerTest();
     static void badRulesAreReportedTest();
     static void shippedFileTest();
+    static void givenRecognitionTest();
     static void performanceTest();
 };

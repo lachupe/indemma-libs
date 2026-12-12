@@ -40,6 +40,14 @@ struct NODISCARD FateRuleSpec final
     bool enabled = true;
 };
 
+struct NODISCARD LineGiven final
+{
+    int level = LogRuleSet::UNKNOWN_PRIORITY;
+    LogRouteEnum route = LogRouteEnum::LOG;
+    QString kindId;
+    QString ruleId;
+};
+
 struct NODISCARD LineInput final
 {
     QString plain;
@@ -48,6 +56,7 @@ struct NODISCARD LineInput final
     QString about = QStringLiteral("other");
     LogContext context;
     bool own = false;
+    std::optional<LineGiven> given;
 };
 
 struct NODISCARD LineMark final
@@ -130,6 +139,7 @@ public:
     NODISCARD size_t shippedCount() const { return m_shipped.defaultCount(); }
 
     NODISCARD static QString kindIdOf(const LogRule &rule);
+    NODISCARD static QString kindIdOfRuleId(const QString &ruleId);
 
 private:
     NODISCARD LineFate run(const LineInput &input, bool count) const;

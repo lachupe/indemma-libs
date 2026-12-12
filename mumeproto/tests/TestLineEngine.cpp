@@ -514,6 +514,30 @@ void TestLineEngine::shippedFileTest()
 #endif
 }
 
+void TestLineEngine::givenRecognitionTest()
+{
+    LineEngine engine = shipped();
+    auto row = reaction("r", "comm.tell");
+    row.zone = QStringLiteral("toast");
+    QVERIFY(engine.setRules({row, level("g", "hungry", 0)})[0].error.isEmpty());
+    LineInput input = plainLine("Nothing special");
+    LineGiven given;
+    given.level = 6;
+    given.route = LogRouteEnum::SCREEN;
+    given.kindId = LineEngine::kindIdOfRuleId(QStringLiteral("d.tag.comm.tell"));
+    given.ruleId = QStringLiteral("d.tag.comm.tell");
+    input.given = given;
+    const LineFate fate = engine.evaluate(input);
+    QCOMPARE(fate.level, 6);
+    QCOMPARE(fate.route, LogRouteEnum::SCREEN);
+    QCOMPARE(fate.kindId, QStringLiteral("comm.tell"));
+    QCOMPARE(fate.zone, QStringLiteral("toast"));
+    QVERIFY(fate.decisionOf("level")->shipped);
+    QCOMPARE(fate.decisionOf("level")->ruleId, QStringLiteral("d.tag.comm.tell"));
+    input.plain = QStringLiteral("You feel hungry.");
+    QVERIFY(engine.evaluate(input).gagged());
+}
+
 void TestLineEngine::performanceTest()
 {
     LineEngine engine = shipped();
