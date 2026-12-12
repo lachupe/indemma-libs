@@ -90,3 +90,22 @@ the line readers; mumeproto does the same for the messages. Two paths, one set o
 
 ## Open
 Nothing for the user. Code starts with 5a on the user's go.
+
+## The line engine (Indemma FEAT.456, ADR 0302-0304)
+
+`LineEngine::evaluate(LineInput) -> LineFate` answers, for one line of MUME's, everything the client decides about it:
+the Log level (0 keeps the line out of the Log), the route, the zone, the sound, the mark (colour, bold, attention, the
+marked span) and the actions that fire with their captures. Three stages, in this order:
+
+1. Recognise: the shipped rules (`LogRuleSet`, `resources/log/rules.json`) classify the line by its reader tags, text and
+   situation; the winning rule gives the level, the route and the kind id (`comm.tell`; a text rule keeps its own id).
+2. Reactions: rows keyed by kind id (`FateRuleKindEnum::REACTION`; level, zone, sound, colour) of the system layer, then
+   the player's; `off` cuts every earlier reaction row of that id.
+3. The player's rules, in layer order (system, core, character) and file order: `LEVEL` (a pattern or a kind id; a gag
+   is level 0), `MARK`, `ACTION`. Patterns are powwow's (`PowwowPattern`: `$1`..`$9` a word, `&1`..`&9` a span, `^` the
+   line's start, `\x` the character), matched on the cleaned line (`cleanLine`: glued prompts taken off) after a literal
+   prefilter. A line the player's own command produced (`LineInput::own`) is never gagged and fires no action.
+
+Each field has one answer: the later layer wins, within a layer the later row; `LineFate::decisions` names the winner of
+each field, `matched` every row that matched. Every matching action fires. `explain()` evaluates without counting hits.
+The client parses the layer files and hands the engine each rule as a `FateRuleSpec`; an action's commands are opaque here.

@@ -71,6 +71,11 @@ if(INDEMMA_LIBS_TESTS)
                    ${MUMEPROTO_HOST_DIR}/parser/ObserverAdapters.h)
     target_compile_definitions(TestLogRules PRIVATE
         MMAPPER_LOG_RULES_JSON="${CMAKE_CURRENT_LIST_DIR}/resources/log/rules.json")
+    # The line engine: one answer per line (level, mark, zone, sound, actions) from the shipped Log rules and the
+    # player's layered rules (FEAT.456).
+    mumeproto_test(TestLineEngine ${T}/TestLineEngine.cpp ${T}/TestLineEngine.h)
+    target_compile_definitions(TestLineEngine PRIVATE
+        MMAPPER_LOG_RULES_JSON="${CMAKE_CURRENT_LIST_DIR}/resources/log/rules.json")
     # MMapper.Session.RememberLogin: the login held until MUME accepts it, then the host's.
     mumeproto_test(TestLoginMemory ${T}/TestLoginMemory.cpp ${T}/TestLoginMemory.h ${T}/TestHost.h)
     # MMapper.Input.Ping: GMCP Core.Ping to MUME, its answer to the frontends (Indemma FEAT.466).
