@@ -40,5 +40,6 @@ private Q_SLOTS:
     static void shippedFileTest();
     static void givenRecognitionTest();
     static void wantedPartsTest();
+    static void kindIdSyntaxTest();
     static void performanceTest();
 };

@@ -142,6 +142,7 @@ public:
 
     NODISCARD static QString kindIdOf(const LogRule &rule);
     NODISCARD static QString kindIdOfRuleId(const QString &ruleId);
+    NODISCARD static bool isKindId(const QString &text);
 
 private:
     NODISCARD LineFate run(const LineInput &input, bool count) const;

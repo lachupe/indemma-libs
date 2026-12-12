@@ -560,6 +560,18 @@ void TestLineEngine::wantedPartsTest()
     QCOMPARE(engine.hits("g"), 1);
 }
 
+void TestLineEngine::kindIdSyntaxTest()
+{
+    QVERIFY(LineEngine::isKindId(QStringLiteral("comm.tell")));
+    QVERIFY(LineEngine::isKindId(QStringLiteral("combat.bash.hit")));
+    QVERIFY(LineEngine::isKindId(QStringLiteral("t.g2")));
+    QVERIFY(!LineEngine::isKindId(QStringLiteral("hungry")));
+    QVERIFY(!LineEngine::isKindId(QStringLiteral("Hello.World")));
+    QVERIFY(!LineEngine::isKindId(QStringLiteral("the sun.rises")));
+    QVERIFY(!LineEngine::isKindId(QStringLiteral("^a.b")));
+    QVERIFY(!LineEngine::isKindId(QString()));
+}
+
 void TestLineEngine::performanceTest()
 {
     LineEngine engine = shipped();
