@@ -153,6 +153,30 @@ NODISCARD bool isContentsLine(const QString &text)
     return contentsLine.match(text).hasMatch();
 }
 
+NODISCARD QString contentsHolder(const QString &line)
+{
+    static const QRegularExpression holder{
+        QStringLiteral(
+            R"(^(?:In|On|Inside|Upon) (?:the|a|an|some) (.+?)(?:,| (?:is|are|lies|lie|rests|rest|hangs|hang|stands|stand)\b))"),
+        QRegularExpression::CaseInsensitiveOption};
+    const auto match = holder.match(line_text::cleaned(line));
+    if (!match.hasMatch()) {
+        return QString{};
+    }
+    const QStringList words = nameWords(match.captured(1).toLower());
+    return words.isEmpty() ? QString{} : words.back();
+}
+
+NODISCARD RoomObject *holderOf(std::vector<RoomObject> &objects, const QString &noun)
+{
+    for (auto it = objects.rbegin(); it != objects.rend(); ++it) {
+        if (it->keyword == noun || nameWords(it->name).contains(noun)) {
+            return &*it;
+        }
+    }
+    return nullptr;
+}
+
 } // namespace
 
 QString containerKeyword(const QString &line)
@@ -358,29 +382,41 @@ RoomContentsSnapshot RoomContentsTracker::build() const
         return result;
     }
 
-    // MUME's <object> elements come in the order of the lines holding them, people's lines
-    // included ("Cainmir ..., wielding a <object>backsword</object>, is standing here."), so
-    // each line takes the next names it holds. A line can hold more than one when MUME nests
-    // them ("water of a small stream" around "small stream"); the first is the line's.
     qsizetype nextName = 0;
-    const auto takeName = [this, &nextName](const QString &line) -> QString {
+    const auto takeNames = [this, &nextName](const QString &line) -> QStringList {
+        QStringList taken;
         for (qsizetype j = nextName; j < m_objectNames.size(); ++j) {
             if (!line.contains(m_objectNames.at(j))) {
                 continue;
             }
-            nextName = j + 1;
+            nextName = j;
             while (nextName < m_objectNames.size() && line.contains(m_objectNames.at(nextName))) {
+                const QString &name = m_objectNames.at(nextName);
+                if (taken.isEmpty() || !taken.back().contains(name)) {
+                    taken << name;
+                }
                 ++nextName;
             }
-            return m_objectNames.at(j);
+            return taken;
         }
-        return QString{};
+        return taken;
     };
 
     for (const QString &raw : m_lines) {
-        const QString name = takeName(raw);
+        const QStringList names = takeNames(raw);
         if (m_scenery.contains(raw) || isCharacterLine(raw)) {
             continue;
+        }
+        if (const QString holder = contentsHolder(raw); !holder.isEmpty()) {
+            RoomObject *const owner = holderOf(result.objects, holder);
+            if (owner != nullptr) {
+                owner->container = true;
+                owner->keyword = holder;
+                for (const QString &name : names) {
+                    owner->holds.push_back(HeldItem{name, 1, name});
+                }
+                continue;
+            }
         }
         RoomObject object;
         object.index = static_cast<int>(result.objects.size());
@@ -392,26 +428,28 @@ RoomContentsSnapshot RoomContentsTracker::build() const
             object.count = std::max(1, after.captured(2).toInt());
             object.line = after.captured(1);
         }
-        object.name = name;
+        object.name = names.isEmpty() ? QString{} : names.front();
         const QString noun = containerKeyword(object.line);
         object.container = !noun.isEmpty();
         object.keyword = object.container ? noun : objectKeyword(object.name);
-        // A thing in a container is named through the container ("get cudgel rack"), so it has
-        // no target of its own and no place in the room's count.
-        if (!object.keyword.isEmpty() && !isContentsLine(object.line)) {
-            // MUME counts every object answering to the word, in the list's order, so that the
-            // second torch is 2.torch whatever else lies between.
-            int before = 0;
-            for (const RoomObject &earlier : result.objects) {
-                if (!isContentsLine(earlier.line) && answers(earlier, object.keyword)) {
-                    before += earlier.count;
-                }
-            }
-            object.target = (before == 0)
-                                ? object.keyword
-                                : QStringLiteral("%1.%2").arg(before + 1).arg(object.keyword);
-        }
         result.objects.push_back(std::move(object));
+    }
+
+    for (RoomObject &object : result.objects) {
+        if (object.keyword.isEmpty() || isContentsLine(object.line)) {
+            continue;
+        }
+        int before = 0;
+        for (const RoomObject &earlier : result.objects) {
+            if (&earlier == &object) {
+                break;
+            }
+            if (!isContentsLine(earlier.line) && answers(earlier, object.keyword)) {
+                before += earlier.count;
+            }
+        }
+        object.target = (before == 0) ? object.keyword
+                                      : QStringLiteral("%1.%2").arg(before + 1).arg(object.keyword);
     }
     return result;
 }

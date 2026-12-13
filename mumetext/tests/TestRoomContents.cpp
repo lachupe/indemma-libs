@@ -213,8 +213,7 @@ void TestRoomContents::objectNamesTest()
                     "In the rack is a cudgel.\n"
                     "The water of a small stream flows softly over the rocks here.\n"
                     "A Dunadan soldier is here busily performing his duties.\n"));
-    // The player is a person; the soldier, of whom Room.Chars said nothing, is not known as one.
-    QCOMPARE(snapshot.objects.size(), size_t{7});
+    QCOMPARE(snapshot.objects.size(), size_t{6});
 
     const RoomObject &torch = snapshot.objects.at(0);
     QCOMPARE(torch.name, QStringLiteral("torch"));
@@ -222,7 +221,6 @@ void TestRoomContents::objectNamesTest()
     QCOMPARE(torch.target, QStringLiteral("torch"));
     QVERIFY(!torch.container);
 
-    // The backsword was the player's, and the lamp's name is not taken for it.
     const RoomObject &lamp = snapshot.objects.at(1);
     QCOMPARE(lamp.name, QStringLiteral("street-lamp"));
     QCOMPARE(lamp.keyword, QStringLiteral("street-lamp"));
@@ -236,24 +234,51 @@ void TestRoomContents::objectNamesTest()
     QVERIFY(rack.container);
     QCOMPARE(rack.keyword, QStringLiteral("rack"));
     QCOMPARE(rack.target, QStringLiteral("rack"));
+    QCOMPARE(rack.holds.size(), size_t{1});
+    QCOMPARE(rack.holds.at(0).name, QStringLiteral("cudgel"));
 
-    // What lies in the rack is named, but reached only through the rack.
-    const RoomObject &cudgel = snapshot.objects.at(4);
-    QCOMPARE(cudgel.name, QStringLiteral("cudgel"));
-    QCOMPARE(cudgel.keyword, QStringLiteral("cudgel"));
-    QVERIFY(!cudgel.container);
-    QVERIFY(cudgel.target.isEmpty());
-
-    // Nested elements: the outer one names the line, and both are used up by it.
-    const RoomObject &stream = snapshot.objects.at(5);
+    const RoomObject &stream = snapshot.objects.at(4);
     QCOMPARE(stream.name, QStringLiteral("water of a small stream"));
     QCOMPARE(stream.keyword, QStringLiteral("water"));
 
-    // A line without an <object> gets neither a name nor a guessed keyword.
-    const RoomObject &soldier = snapshot.objects.at(6);
+    const RoomObject &soldier = snapshot.objects.at(5);
     QVERIFY(soldier.name.isEmpty());
     QVERIFY(soldier.keyword.isEmpty());
     QVERIFY(soldier.target.isEmpty());
+}
+
+void TestRoomContents::thingsOnAFixtureTest()
+{
+    RoomContentsTracker tracker;
+    std::vector<XmlElement> marked;
+    for (const char *const name : {"Welcome Sign",
+                                   "throne of Mandos",
+                                   "piece of cheese",
+                                   "torch",
+                                   "hunting knife",
+                                   "large fountain"}) {
+        marked.push_back(element(XmlTagEnum::OBJECT, QString::fromUtf8(name)));
+    }
+    const RoomContentsSnapshot snapshot
+        = shown(tracker,
+                room(QStringLiteral("Halls of Mandos"), marked),
+                QStringLiteral(
+                    "A Welcome Sign for new players is here.\n"
+                    "The throne of Mandos can be seen in the largest cavern.\n"
+                    "On the throne, there are a piece of cheese, a torch, and a hunting knife.\n"
+                    "A large fountain, made from grey stone, pours water from its centre.\n"));
+    QCOMPARE(snapshot.objects.size(), size_t{3});
+    const RoomObject &throne = snapshot.objects.at(1);
+    QCOMPARE(throne.name, QStringLiteral("throne of Mandos"));
+    QVERIFY(throne.container);
+    QCOMPARE(throne.keyword, QStringLiteral("throne"));
+    QCOMPARE(throne.target, QStringLiteral("throne"));
+    QCOMPARE(throne.holds.size(), size_t{3});
+    QCOMPARE(throne.holds.at(0).name, QStringLiteral("piece of cheese"));
+    QCOMPARE(throne.holds.at(1).name, QStringLiteral("torch"));
+    QCOMPARE(throne.holds.at(2).name, QStringLiteral("hunting knife"));
+    QCOMPARE(snapshot.objects.at(2).name, QStringLiteral("large fountain"));
+    QCOMPARE(snapshot.objects.at(2).index, 2);
 }
 
 void TestRoomContents::accentedCharactersLeftOutTest()

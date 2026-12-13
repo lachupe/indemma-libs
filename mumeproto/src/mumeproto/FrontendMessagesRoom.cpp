@@ -142,6 +142,17 @@ GmcpMessage makeRoomContents(const RoomContentsSnapshot &contents,
         state["empty"] = maybeBool(object.state.empty);
         state["known"] = static_cast<qint64>(object.state.known);
         entry["state"] = state;
+        if (!object.holds.empty()) {
+            QJsonArray holds;
+            for (const HeldItem &item : object.holds) {
+                QJsonObject held;
+                held["name"] = item.name;
+                held["count"] = item.count;
+                held["text"] = item.text;
+                holds.append(held);
+            }
+            entry["holds"] = holds;
+        }
         objects.append(entry);
     }
     obj["objects"] = objects;

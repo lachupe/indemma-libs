@@ -36,6 +36,13 @@ struct NODISCARD ContainerState final
 };
 
 /// One line of the room's object list.
+struct NODISCARD HeldItem final
+{
+    QString name;
+    int count = 1;
+    QString text;
+};
+
 struct NODISCARD RoomObject final
 {
     /// Display row from 0, characters left out. Grouped look output does NOT prove
@@ -58,6 +65,7 @@ struct NODISCARD RoomObject final
     QString target;
     bool container = false;
     ContainerState state;
+    std::vector<HeldItem> holds;
 };
 
 /// The objects lying in the room where the body stands, as the last room display showed them.

@@ -20,6 +20,7 @@ private Q_SLOTS:
     static void namesContainerTest();
     static void objectKeywordTest();
     static void objectNamesTest();
+    static void thingsOnAFixtureTest();
     static void accentedCharactersLeftOutTest();
     static void objectsTest();
     static void charactersLeftOutTest();
