@@ -392,7 +392,7 @@ RoomContentsSnapshot RoomContentsTracker::build() const
             nextName = j;
             while (nextName < m_objectNames.size() && line.contains(m_objectNames.at(nextName))) {
                 const QString &name = m_objectNames.at(nextName);
-                if (taken.isEmpty() || !taken.back().contains(name)) {
+                if (taken.isEmpty() || taken.back() == name || !taken.back().contains(name)) {
                     taken << name;
                 }
                 ++nextName;

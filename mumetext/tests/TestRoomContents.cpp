@@ -279,6 +279,19 @@ void TestRoomContents::thingsOnAFixtureTest()
     QCOMPARE(throne.holds.at(2).name, QStringLiteral("hunting knife"));
     QCOMPARE(snapshot.objects.at(2).name, QStringLiteral("large fountain"));
     QCOMPARE(snapshot.objects.at(2).index, 2);
+
+    RoomContentsTracker twice;
+    std::vector<XmlElement> rack;
+    for (const char *const name : {"weapons rack", "cudgel", "cudgel"}) {
+        rack.push_back(element(XmlTagEnum::OBJECT, QString::fromUtf8(name)));
+    }
+    const RoomContentsSnapshot racked
+        = shown(twice,
+                room(QStringLiteral("Guild"), rack),
+                QStringLiteral("A weapons rack stands against the wall.\n"
+                               "In the rack are a cudgel and a cudgel.\n"));
+    QCOMPARE(racked.objects.size(), size_t{1});
+    QCOMPARE(racked.objects.at(0).holds.size(), size_t{2});
 }
 
 void TestRoomContents::accentedCharactersLeftOutTest()
