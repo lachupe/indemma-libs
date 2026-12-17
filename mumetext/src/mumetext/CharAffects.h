@@ -73,7 +73,8 @@ struct NODISCARD CharAffect final
 /// ("poison", "watch room"), and the two event words turned into `stat`'s ("poison",
 /// "blindness").
 ///
-/// Empty for what `stat` lists among the affects but is none: "stored spell fireball".
+/// Empty for what `stat` lists among the affects but is none: "stored spell fireball", and
+/// the needs "hunger" and "thirst", which MMapper.Char.Needs alone tells (CharNeedsTracker).
 NODISCARD QString charAffectName(const QString &name);
 
 /// The effects on the player's character, kept from MUME's lines and set right by `stat`.

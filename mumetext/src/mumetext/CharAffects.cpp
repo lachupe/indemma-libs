@@ -118,6 +118,9 @@ QString charAffectName(const QString &name)
     if (result.startsWith(QStringLiteral("stored spell"))) {
         return QString{};
     }
+    if (result == QStringLiteral("hunger") || result == QStringLiteral("thirst")) {
+        return QString{};
+    }
     for (const AffectAlias &alias : g_aliases) {
         if (result == QLatin1String(alias.event)) {
             return QString::fromLatin1(alias.stat);

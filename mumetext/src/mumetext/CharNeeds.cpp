@@ -13,7 +13,8 @@ std::optional<CharNeedLine> parseNeedLine(const QString &line)
     if (const auto m = up.match(text); m.hasMatch()) {
         return CharNeedLine{m.captured(1), true};
     }
-    if (text.startsWith(QStringLiteral("You eat ")) || text == QStringLiteral("You are full.")) {
+    if (text.startsWith(QStringLiteral("You eat ")) || text == QStringLiteral("You are full.")
+        || text.startsWith(QStringLiteral("You do not feel hungry"))) {
         return CharNeedLine{QStringLiteral("hungry"), false};
     }
     if (text.startsWith(QStringLiteral("You drink "))

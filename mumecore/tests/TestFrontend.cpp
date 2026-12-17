@@ -1685,6 +1685,8 @@ void TestFrontend::charAffectsTest()
 {
     // The one table of names: `stat`'s words and the events' come to the same.
     QCOMPARE(charAffectName(QStringLiteral("poison (type: psylonia)")), QStringLiteral("poison"));
+    QVERIFY(charAffectName(QStringLiteral("hunger")).isEmpty());
+    QVERIFY(charAffectName(QStringLiteral("Thirst")).isEmpty());
     QCOMPARE(charAffectName(QStringLiteral("poisoned")), QStringLiteral("poison"));
     QCOMPARE(charAffectName(QStringLiteral("blind")), QStringLiteral("blindness"));
     QCOMPARE(charAffectName(QStringLiteral("blindness")), QStringLiteral("blindness"));
@@ -1747,24 +1749,18 @@ void TestFrontend::charAffectsTest()
     QVERIFY(!names().contains(QStringLiteral("panic")));
     // Somebody else fleeing is no panic of ours.
     QVERIFY(!line("*a Man* (one) flees head over heels.", 1596));
-    // Hunger repeats its line while it lasts: the first sets the time, the repeats move
-    // `refreshed` only.
-    QVERIFY(line("You begin to feel hungry.", 1597));
-    QVERIFY(line("You are hungry.", 1598));
-    {
-        QJsonObject hunger;
-        for (const QJsonValue &v : payload()["affects"].toArray()) {
-            if (v.toObject()["name"].toString() == QStringLiteral("hunger")) {
-                hunger = v.toObject();
-            }
-        }
-        QCOMPARE(hunger["since"].toInteger(), 1597);
-        QCOMPARE(hunger["refreshed"].toInteger(), 1598);
-    }
+    // Hunger and thirst are needs, told by MMapper.Char.Needs alone: neither their lines nor
+    // `stat`'s list puts them among the effects.
+    QVERIFY(!line("You begin to feel hungry.", 1597));
+    QVERIFY(!line("You are thirsty.", 1598));
+    QVERIFY(!line("You do not feel hungry anymore.", 1599));
+    QVERIFY(!tracker.receiveStat(QStringList{QStringLiteral("armour"),
+                                             QStringLiteral("sanctuary"),
+                                             QStringLiteral("hunger"),
+                                             QStringLiteral("thirst")}));
+    QCOMPARE(names(), (QStringList{QStringLiteral("armour"), QStringLiteral("sanctuary")}));
     // A down for what was not known changes nothing.
     QVERIFY(!line("You feel cured.", 1599));
-    // Put the list back as the rest of this test expects it (a `stat` drops hunger).
-    QVERIFY(tracker.receiveStat(QStringList{QStringLiteral("armour"), QStringLiteral("sanctuary")}));
 
     // Somebody else's effects, heals, the conditions that are no lasting effect, and lines
     // that are no effect at all leave the list alone.
@@ -2688,6 +2684,9 @@ void TestFrontend::charNeedsTest()
              QByteArray(R"(MMapper.Char.Needs {"hungry":true,"thirsty":false})"));
     QVERIFY(needs.receive(*parseNeedLine(QStringLiteral("You are full."))));
     QVERIFY(needs.receive(*parseNeedLine(QStringLiteral("You eat a large biscuit."))) == false);
+    QVERIFY(needs.receive(*parseNeedLine(QStringLiteral("You begin to feel hungry."))));
+    QVERIFY(needs.receive(*parseNeedLine(QStringLiteral("You do not feel hungry anymore."))));
+    QCOMPARE(needs.hungry, 0);
     QVERIFY(!parseNeedLine(QStringLiteral("You are hungrier than ever.")).has_value());
     QVERIFY(!parseNeedLine(QStringLiteral("Tipp eats a biscuit.")).has_value());
     needs.reset();
