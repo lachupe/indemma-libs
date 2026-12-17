@@ -110,11 +110,9 @@ int charWoundSeverityRank(const QString &severity)
 QString charAffectName(const QString &name)
 {
     QString result = name.trimmed().toLower();
-    // "poison (type: psylonia)", "watch room (xanscasoebb)", "disease (type: flu)".
     if (const auto bracket = result.indexOf(QLatin1Char('(')); bracket > 0) {
         result = result.left(bracket).trimmed();
     }
-    // Listed among the affects, but a spell held ready, and several of one name at that.
     if (result.startsWith(QStringLiteral("stored spell"))) {
         return QString{};
     }

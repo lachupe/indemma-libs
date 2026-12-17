@@ -1032,9 +1032,6 @@ const AffectLine g_affectLines[] = {
     AFFECT_LINE(R"(^You feel less tired\.$)", DOWN, "sleep"),
     AFFECT_LINE(R"(^You are paraly[sz]ed!$)", UP, "paralysis"),
     AFFECT_LINE(R"(^You can move again\.$)", DOWN, "paralysis"),
-    // Hunger and thirst: stat lists them. The first line starts it, the second repeats while it
-    // lasts (a refresh, so the repeat does not restart the clock). Nothing says it ended: eating
-    // or drinking says "You are full." for both.
     AFFECT_LINE(R"(^You begin to feel hungry\.$)", UP, "hunger"),
     AFFECT_LINE(R"(^You are hungry\.$)", REFRESH, "hunger"),
     AFFECT_LINE(R"(^You begin to feel thirsty\.$)", UP, "thirst"),

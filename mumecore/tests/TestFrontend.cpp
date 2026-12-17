@@ -1749,8 +1749,6 @@ void TestFrontend::charAffectsTest()
     QVERIFY(!names().contains(QStringLiteral("panic")));
     // Somebody else fleeing is no panic of ours.
     QVERIFY(!line("*a Man* (one) flees head over heels.", 1596));
-    // Hunger and thirst are needs, told by MMapper.Char.Needs alone: neither their lines nor
-    // `stat`'s list puts them among the effects.
     QVERIFY(!line("You begin to feel hungry.", 1597));
     QVERIFY(!line("You are thirsty.", 1598));
     QVERIFY(!line("You do not feel hungry anymore.", 1599));
@@ -2687,6 +2685,12 @@ void TestFrontend::charNeedsTest()
     QVERIFY(needs.receive(*parseNeedLine(QStringLiteral("You begin to feel hungry."))));
     QVERIFY(needs.receive(*parseNeedLine(QStringLiteral("You do not feel hungry anymore."))));
     QCOMPARE(needs.hungry, 0);
+    QVERIFY(needs.receive(*parseNeedLine(QStringLiteral("You begin to feel thirsty."))));
+    QVERIFY(needs.receive(*parseNeedLine(QStringLiteral("You are not thirsty anymore."))));
+    QCOMPARE(needs.thirsty, 0);
+    QVERIFY(needs.receive(*parseNeedLine(QStringLiteral("You are thirsty."))));
+    QVERIFY(needs.receive(*parseNeedLine(QStringLiteral("You feel less thirsty."))));
+    QCOMPARE(needs.thirsty, 0);
     QVERIFY(!parseNeedLine(QStringLiteral("You are hungrier than ever.")).has_value());
     QVERIFY(!parseNeedLine(QStringLiteral("Tipp eats a biscuit.")).has_value());
     needs.reset();
