@@ -1556,20 +1556,32 @@ void TestTradeLines::quietTrafficTest()
     QCOMPARE(of("Exits: north.", {element(XmlTagEnum::EXITS, "Exits: north.")}),
              QuietTrafficEnum::OTHER);
 
-    // It cannot be told: the fight reader took a line no element marks; an element of other
-    // traffic that covers only part of the line; an element whose meaning is not known.
     QCOMPARE(of("You are hit hard.", none, {}, false, true), QuietTrafficEnum::UNSURE);
     QCOMPARE(of("Somebody said: Gandalf tells you 'x' and more",
                 {element(XmlTagEnum::TELL, "Gandalf tells you 'x'")}),
              QuietTrafficEnum::UNSURE);
     QCOMPARE(of("You are thirsty.", {element(XmlTagEnum::STATUS, "You are thirsty.")}),
              QuietTrafficEnum::UNSURE);
-    QCOMPARE(of("A lantern", {element(XmlTagEnum::OBJECT, "A lantern")}), QuietTrafficEnum::UNSURE);
     QCOMPARE(of("Something new.", {element(XmlTagEnum::UNKNOWN, "Something new.")}),
              QuietTrafficEnum::UNSURE);
     QCOMPARE(of("In a status block", none, {XmlTagEnum::STATUS}), QuietTrafficEnum::UNSURE);
-    // The prompt's own element says nothing of a line.
     QCOMPARE(of("text", {element(XmlTagEnum::PROMPT, "o W>")}), QuietTrafficEnum::REPLY);
+
+    XmlElement playerChar = element(XmlTagEnum::CHARACTER, "Woden the Wandering Wizard");
+    playerChar.children.push_back(element(XmlTagEnum::PLAYER, "Woden the Wandering Wizard"));
+    QCOMPARE(of("Woden the Wandering Wizard is in an excellent condition.", {playerChar}),
+             QuietTrafficEnum::REPLY);
+    QCOMPARE(of("<wielded>            an engraved broadsword (flawless)",
+                {element(XmlTagEnum::OBJECT, "engraved broadsword")}),
+             QuietTrafficEnum::REPLY);
+    QCOMPARE(of("A lantern", {element(XmlTagEnum::OBJECT, "A lantern")}), QuietTrafficEnum::REPLY);
+    QCOMPARE(of("Woden", none, {XmlTagEnum::CHARACTER, XmlTagEnum::PLAYER}),
+             QuietTrafficEnum::REPLY);
+    QCOMPARE(of("Woden the Wandering Wizard is standing here.", {playerChar}, {}, true),
+             QuietTrafficEnum::OTHER);
+    QCOMPARE(of("Woden arrives from the south.",
+                {element(XmlTagEnum::MOVE_IN, "Woden arrives from the south."), playerChar}),
+             QuietTrafficEnum::OTHER);
 }
 
 void TestTradeLines::quietCaptureTest()
@@ -1642,7 +1654,6 @@ void TestTradeLines::quietCaptureTest()
     q.receiveCommand(QuietCommandEnum::FOREIGN);
     QVERIFY(!q.isOpen());
 
-    // The request over: nothing more is hidden, at once.
     q.receiveCommand(QuietCommandEnum::BEGIN);
     std::ignore = line(q, "Bandage  Average  Easy  None");
     q.receiveCommand(QuietCommandEnum::END);
@@ -1650,6 +1661,71 @@ void TestTradeLines::quietCaptureTest()
     QVERIFY(!line(q, "Wilderness  Very good  Normal  None").hidden);
     QVERIFY(!q.receivePager().hidden);
     QVERIFY(!q.receivePrompt().hidden);
+
+    q.receiveCommand(QuietCommandEnum::BEGIN);
+    XmlElement examinedPlayer = element(XmlTagEnum::CHARACTER, "Woden the Wandering Wizard");
+    examinedPlayer.children.push_back(element(XmlTagEnum::PLAYER, "Woden the Wandering Wizard"));
+    const QString condLine = QStringLiteral("Woden the Wandering Wizard is in an excellent condition.");
+    v = q.receiveLine(condLine, quietTrafficOf(false, false, condLine, {examinedPlayer}, {}));
+    QVERIFY(v.hidden && v.captured);
+    XmlElement usingPlayer = element(XmlTagEnum::CHARACTER, "Woden");
+    usingPlayer.children.push_back(element(XmlTagEnum::PLAYER, "Woden"));
+    const QString usingLine = QStringLiteral("Woden is using:");
+    v = q.receiveLine(usingLine, quietTrafficOf(false, false, usingLine, {usingPlayer}, {}));
+    QVERIFY(v.hidden && v.captured);
+    const QString gearLine = QStringLiteral("<wielded>            an engraved broadsword (flawless)");
+    v = q.receiveLine(gearLine,
+                      quietTrafficOf(false,
+                                     false,
+                                     gearLine,
+                                     {element(XmlTagEnum::OBJECT, "engraved broadsword")},
+                                     {}));
+    QVERIFY(v.hidden && v.captured);
+    v = q.receivePrompt();
+    QVERIFY(v.hidden && v.ended);
+    QVERIFY(!q.isOpen());
+
+    q.receiveCommand(QuietCommandEnum::BEGIN);
+    v = q.receiveLine(condLine, quietTrafficOf(false, false, condLine, {examinedPlayer}, {}));
+    QVERIFY(v.hidden && v.captured);
+    const QString sayLine = QStringLiteral("Woden says 'hello'");
+    v = q.receiveLine(sayLine,
+                      quietTrafficOf(false,
+                                     false,
+                                     sayLine,
+                                     {element(XmlTagEnum::SAY, "Woden says 'hello'")},
+                                     {}));
+    QVERIFY(!v.hidden && !v.captured);
+    const QString hitLine = QStringLiteral("A wolf hits Woden's arm.");
+    v = q.receiveLine(hitLine,
+                      quietTrafficOf(false,
+                                     true,
+                                     hitLine,
+                                     {element(XmlTagEnum::HIT, "A wolf hits Woden's arm.")},
+                                     {}));
+    QVERIFY(!v.hidden && !v.captured);
+    const QString magicLine = QStringLiteral("Woden glows with a soft light.");
+    v = q.receiveLine(magicLine,
+                      quietTrafficOf(false,
+                                     false,
+                                     magicLine,
+                                     {element(XmlTagEnum::MAGIC, "Woden glows with a soft light.")},
+                                     {}));
+    QVERIFY(!v.hidden && !v.captured);
+    const QString moveLine = QStringLiteral("Woden leaves south.");
+    v = q.receiveLine(moveLine,
+                      quietTrafficOf(false,
+                                     false,
+                                     moveLine,
+                                     {element(XmlTagEnum::MOVE_OUT, "Woden leaves south.")},
+                                     {}));
+    QVERIFY(!v.hidden && !v.captured);
+    const QString roomLine = QStringLiteral("Lodging Foyer");
+    v = q.receiveLine(roomLine, quietTrafficOf(true, false, roomLine, {}, {}));
+    QVERIFY(!v.hidden && !v.captured);
+    v = q.receivePrompt();
+    QVERIFY(!v.hidden && v.ended);
+    QVERIFY(!q.isOpen());
 }
 
 void TestTradeLines::quietReadersTest()

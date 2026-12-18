@@ -71,10 +71,6 @@ enum class NODISCARD TagMeaningEnum : uint8_t {
 
 NODISCARD TagMeaningEnum meaningOf(const XmlTagEnum tag)
 {
-    // A table's heading: MUME marks `prac`'s "Skill  Knowledge  Difficulty  Class" with
-    // <header>, outside any room (Indemma's live test of 2026-10-03: the quiet `prac` printed it in
-    // the terminal and left it out of its reply). A room's own header lies inside <room>, which
-    // quietTrafficOf() takes as other traffic before asking here.
     if (tag == XmlTagEnum::HEADER) {
         return TagMeaningEnum::NEUTRAL;
     }
@@ -90,11 +86,10 @@ NODISCARD TagMeaningEnum meaningOf(const XmlTagEnum tag)
         if (tag == XmlTagEnum::WEATHER) {
             return TagMeaningEnum::OTHER;
         }
-        // <status> wraps lines of more than one kind; a reply's own may be among them.
         return tag == XmlTagEnum::PROMPT ? TagMeaningEnum::NEUTRAL : TagMeaningEnum::UNKNOWN;
     case XmlCategoryEnum::FORMATTING:
-        return TagMeaningEnum::NEUTRAL;
     case XmlCategoryEnum::ENTITY:
+        return TagMeaningEnum::NEUTRAL;
     case XmlCategoryEnum::UNKNOWN:
         break;
     }
