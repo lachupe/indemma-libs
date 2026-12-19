@@ -67,6 +67,7 @@ private Q_SLOTS:
     static void spellWordsTest();
     static void fightRefusedTest();
     static void rangedTest();
+    static void afterEffectTest();
     static void healStrengthTest();
     static void spellOfCastCommandTest();
     static void ownSpellNameTest();

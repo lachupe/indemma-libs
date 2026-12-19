@@ -140,6 +140,11 @@ struct NODISCARD CombatEvent final
 /// mana, no-target ("What should the spell be cast upon?"), no-spells, or empty.
 NODISCARD std::optional<CombatEvent> parseCombatLine(const QString &line);
 
+/// The after-effect `event` starts: for the end of an effect whose line also starts the next
+/// ("You feel less hasty." ends haste and starts haste recovery), that start, an AFFECT UP with
+/// the same actor and text; nothing for any other event.
+NODISCARD std::optional<CombatEvent> afterEffectOf(const CombatEvent &event);
+
 NODISCARD QString combatName(const QString &name);
 
 NODISCARD QString spellOfCastCommand(const QString &verb, const QString &args);

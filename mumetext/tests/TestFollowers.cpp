@@ -346,6 +346,56 @@ const LineCase g_lines[] = {
      "",
      "",
      "log-2005.09.05-19.23.16.txt:66214"},
+    // The group (Indemma FEAT.681), keep/mume-logs/elvenrunes.
+    {"You are now a member of Zalasta's group.",
+     L::GROUP_JOINED,
+     "Zalasta",
+     "",
+     "",
+     "2015-01-28_Nasty-bns_Voiinskreiz.txt:314"},
+    {"You are now a member of Ugúlukk (ugu)'s group.",
+     L::GROUP_JOINED,
+     "Ugúlukk",
+     "ugu",
+     "",
+     "2025-04-27_Warrens-Tower-Defense_Olugaar.txt:1067"},
+    {"You are now a member of Oedipus' group.",
+     L::GROUP_JOINED,
+     "Oedipus",
+     "",
+     "",
+     "2014-09-30_A-lot-to-learn..._Akra.txt:10284"},
+    {"Ugúlukk transfers group leadership to you.",
+     L::GROUP_LEAD_TO_YOU,
+     "Ugúlukk",
+     "",
+     "",
+     "2025-04-27_Warrens-Tower-Defense_Olugaar.txt:5400"},
+    {"You transfer group leadership to Czuscralaus (czu).",
+     L::GROUP_LEAD_GIVEN,
+     "Czuscralaus",
+     "czu",
+     "",
+     "2024-01-06_No-hobwills-were-harmed-during-the-making-of-thi..._Jinjer.txt:4879"},
+    {"You are no longer a member of the group!",
+     L::GROUP_LEFT,
+     "",
+     "",
+     "",
+     "2025-04-27_Warrens-Tower-Defense_Olugaar.txt:1061"},
+    {"You leave the group.", L::GROUP_LEFT, "", "", "", "2014-09-30_A-lot-to-learn..._Akra.txt:7193"},
+    {"Dytra disbands his group.",
+     L::GROUP_DISBANDED,
+     "Dytra",
+     "",
+     "",
+     "2020-09-12_For-the-bored_Epictetus.txt:520"},
+    {"Zet disbands her group.",
+     L::GROUP_DISBANDED,
+     "Zet",
+     "",
+     "",
+     "2014-11-16_Fights-at-SD_Saurum.txt:6479"},
     // Protecting: 67 on, 11 off, 18 lists, 2 + 5 nobody, 3 refused.
     {"You will now try to protect Budach (B).",
      L::PROTECTS,
@@ -1201,6 +1251,37 @@ void TestFollowers::leaderTest()
     QVERIFY(g.line("Budach (B) starts following you."));
     QVERIFY(g.line("You are dead! Sorry..."));
     QCOMPARE(g.last->players, QStringList{QStringLiteral("Budach")});
+}
+
+void TestFollowers::groupLeaderTest()
+{
+    Game g;
+    QVERIFY(g.line("You now follow Grayelf."));
+    QVERIFY(!g.last->groupLeader.has_value());
+    // Joined another's group while following somebody else: the group's leader is the one named.
+    QVERIFY(g.line("You are now a member of Ugúlukk (ugu)'s group."));
+    QVERIFY(g.last->groupLeader.has_value());
+    QVERIFY(g.last->groupLeader->grouped);
+    QCOMPARE(g.last->groupLeader->name, QStringLiteral("Ugúlukk"));
+    QVERIFY(!g.last->groupLeader->you);
+    QCOMPARE(g.last->following, QStringLiteral("Grayelf"));
+    QVERIFY(!g.line("You are now a member of Ugúlukk's group."));
+    // Another group's end says nothing of the character's.
+    QVERIFY(!g.line("Zet disbands her group."));
+    QVERIFY(g.line("Ugúlukk transfers group leadership to you."));
+    QVERIFY(g.last->groupLeader->you);
+    QVERIFY(g.last->groupLeader->name.isEmpty());
+    QVERIFY(g.line("You transfer group leadership to Tollin."));
+    QCOMPARE(g.last->groupLeader->name, QStringLiteral("Tollin"));
+    QVERIFY(g.line("Tollin disbands his group."));
+    QVERIFY(!g.last->groupLeader->grouped);
+    QVERIFY(!g.line("You leave the group."));
+    QVERIFY(g.line("You are now a member of Oedipus' group."));
+    QVERIFY(g.line("You are no longer a member of the group!"));
+    QVERIFY(!g.last->groupLeader->grouped);
+    QVERIFY(lastingFollowers(*g.last).groupLeader.has_value());
+    g.tracker.reset();
+    QVERIFY(!g.tracker.groupLeader().has_value());
 }
 
 void TestFollowers::protectTest()

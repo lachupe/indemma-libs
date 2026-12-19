@@ -916,6 +916,8 @@ struct NODISCARD AffectLine final
     /// The event's effect, for a wound tended: its new state. A named group "e" in the
     /// pattern gives it instead, lowercase.
     const char *effect = nullptr;
+    /// The after-effect the line starts as it ends `detail` (afterEffectOf()).
+    const char *then = nullptr;
 };
 
 #define HEAL_LINE(re, strength) \
@@ -926,6 +928,13 @@ struct NODISCARD AffectLine final
      strength}
 #define AFFECT_LINE(re, phase, detail) \
     {QRegularExpression{QStringLiteral(re)}, CombatKindEnum::AFFECT, CombatPhaseEnum::phase, detail}
+#define AFTER_LINE(re, detail, then) \
+    {QRegularExpression{QStringLiteral(re)}, \
+     CombatKindEnum::AFFECT, \
+     CombatPhaseEnum::DOWN, \
+     detail, \
+     nullptr, \
+     then}
 #define CONDITION_LINE(re, detail) \
     {QRegularExpression{QStringLiteral(re)}, \
      CombatKindEnum::CONDITION, \
@@ -1047,7 +1056,8 @@ const AffectLine g_affectLines[] = {
     // mumecockpit (github.com/Khazdul/mumecockpit, lua/core/affects_data.lua at 0fffa08b), which
     // the user allows to copy; no powwow log had them. Where one line ends an effect and starts
     // its after-effect (second wind and winded, the haste tea, heightened senses, dark aura), it
-    // is read as the end of the first: the after-effect is left to `stat`. Not taken: "Your eyes
+    // is an AFTER_LINE: the end of the first, and afterEffectOf() the start of the second
+    // (Indemma FEAT.677). Not taken: "Your eyes
     // tingle." (ambiguous, above), "A warm feeling runs through your body." (antidote here, a
     // failed potion in another tool, poison's end in a longer wording), "You are full." (hunger
     // and thirst alike), "You completely drain..." (no subject), the two robes (one end line
@@ -1100,18 +1110,24 @@ const AffectLine g_affectLines[] = {
                 DOWN,
                 "very comfortable"),
     AFFECT_LINE(R"(^You feel a surge of energy as you gain a second wind\.$)", UP, "second wind"),
-    AFFECT_LINE(R"(^Your energy wanes as your second wind fades\.$)", DOWN, "second wind"),
+    AFTER_LINE(R"(^Your energy wanes as your second wind fades\.$)", "second wind", "winded"),
+    AFFECT_LINE(R"(^You feel less winded\.$)", DOWN, "winded"),
     AFFECT_LINE(R"(^As you drink the tea, your muscles begin to quiver and twitch\.$)", UP, "haste"),
-    AFFECT_LINE(R"(^You feel less hasty\.$)", DOWN, "haste"),
+    AFTER_LINE(R"(^You feel less hasty\.$)", "haste", "haste recovery"),
+    AFFECT_LINE(R"(^Your muscles feel normal again\.$)", DOWN, "haste recovery"),
     AFFECT_LINE(
         R"(^You quaff the potion and a pounding fills your head, but it is soon replaced with calm, sharp focus\.$)",
         UP,
         "heightened senses"),
-    AFFECT_LINE(R"(^Your new-found clarity fades and is replaced by a slight headache\.$)",
-                DOWN,
-                "heightened senses"),
+    AFTER_LINE(R"(^Your new-found clarity fades and is replaced by a slight headache\.$)",
+               "heightened senses",
+               "faded senses"),
+    AFFECT_LINE(R"(^The prickly feeling behind your eyes dissipates\.$)", DOWN, "faded senses"),
     AFFECT_LINE(R"(^You are surrounded by a murky aura\.$)", UP, "dark aura"),
-    AFFECT_LINE(R"(^The dark aura surrounding you fades\.$)", DOWN, "dark aura"),
+    AFTER_LINE(R"(^The dark aura surrounding you fades\.$)", "dark aura", "faded dark aura"),
+    AFFECT_LINE(R"(^The last vestiges of darkness surrounding you dissipates\.$)",
+                DOWN,
+                "faded dark aura"),
     HEAL_LINE(R"(^Your scratches and bruises disappear\.$)", "cure light"),
     HEAL_LINE(R"(^You begin to see scars fade away and a feeling of health comes over you\.$)",
               "cure serious"),
@@ -1896,6 +1912,24 @@ std::optional<CombatEvent> parseCombatLine(const QString &raw)
                                  who(m.captured(u"t")));
         event.verb = m.captured(u"v");
         return event;
+    }
+    return std::nullopt;
+}
+
+std::optional<CombatEvent> afterEffectOf(const CombatEvent &event)
+{
+    if (event.kind != CombatKindEnum::AFFECT || event.phase != CombatPhaseEnum::DOWN) {
+        return std::nullopt;
+    }
+    for (const AffectLine &affect : g_affectLines) {
+        if (affect.then != nullptr && event.detail == QLatin1String(affect.detail)
+            && affect.pattern.match(event.text).hasMatch()) {
+            CombatEvent next = event;
+            next.phase = CombatPhaseEnum::UP;
+            next.detail = QString::fromLatin1(affect.then);
+            next.effect.clear();
+            return next;
+        }
     }
     return std::nullopt;
 }

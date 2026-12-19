@@ -382,6 +382,20 @@ void TestFrontend::terminalFilterTest()
     QCOMPARE(payloadOf(*frontend_messages::makeTerminalOutput(shared, on))["text"].toString(),
              QStringLiteral("A Cave: Exits: north.\n"));
 
+    // A line of `stat`'s reply (Indemma FEAT.679): gone for a frontend that set the key `stat`,
+    // whole for one that did not, the room's filter or not.
+    TerminalOutput statLine;
+    statLine.text = QStringLiteral("OB: 60%, DB: 62%, PB: 60%, Armour: 66%. Wimpy: 120.\n");
+    statLine.stat = true;
+    frontend_messages::TerminalFilter statOn;
+    statOn.stat = true;
+    QVERIFY(!frontend_messages::makeTerminalOutput(statLine, statOn).has_value());
+    QCOMPARE(frontend_messages::makeTerminalOutput(statLine, off)->toRawBytes(),
+             frontend_messages::makeTerminalOutput(statLine.source, statLine.text, false)
+                 .toRawBytes());
+    QVERIFY(frontend_messages::makeTerminalOutput(statLine, on).has_value());
+    QVERIFY(frontend_messages::makeTerminalOutput(chunks[3], statOn).has_value());
+
     // Parts that do not fit the text are cut to it, not trusted.
     TerminalOutput odd;
     odd.text = QStringLiteral("A Cave\n");
@@ -404,12 +418,12 @@ void TestFrontend::terminalFilterPayloadTest()
     frontend_messages::TerminalFilter filter;
     QVERIFY(!filter.roomDescriptions);
     QCOMPARE(frontend_messages::makeTerminalFilter(filter).toRawBytes(),
-             QByteArray(R"(MMapper.Terminal.Filter {"roomDescriptions":false})"));
+             QByteArray(R"(MMapper.Terminal.Filter {"roomDescriptions":false,"stat":false})"));
 
     QVERIFY(apply(R"(MMapper.Terminal.Filter {"roomDescriptions":true})", filter));
     QVERIFY(filter.roomDescriptions);
     QCOMPARE(frontend_messages::makeTerminalFilter(filter).toRawBytes(),
-             QByteArray(R"(MMapper.Terminal.Filter {"roomDescriptions":true})"));
+             QByteArray(R"(MMapper.Terminal.Filter {"roomDescriptions":true,"stat":false})"));
     // A key it does not have is left as it is; one not known is ignored.
     QVERIFY(apply(R"(MMapper.Terminal.Filter {})", filter));
     QVERIFY(filter.roomDescriptions);
@@ -417,6 +431,15 @@ void TestFrontend::terminalFilterPayloadTest()
     QVERIFY(filter.roomDescriptions);
     QVERIFY(apply(R"(MMapper.Terminal.Filter {"roomDescriptions":false})", filter));
     QVERIFY(!filter.roomDescriptions);
+    // The key `stat` (Indemma FEAT.679), beside it.
+    QVERIFY(apply(R"(MMapper.Terminal.Filter {"stat":true})", filter));
+    QVERIFY(filter.stat && !filter.roomDescriptions);
+    QCOMPARE(frontend_messages::makeTerminalFilter(filter).toRawBytes(),
+             QByteArray(R"(MMapper.Terminal.Filter {"roomDescriptions":false,"stat":true})"));
+    QVERIFY(!apply(R"(MMapper.Terminal.Filter {"stat":"yes"})", filter));
+    QVERIFY(filter.stat);
+    QVERIFY(apply(R"(MMapper.Terminal.Filter {"stat":false})", filter));
+    QVERIFY(!filter.stat);
 
     // Anything else is refused, and changes nothing.
     filter.roomDescriptions = true;
@@ -483,7 +506,7 @@ void TestFrontend::terminalSpansTest()
     const QString line = QStringLiteral("Dark and damp.\n");
 
     // The newline MMapper adds after a prompt comes between, and takes nothing.
-    observer.observeTerminalSpans(line, {TerminalSpan{0, 15}});
+    observer.observeTerminalSpans(line, {TerminalSpan{0, 15}}, false);
     observer.observeSentToUserTerminal(SendToUserSourceEnum::FromMMapper,
                                        QStringLiteral("\n"),
                                        false);
@@ -499,7 +522,7 @@ void TestFrontend::terminalSpansTest()
 
     // A chunk that never reached the terminal (the proxy dropped it): what was said of it is
     // forgotten at the next chunk of MUME's, and marks nothing later.
-    observer.observeTerminalSpans(line, {TerminalSpan{0, 15}});
+    observer.observeTerminalSpans(line, {TerminalSpan{0, 15}}, false);
     observer.observeSentToUserTerminal(SendToUserSourceEnum::FromMud,
                                        QStringLiteral("Other\n"),
                                        false);
@@ -526,7 +549,7 @@ void TestFrontend::sessionStateTest()
     // And the quiet command, MMapper.Input.Quiet.
     QCOMPARE(payloadOf(connected)["quiet"].toInt(), 1);
     // And MMapper.Terminal.Filter with MMapper.Terminal.Hidden.
-    QCOMPARE(payloadOf(connected)["hidden"].toInt(), 1);
+    QCOMPARE(payloadOf(connected)["hidden"].toInt(), 2);
     QCOMPARE(payloadOf(connected)["viewer"].toString(), QStringLiteral("unknown"));
     // The packages this MMapper sends, one name each, so a client can tell a new mapper from an
     // old one (which sends no list).
@@ -2227,6 +2250,27 @@ void TestFrontend::charFollowersTest()
     QVERIFY(line("Very well, you concentrate on your own health.", 1085));
     QCOMPARE(replay(),
              QByteArray(R"(MMapper.Char.Followers {"followers":[],"players":[],)"
+                        R"("protect":{"protecting":[]}})"));
+
+    // Who leads the group, by MUME's group sentences (Indemma FEAT.681).
+    QVERIFY(line("You are now a member of Ugúlukk (ugu)'s group.", 1090));
+    const QByteArray grouped = QByteArray(
+        R"(MMapper.Char.Followers {"followers":[],)"
+        R"("groupLeader":{"grouped":true,"name":"Ugúlukk","you":false},"players":[],)"
+        R"("protect":{"protecting":[]}})");
+    QCOMPARE(sent.last(), grouped);
+    QCOMPARE(replay(), grouped);
+    QVERIFY(line("Ugúlukk transfers group leadership to you.", 1091));
+    QCOMPARE(sent.last(),
+             QByteArray(R"(MMapper.Char.Followers {"followers":[],)"
+                        R"("groupLeader":{"grouped":true,"you":true},"players":[],)"
+                        R"("protect":{"protecting":[]}})"));
+    QVERIFY(line("You transfer group leadership to Tollin.", 1092));
+    QVERIFY(!line("Zet disbands her group.", 1093));
+    QVERIFY(line("You leave the group.", 1094));
+    QCOMPARE(replay(),
+             QByteArray(R"(MMapper.Char.Followers {"followers":[],)"
+                        R"("groupLeader":{"grouped":false,"you":false},"players":[],)"
                         R"("protect":{"protecting":[]}})"));
 
     // Reset: the character left the game, or another connection began. Nothing is replayed,

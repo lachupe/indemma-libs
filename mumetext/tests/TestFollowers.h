@@ -30,5 +30,6 @@ private Q_SLOTS:
     static void resetTest();
     static void followingTest();
     static void leaderTest();
+    static void groupLeaderTest();
     static void protectTest();
 };

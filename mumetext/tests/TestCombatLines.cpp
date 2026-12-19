@@ -3,6 +3,7 @@
 
 #include "TestCombatLines.h"
 
+#include "mumetext/CharAffects.h"
 #include "mumetext/CombatLines.h"
 #include "mumetext/LineTags.h"
 
@@ -1995,6 +1996,15 @@ void TestCombatLines::affectCommunityTest()
          "heightened senses"},
         {"You are surrounded by a murky aura.", A, UP, "you", "", "dark aura"},
         {"The dark aura surrounding you fades.", A, DOWN, "you", "", "dark aura"},
+        {"You feel less winded.", A, DOWN, "you", "", "winded"},
+        {"Your muscles feel normal again.", A, DOWN, "you", "", "haste recovery"},
+        {"The prickly feeling behind your eyes dissipates.", A, DOWN, "you", "", "faded senses"},
+        {"The last vestiges of darkness surrounding you dissipates.",
+         A,
+         DOWN,
+         "you",
+         "",
+         "faded dark aura"},
     });
 
     // Not taken: ambiguous or contested lines, and lines only alike, stay no event.
@@ -2451,6 +2461,57 @@ void TestCombatLines::rangedTest()
 }
 
 QTEST_MAIN(TestCombatLines)
+
+void TestCombatLines::afterEffectTest()
+{
+    const std::tuple<const char *, const char *, const char *> lines[] = {
+        {"You feel less hasty.", "haste", "haste recovery"},
+        {"Your energy wanes as your second wind fades.", "second wind", "winded"},
+        {"Your new-found clarity fades and is replaced by a slight headache.",
+         "heightened senses",
+         "faded senses"},
+        {"The dark aura surrounding you fades.", "dark aura", "faded dark aura"},
+    };
+    for (const auto &[line, first, second] : lines) {
+        const auto ended = parseCombatLine(QString::fromUtf8(line));
+        QVERIFY2(ended.has_value(), line);
+        QCOMPARE(ended->phase, CombatPhaseEnum::DOWN);
+        QCOMPARE(ended->detail, QString::fromUtf8(first));
+        const auto started = afterEffectOf(*ended);
+        QVERIFY2(started.has_value(), line);
+        QCOMPARE(started->kind, CombatKindEnum::AFFECT);
+        QCOMPARE(started->phase, CombatPhaseEnum::UP);
+        QCOMPARE(started->actor, QStringLiteral("you"));
+        QCOMPARE(started->detail, QString::fromUtf8(second));
+        QCOMPARE(started->text, ended->text);
+
+        CharAffectsTracker tracker;
+        CombatEvent up = *ended;
+        up.phase = CombatPhaseEnum::UP;
+        QVERIFY(tracker.receiveEvent(up, 100));
+        QVERIFY(tracker.receiveEvent(*ended, 200));
+        QVERIFY(tracker.receiveEvent(*started, 200));
+        QCOMPARE(tracker.affects().size(), size_t{1});
+        QCOMPARE(tracker.affects().front().name, QString::fromUtf8(second));
+        QCOMPARE(tracker.affects().front().since, std::optional<int64_t>{200});
+    }
+
+    for (const char *const line : {"You feel weaker.",
+                                   "You feel less winded.",
+                                   "Your muscles feel normal again.",
+                                   "You feel a surge of energy as you gain a second wind."}) {
+        const auto event = parseCombatLine(QString::fromUtf8(line));
+        QVERIFY2(event.has_value(), line);
+        QVERIFY2(!afterEffectOf(*event).has_value(), line);
+    }
+    CombatEvent other;
+    other.kind = CombatKindEnum::AFFECT;
+    other.phase = CombatPhaseEnum::DOWN;
+    other.actor = QStringLiteral("you");
+    other.detail = QStringLiteral("strength");
+    other.text = QStringLiteral("You feel less hasty.");
+    QVERIFY(!afterEffectOf(other).has_value());
+}
 
 void TestCombatLines::healStrengthTest()
 {

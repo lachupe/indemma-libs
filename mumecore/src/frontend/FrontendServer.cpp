@@ -514,22 +514,21 @@ void FrontendServer::handleFilter(Client &client, const GmcpMessage &msg)
 
 void FrontendServer::publishTerminal(const TerminalOutput &out)
 {
-    if (out.roomDescription.empty()) {
+    if (out.roomDescription.empty() && !out.stat) {
         publish(frontend_messages::makeTerminalOutput(out.source, out.text, out.goAhead));
         return;
     }
-    // A chunk with a room's description in it: whole for most, and built once more, without
-    // it, for the frontends that asked to be spared it.
+    // A chunk with a room's description in it, or a line of `stat`'s reply: whole for most, and
+    // without what a frontend's filter spares it for the others.
     const GmcpMessage whole = frontend_messages::makeTerminalOutput(out.source,
                                                                     out.text,
                                                                     out.goAhead);
-    frontend_messages::TerminalFilter sparing;
-    sparing.roomDescriptions = true;
-    const std::optional<GmcpMessage> spared = frontend_messages::makeTerminalOutput(out, sparing);
     for (Client &client : m_clients) {
-        if (!client.filter.roomDescriptions) {
+        const bool spares = (client.filter.roomDescriptions && !out.roomDescription.empty())
+                            || (client.filter.stat && out.stat);
+        if (!spares) {
             sendTo(client, whole);
-        } else if (spared.has_value()) {
+        } else if (const auto spared = frontend_messages::makeTerminalOutput(out, client.filter)) {
             sendTo(client, *spared);
         }
     }

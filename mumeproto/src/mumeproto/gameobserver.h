@@ -82,6 +82,9 @@ struct NODISCARD TerminalOutput final
     /// telnet client is sent them like the rest; a frontend may ask to be spared them
     /// (MMapper.Terminal.Filter).
     std::vector<TerminalSpan> roomDescription;
+    /// The chunk is a line of the reply to a `stat` the player typed (CharLinesTracker's STAT);
+    /// a frontend may ask to be spared it (MMapper.Terminal.Filter `stat`).
+    bool stat = false;
 };
 
 class NODISCARD GameObserver final
@@ -109,7 +112,8 @@ public:
     /// One event in a fight -- a blow, a flee, a bash, a cast starting or breaking -- read off
     /// a line of MUME's output. GMCP carries the state of a fight but none of its events, so
     /// these are recognised once, here, instead of by every frontend. Emitted after the line's
-    /// own terminal output.
+    /// own terminal output. A line that ends an effect and starts its after-effect gives two:
+    /// the end, then the start (afterEffectOf()).
     Signal2<CombatEvent> sig2_sentToUserCombat;
 
     /// One of MUME's weather or terrain lines, as WeatherLines reads it: lightning seen, thunder
@@ -249,6 +253,7 @@ private:
     {
         QString text;
         std::vector<TerminalSpan> roomDescription;
+        bool stat = false;
     };
     std::optional<PendingSpans> m_pendingSpans;
 
@@ -259,11 +264,13 @@ public:
     void observeSentToUser(const QString &ba);
     void observeSentToUserTerminal(SendToUserSourceEnum source, const QString &text, bool goAhead);
     /// Said by the parser just before it sends MUME's chunk `text` to the user: which parts of it
-    /// are a room's description. The next chunk of MUME's that reaches the terminal carries them
+    /// are a room's description, and whether it is a line of `stat`'s reply. The next chunk of MUME's that reaches the terminal carries them
     /// in sig2_sentToUserTerminal if it is that text; they are forgotten otherwise. This goes
     /// beside the output path and not through it, so that nothing between the parser and the
     /// user's telnet has to know of it.
-    void observeTerminalSpans(const QString &text, std::vector<TerminalSpan> roomDescription);
+    void observeTerminalSpans(const QString &text,
+                              std::vector<TerminalSpan> roomDescription,
+                              bool stat);
     void observeSentToUserGmcp(const GmcpMessage &m);
     void observeSentToUserXml(const XmlElement &element);
     void observeSentToUserCombat(const CombatEvent &event);

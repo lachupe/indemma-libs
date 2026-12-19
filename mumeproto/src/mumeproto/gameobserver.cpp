@@ -60,6 +60,7 @@ void GameObserver::observeSentToUserTerminal(const SendToUserSourceEnum source,
     if (source == SendToUserSourceEnum::FromMud && m_pendingSpans.has_value()) {
         if (m_pendingSpans->text == text) {
             out.roomDescription = std::move(m_pendingSpans->roomDescription);
+            out.stat = m_pendingSpans->stat;
         }
         m_pendingSpans.reset();
     }
@@ -67,9 +68,10 @@ void GameObserver::observeSentToUserTerminal(const SendToUserSourceEnum source,
 }
 
 void GameObserver::observeTerminalSpans(const QString &text,
-                                        std::vector<TerminalSpan> roomDescription)
+                                        std::vector<TerminalSpan> roomDescription,
+                                        const bool stat)
 {
-    m_pendingSpans = PendingSpans{text, std::move(roomDescription)};
+    m_pendingSpans = PendingSpans{text, std::move(roomDescription), stat};
 }
 
 void GameObserver::observeSentToUserGmcp(const GmcpMessage &m)
@@ -85,6 +87,9 @@ void GameObserver::observeSentToUserXml(const XmlElement &element)
 void GameObserver::observeSentToUserCombat(const CombatEvent &event)
 {
     sig2_sentToUserCombat.invoke(event);
+    if (const std::optional<CombatEvent> after = afterEffectOf(event)) {
+        sig2_sentToUserCombat.invoke(*after);
+    }
 }
 
 void GameObserver::observeWeatherLine(const WeatherLine &line)

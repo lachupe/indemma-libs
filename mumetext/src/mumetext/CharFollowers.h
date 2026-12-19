@@ -116,7 +116,17 @@ enum class NODISCARD FollowerLineEnum : uint8_t {
     /// on your own health."
     PROTECT_NONE,
     /// "You can only protect those in your group.": nothing changed.
-    PROTECT_DENIED
+    PROTECT_DENIED,
+    /// "You are now a member of Zalasta's group.": `name` leads the group the character joined.
+    GROUP_JOINED,
+    /// "Ugúlukk transfers group leadership to you.": the character leads; `name` led.
+    GROUP_LEAD_TO_YOU,
+    /// "You transfer group leadership to Tollin.": `name` leads.
+    GROUP_LEAD_GIVEN,
+    /// "You are no longer a member of the group!", "You leave the group.": no group.
+    GROUP_LEFT,
+    /// "Zet disbands her group.": `name`'s group is no more.
+    GROUP_DISBANDED
 };
 
 struct NODISCARD FollowerLine final
@@ -230,6 +240,21 @@ struct NODISCARD FollowLeader final
     bool you = false;
 };
 
+/// Who leads the group the character is in, as MUME's group sentences said it.
+struct NODISCARD GroupLeader final
+{
+    /// False after the character left the group or it was disbanded: nobody leads.
+    bool grouped = false;
+    /// The leader, label taken off; empty when `you` or not grouped.
+    QString name;
+    bool you = false;
+
+    NODISCARD bool operator==(const GroupLeader &other) const
+    {
+        return grouped == other.grouped && name == other.name && you == other.you;
+    }
+};
+
 /// One MMapper.Char.Followers: the followers after a change, and the answer to an order when
 /// that is what changed them.
 struct NODISCARD CharFollowers final
@@ -246,6 +271,8 @@ struct NODISCARD CharFollowers final
     QStringList players;
     /// Whom the character has said it will try to protect; unset until a line stated it.
     std::optional<QStringList> protecting;
+    /// Who leads the character's group by MUME's group sentences; unset until one was read.
+    std::optional<GroupLeader> groupLeader;
 };
 
 /// Who leads, by what `state` holds: the one followed; else the player's character when a
@@ -306,6 +333,7 @@ private:
     QString m_following;
     QStringList m_players;
     std::optional<QStringList> m_protecting;
+    std::optional<GroupLeader> m_groupLeader;
     /// "You will try to protect:" was read, and the names after it so far.
     bool m_protectListing = false;
     QStringList m_protectListed;
@@ -327,6 +355,7 @@ public:
     NODISCARD const QString &following() const { return m_following; }
     NODISCARD const QStringList &players() const { return m_players; }
     NODISCARD const std::optional<QStringList> &protecting() const { return m_protecting; }
+    NODISCARD const std::optional<GroupLeader> &groupLeader() const { return m_groupLeader; }
     /// For a new session, or when the character leaves the game.
     NODISCARD ResetSet resetsOn() const override
     {
@@ -360,6 +389,7 @@ private:
     NODISCARD std::optional<CharFollowers> readLine(const QString &line, int64_t now);
     /// Ends the list after "You will try to protect:", and says whether it changed anything.
     NODISCARD bool endProtectList();
+    NODISCARD std::optional<CharFollowers> setGroupLeader(GroupLeader leader);
     /// The followers as they are, with `reply`; those that left or died are dropped after.
     NODISCARD CharFollowers take(std::optional<FollowerReply> reply);
 };

@@ -133,6 +133,25 @@ const QRegularExpression g_youDead{QStringLiteral(R"(^You are dead!\s+Sorry\.\.\
 //                                                    `fol grayelf` :22832; 243 lines)
 //   You now follow a black sorcerer.                 log-2005.11.03-21.45.23.txt:5134
 //   You now follow Kazadoe (K).                      log-2005.12.12-16.09.18.txt:2077
+// The group, Indemma FEAT.681, from the census of keep/mume-logs (elvenrunes):
+//   You are now a member of Zalasta's group.          2015-01-28_Nasty-bns_Voiinskreiz.txt:314
+//   You are now a member of Ugúlukk (ugu)'s group.    2025-04-27_Warrens-Tower-Defense_Olugaar.txt:1067
+//   You are now a member of Oedipus' group.           2014-09-30_A-lot-to-learn..._Akra.txt:10284
+//   Ugúlukk transfers group leadership to you.        2025-04-27_Warrens-Tower-Defense_Olugaar.txt:5400
+//   You transfer group leadership to Czuscralaus (czu).
+//                                                     2024-01-06_No-hobwills-were-harmed-...:4879
+//   You are no longer a member of the group!          2025-04-27_Warrens-Tower-Defense_Olugaar.txt:1061
+//   Dytra disbands his group.                         2020-09-12_For-the-bored_Epictetus.txt:520
+//   Zet disbands her group.                           2014-11-16_Fights-at-SD_Saurum.txt:6479
+//   You leave the group.                              2014-09-30_A-lot-to-learn..._Akra.txt:7193
+const QRegularExpression g_groupJoined{
+    QStringLiteral(R"(^You are now a member of (?<w>.+?)(?:'s|') group\.$)")};
+const QRegularExpression g_groupLeadToYou{
+    QStringLiteral(R"(^(?<w>.+?) transfers group leadership to you\.$)")};
+const QRegularExpression g_groupLeadGiven{
+    QStringLiteral(R"(^You transfer group leadership to (?<w>.+?)\.$)")};
+const QRegularExpression g_groupDisbanded{
+    QStringLiteral(R"(^(?<w>.+?) disbands (?:his|her|its) group\.$)")};
 const QRegularExpression g_youFollow{QStringLiteral(R"(^You now follow (?<w>.+?)\.$)")};
 //   You stop following Zmej.                         log-2005.09.21-01.39.48.txt:29976 (after
 //                                                    `fol me`; 186 lines: 59 after a typed
@@ -384,7 +403,24 @@ std::optional<FollowerLine> parseFollowerLine(const QString &raw)
         return bare(L::PROTECT_DENIED);
     }
 
+    if (line == QStringLiteral("You are no longer a member of the group!")
+        || line == QStringLiteral("You leave the group.")) {
+        return bare(L::GROUP_LEFT);
+    }
+
     QRegularExpressionMatch m;
+    if ((m = g_groupJoined.match(line)).hasMatch()) {
+        return lineOf(L::GROUP_JOINED, m.captured(u"w"));
+    }
+    if ((m = g_groupLeadToYou.match(line)).hasMatch()) {
+        return lineOf(L::GROUP_LEAD_TO_YOU, m.captured(u"w"));
+    }
+    if ((m = g_groupLeadGiven.match(line)).hasMatch()) {
+        return lineOf(L::GROUP_LEAD_GIVEN, m.captured(u"w"));
+    }
+    if ((m = g_groupDisbanded.match(line)).hasMatch()) {
+        return lineOf(L::GROUP_DISBANDED, m.captured(u"w"));
+    }
     if ((m = g_lost.match(line)).hasMatch()) {
         return lineOf(L::LOST, m.captured(u"w"));
     }
@@ -483,6 +519,7 @@ CharFollowers lastingFollowers(const CharFollowers &change)
     result.following = change.following;
     result.players = change.players;
     result.protecting = change.protecting;
+    result.groupLeader = change.groupLeader;
     return result;
 }
 
@@ -617,9 +654,19 @@ CharFollowers CharFollowersTracker::take(std::optional<FollowerReply> reply)
     result.following = m_following;
     result.players = m_players;
     result.protecting = m_protecting;
+    result.groupLeader = m_groupLeader;
     m_followers.erase(std::remove_if(m_followers.begin(), m_followers.end(), ended),
                       m_followers.end());
     return result;
+}
+
+std::optional<CharFollowers> CharFollowersTracker::setGroupLeader(GroupLeader leader)
+{
+    if (m_groupLeader == leader) {
+        return std::nullopt;
+    }
+    m_groupLeader = std::move(leader);
+    return take(std::nullopt);
 }
 
 bool CharFollowersTracker::endProtectList()
@@ -788,6 +835,22 @@ std::optional<CharFollowers> CharFollowersTracker::readLine(const QString &text,
     case L::FOLLOW_DENIED:
     case L::PROTECT_DENIED:
         return std::nullopt;
+    case L::GROUP_JOINED:
+    case L::GROUP_LEAD_GIVEN:
+        if (isUnseen(line.name)) {
+            return std::nullopt;
+        }
+        return setGroupLeader(GroupLeader{true, line.name, false});
+    case L::GROUP_LEAD_TO_YOU:
+        return setGroupLeader(GroupLeader{true, QString{}, true});
+    case L::GROUP_LEFT:
+        return setGroupLeader(GroupLeader{});
+    case L::GROUP_DISBANDED:
+        if (m_groupLeader.has_value() && m_groupLeader->grouped
+            && (m_groupLeader->you || !sameName(m_groupLeader->name, line.name))) {
+            return std::nullopt;
+        }
+        return setGroupLeader(GroupLeader{});
     case L::PROTECT_LIST:
         m_protectListing = true;
         m_protectListed.clear();
@@ -1030,6 +1093,7 @@ void CharFollowersTracker::reset()
     m_following.clear();
     m_players.clear();
     m_protecting.reset();
+    m_groupLeader.reset();
     m_protectListing = false;
     m_protectListed.clear();
     m_pending.clear();

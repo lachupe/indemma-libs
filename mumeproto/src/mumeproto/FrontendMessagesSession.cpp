@@ -86,6 +86,12 @@ bool applyTerminalFilter(const GmcpMessage &msg, TerminalFilter &filter)
         }
         result.roomDescriptions = value.toBool();
     }
+    if (const QJsonValue value = obj.value("stat"); !value.isUndefined()) {
+        if (!value.isBool()) {
+            return false;
+        }
+        result.stat = value.toBool();
+    }
     filter = result;
     return true;
 }
@@ -94,6 +100,7 @@ GmcpMessage makeTerminalFilter(const TerminalFilter &filter)
 {
     QJsonObject obj;
     obj["roomDescriptions"] = filter.roomDescriptions;
+    obj["stat"] = filter.stat;
     return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_TERMINAL_FILTER, toGmcpJson(obj)};
 }
 
@@ -129,6 +136,9 @@ bool wantsTerminalHidden(const TerminalHidden &hidden, const TerminalFilter &fil
 std::optional<GmcpMessage> makeTerminalOutput(const TerminalOutput &out,
                                               const TerminalFilter &filter)
 {
+    if (filter.stat && out.stat) {
+        return std::nullopt;
+    }
     if (!filter.roomDescriptions || out.roomDescription.empty()) {
         return makeTerminalOutput(out.source, out.text, out.goAhead);
     }
@@ -179,7 +189,7 @@ GmcpMessage makeSessionState(const bool upstreamConnected,
     obj["itemCommands"] = 7;
     obj["trade"] = 1;
     obj["quiet"] = 1;
-    obj["hidden"] = 1;
+    obj["hidden"] = 2;
     obj["log"] = 1;
     QJsonArray packages;
     for (const char *name : g_sentPackages) {

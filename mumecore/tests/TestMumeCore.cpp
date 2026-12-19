@@ -138,6 +138,8 @@ int main()
     seen.take(core);
     check(seen.has("MMapper.Session.State", R"("role":"driving")"),
           "subscribing replays Session.State: the in-process frontend drives");
+    check(seen.has("MMapper.Session.State", R"("hidden":2)"),
+          "Session.State says hidden 2: the filter knows the key stat");
     check(seen.has("MMapper.Session.State", R"("upstream":"disconnected")"),
           "Session.State says MUME is not connected yet");
     check(seen.has("MMapper.Log.Rules"), "subscribing replays Log.Rules (the shipped defaults)");
@@ -249,6 +251,61 @@ int main()
           "a mushroom made here is MMapper.Room.Event create mushroom");
     check(seen.has("MMapper.Room.Contents", "A magic mushroom lies here."),
           "the mushroom joins Room.Contents without a look");
+    seen.clear();
+
+    // A typed `stat` (Indemma FEAT.679): with the filter's key `stat` set, its lines stay out
+    // of this frontend's terminal and MMapper.Char.Stat still comes; the prompt is sent.
+    core.sendFromFrontend("MMapper.Terminal.Filter", R"({"stat":true})");
+    seen.take(core);
+    check(seen.has("MMapper.Terminal.Filter", R"("stat":true)"), "the filter takes the key stat");
+    seen.clear();
+    const std::string statReply
+        = "OB: 60%, DB: 62%, PB: 60%, Armour: 66%. Wimpy: 120. Mood: wimpy.\r\n"
+          "Needed: 1,136,776 xp, 0 tp. Gold: 103. Alert: normal.\r\n"
+          "\r\n<prompt>* HP:Fine&gt;</prompt>"
+          + bytes({IAC, GA});
+    core.typeLine("stat");
+    std::ignore = core.takeToMud();
+    core.feedFromMud(statReply);
+    now += 400;
+    core.tick(now);
+    seen.take(core);
+    check(seen.has("MMapper.Char.Stat", R"("neededXp":1136776)"),
+          "a spared stat is still Char.Stat");
+    check(!seen.has("MMapper.Terminal.Output", "OB: 60%"), "its first line is not in the terminal");
+    check(!seen.has("MMapper.Terminal.Output", "Needed: 1,136,776"), "nor its second line");
+    check(seen.has("MMapper.Terminal.Output", "HP:Fine"), "the prompt after it is");
+    seen.clear();
+    core.sendFromFrontend("MMapper.Terminal.Filter", R"({"stat":false})");
+    seen.clear();
+    core.typeLine("stat");
+    std::ignore = core.takeToMud();
+    core.feedFromMud(statReply);
+    now += 400;
+    core.tick(now);
+    seen.take(core);
+    check(seen.has("MMapper.Terminal.Output", "OB: 60%"), "the key off: stat is in the terminal");
+    seen.clear();
+
+    // One line ends an effect and starts its after-effect (Indemma FEAT.677).
+    core.feedFromMud("As you drink the tea, your muscles begin to quiver and twitch.\r\n"
+                     "You feel less hasty.\r\n<prompt>* HP:Fine&gt;</prompt>"
+                     + bytes({IAC, GA}));
+    now += 400;
+    core.tick(now);
+    seen.take(core);
+    check(seen.has("MMapper.Combat.Event", R"("detail":"haste recovery")"),
+          "the haste's end starts haste recovery: a Combat.Event up");
+    check(seen.has("MMapper.Char.Affects", R"("name":"haste recovery")"),
+          "Char.Affects lists haste recovery after it");
+    seen.clear();
+
+    // Who leads the group, by MUME's sentence (Indemma FEAT.681).
+    core.feedFromMud("You are now a member of Zalasta's group.\r\n<prompt>* HP:Fine&gt;</prompt>"
+                     + bytes({IAC, GA}));
+    seen.take(core);
+    check(seen.has("MMapper.Char.Followers", R"("groupLeader":{"grouped":true,"name":"Zalasta")"),
+          "Char.Followers says Zalasta leads the group");
     seen.clear();
 
     // MUME closes; a second connection, compressed with MCCP.

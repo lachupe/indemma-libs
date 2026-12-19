@@ -220,7 +220,11 @@ NODISCARD GmcpMessage makeCharAffects(const std::vector<CharAffect> &affects);
 /// true}` when the character follows nobody and a player or a bound follower follows it (left
 /// out when nobody is known to lead), `"players": ["Budach"]` (the players that follow the
 /// character; always there) and `"protect": {"protecting": ["Kazadoe"]}` (whom the character
-/// said it will try to protect; left out until a line stated it). State:
+/// said it will try to protect; left out until a line stated it), `"groupLeader": {"grouped":
+/// true, "name": "Zalasta", "you": false}` (who leads the character's group by MUME's group
+/// sentences: `{"grouped": true, "you": true}` when the character leads, `{"grouped": false,
+/// "you": false}` after it left the group or the group was disbanded; left out until a group
+/// sentence was read). State:
 /// replayed as lastingFollowers() of the last sent -- without `reply` and without those that
 /// left or died. See CharFollowersTracker.
 NODISCARD GmcpMessage makeCharFollowers(const CharFollowers &followers);
@@ -278,15 +282,17 @@ struct NODISCARD TerminalFilter final
     /// The description paragraph of a room display. The name, the exits, who and what is there
     /// and everything else stay.
     bool roomDescriptions = false;
+    /// The lines of a typed `stat`'s reply (TerminalOutput::stat). MMapper.Char.Stat still comes.
+    bool stat = false;
 };
 
 /// Reads an MMapper.Terminal.Filter payload onto `filter`: an object whose known keys
-/// (`roomDescriptions`) are booleans; keys it does not have are left as they are, and keys not
+/// (`roomDescriptions`, `stat`) are booleans; keys it does not have are left as they are, and keys not
 /// known are ignored. False, with `filter` untouched, for anything else.
 NODISCARD bool applyTerminalFilter(const GmcpMessage &msg, TerminalFilter &filter);
 
 /// MMapper.Terminal.Filter -- the filter as it stands, sent back to the frontend that set it:
-/// `roomDescriptions`.
+/// `roomDescriptions` and `stat`.
 NODISCARD GmcpMessage makeTerminalFilter(const TerminalFilter &filter);
 
 /// "room.description", "char.level".
@@ -302,7 +308,8 @@ NODISCARD GmcpMessage makeTerminalHidden(const TerminalHidden &hidden);
 NODISCARD bool wantsTerminalHidden(const TerminalHidden &hidden, const TerminalFilter &filter);
 
 /// MMapper.Terminal.Output for a frontend with `filter`: the chunk without the parts the filter
-/// spares it. Nullopt when nothing is left of the chunk but its line end and colour, which
+/// spares it. Nullopt for a line of `stat`'s reply the filter spares, and when nothing is left
+/// of the chunk but its line end and colour, which
 /// would otherwise stand as an empty line where the description was. Without such parts, or
 /// with the filter off, it is the message makeTerminalOutput() below gives, byte for byte.
 NODISCARD std::optional<GmcpMessage> makeTerminalOutput(const TerminalOutput &out,
@@ -339,7 +346,7 @@ using mumeproto::MapIdentity;
 /// `trade` is the version of the trade operations MMapper.Trade.Request runs (CommandRunner),
 /// 1 today, and `quiet` the version of the quiet command, MMapper.Input.Quiet, 1 as well: a
 /// frontend that finds no `quiet` is talking to an MMapper without it. `hidden` is the version
-/// of MMapper.Terminal.Filter and MMapper.Terminal.Hidden, 1 too. `viewer` is MUME's
+/// of MMapper.Terminal.Filter and MMapper.Terminal.Hidden: 2 since the filter's key `stat`. `viewer` is MUME's
 /// `change viewer` setting as far as MMapper knows it: "external", "simple", "off" or "unknown"
 /// (CommandRunner::viewerState()).
 ///

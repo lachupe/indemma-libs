@@ -3,7 +3,7 @@
     "payload": {
         "echo": true,
         "game": "playing",
-        "hidden": 1,
+        "hidden": 2,
         "itemCommands": 7,
         "log": 1,
         "packages": [

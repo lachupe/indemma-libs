@@ -339,6 +339,13 @@ GmcpMessage makeCharFollowers(const CharFollowers &followers)
         who["you"] = leader->you;
         obj["leader"] = who;
     }
+    if (followers.groupLeader.has_value()) {
+        QJsonObject group;
+        group["grouped"] = followers.groupLeader->grouped;
+        putText(group, "name", followers.groupLeader->name);
+        group["you"] = followers.groupLeader->you;
+        obj["groupLeader"] = group;
+    }
     obj["players"] = QJsonArray::fromStringList(followers.players);
     if (followers.protecting.has_value()) {
         QJsonObject protect;

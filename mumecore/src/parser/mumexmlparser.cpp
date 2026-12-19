@@ -355,9 +355,21 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         if (chunk.captured) {
             m_observer.observeQuietLine(chunk.plain);
         }
+        // The character's figures: `stat`'s block, `score`'s line, `info`'s sheet and its burden
+        // line, read before the line goes out, so that the terminal knows a line of `stat`'s
+        // reply (MMapper.Terminal.Filter `stat`). Published below, in their place among the
+        // readers. Read whoever sent the command -- the player, an alias, or a frontend asking
+        // quietly.
+        CharReplies charReplies;
+        CharLineKindEnum charLineKind = CharLineKindEnum::NONE;
+        if (!isGoAhead) {
+            charReplies = m_charTracker.receiveLine(chunk.plain);
+            charLineKind = m_charTracker.lastLineKind();
+        }
         if (!chunk.hidden) {
-            if (!m_descriptionSpans.empty()) {
-                m_observer.observeTerminalSpans(m_lineToUser, m_descriptionSpans);
+            const bool statLine = charLineKind == CharLineKindEnum::STAT;
+            if (!m_descriptionSpans.empty() || statLine) {
+                m_observer.observeTerminalSpans(m_lineToUser, m_descriptionSpans, statLine);
             }
             sendToUser(SendToUserSourceEnum::FromMud, m_lineToUser, isGoAhead);
         }
@@ -487,11 +499,8 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                 m_observer.observeItemEvent(*item);
                 facts.tags.insert(LineTagEnum::ITEM);
             }
-            // The character's figures: `stat`'s block, `score`'s line, `info`'s sheet and its
-            // burden line. Read whoever sent the command -- the player, an alias, or a frontend
-            // asking quietly -- and left in the terminal as they are.
-            publishCharReplies(m_charTracker.receiveLine(plain));
-            switch (m_charTracker.lastLineKind()) {
+            publishCharReplies(charReplies);
+            switch (charLineKind) {
             case CharLineKindEnum::STAT:
                 facts.tags.insert(LineTagEnum::STAT);
                 break;
