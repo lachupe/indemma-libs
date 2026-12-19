@@ -44,6 +44,12 @@ NODISCARD QString trimmedWithoutTwiddlers(const QString &line);
 /// that are laid out in columns.
 NODISCARD QString rawLine(const QString &line);
 
+/// Whether a cleaned line is a rule drawn under a table's heading or between its groups: at least
+/// `minLength` dashes and nothing else. MUME draws it in ASCII ("-----") or, since December 2026
+/// in `prac`, in box-drawing characters ("─────", U+2500); FIX.1269 found the second one leaking
+/// into the Log because a reader knew only the first.
+NODISCARD bool isRule(const QString &text, qsizetype minLength);
+
 /// "1,136,776" or "-45" as a number; nullopt when it is not one.
 NODISCARD std::optional<int64_t> toNumber(QString digits);
 

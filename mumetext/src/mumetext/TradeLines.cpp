@@ -263,7 +263,6 @@ const QRegularExpression g_listRowFor{QStringLiteral(R"(^(\d+)\. (.+) for (.+?)\
 const QRegularExpression g_listRowPlain{QStringLiteral(R"(^(\d+)\. (.+?)\.?$)")};
 // What starts a row (as opposed to the line MUME wrapped one onto).
 const QRegularExpression g_listRowStart{QStringLiteral(R"(^\d+\. )")};
-const QRegularExpression g_listSeparator{QStringLiteral(R"(^-{3,}$)")};
 const QRegularExpression g_brackets{QStringLiteral(R"(^(.*?)\s*\(([^()]*)\)$)")};
 const QRegularExpression g_dealMiss{QStringLiteral(R"(^There is no such thing for sale\.$)")};
 const QRegularExpression g_boughtLine{QStringLiteral(R"(^You now have (.+?)\.$)")};
@@ -316,7 +315,6 @@ const QRegularExpression g_teacherRow{
 // a level 2 warrior's quiet `prac` was answered whole and no table was read from it).
 const QRegularExpression g_skillsHeader{
     QStringLiteral(R"(^Skill(?:\s*/\s*Spell)?\s+Knowledge\s+Difficulty\b)")};
-const QRegularExpression g_rule{QStringLiteral(R"(^-{5,}$)")};
 const QRegularExpression g_columns{QStringLiteral(R"(\s{2,})")};
 const QRegularExpression g_practised{QStringLiteral(
     R"(^You took (\S+) out of (\S+) sessions? in this (?:skill|spell)\. Your knowledge is now (-?\d+)%\.$)")};
@@ -862,7 +860,7 @@ bool TradeLinesTracker::readTableLine(const QString &raw, const QString &text)
             }
             return true;
         }
-        if (g_listSeparator.match(text).hasMatch()) {
+        if (line_text::isRule(text, 3)) {
             markOwnLine(raw);
             m_listGroup += 1;
             return true;
@@ -946,7 +944,7 @@ bool TradeLinesTracker::readTableLine(const QString &raw, const QString &text)
             }
             return true;
         }
-        if (g_rule.match(text).hasMatch()) {
+        if (line_text::isRule(text, 5)) {
             markOwnLine(raw);
             return true;
         }

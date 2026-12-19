@@ -70,6 +70,19 @@ QString rawLine(const QString &line)
     return text;
 }
 
+bool isRule(const QString &text, const qsizetype minLength)
+{
+    if (text.isEmpty() || text.size() < minLength) {
+        return false;
+    }
+    for (const QChar c : text) {
+        if (c != QLatin1Char('-') && c != QChar(0x2500) && c != QChar(0x2501)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 std::optional<int64_t> toNumber(QString digits)
 {
     digits.remove(QLatin1Char(','));

@@ -1058,6 +1058,61 @@ void TestTradeLines::charSkillsNoSpellsTest()
     QVERIFY(!s.rows[6].mana.has_value());
 }
 
+void TestTradeLines::charSkillsBoxRuleTest()
+{
+    // Indemma's live session of 2026-12-18 at the ranger in Bree (FIX.1269,
+    // captures/live/all-2026-12-18-223451.log:4074-4090): MUME drew the rule under the heading in
+    // box-drawing characters (U+2500). The reader knew only "-----", so the rule was not the
+    // table's line and went to the Log alone, between two of the ranger's says.
+    const char *const lines[] = {
+        "You have -1 practice sessions left.",
+        "",
+        "Skill             Knowledge  Difficulty  Class",
+        "\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500"
+        "\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500"
+        "\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500",
+        "Bandage           Bad        Easy        None",
+        "Climb             Bad        Very easy   None",
+        "Swim              Average    Very easy   None",
+        "Wilderness        Poor       Normal      None",
+        "Bash              Average    Hard        Warrior",
+        "Endurance         Poor       Very hard   Warrior",
+        "Parry             Fair       Normal      Warrior",
+        "Slashing weapons  Fair       Normal      Warrior",
+        "",
+    };
+    TradeLinesTracker tracker;
+    tracker.receiveCommand(QStringLiteral("prac"));
+    TradeReplies r;
+    for (const char *const line : lines) {
+        const QString text = QString::fromUtf8(line);
+        r.append(tracker.receiveLine(text));
+        if (!text.trimmed().isEmpty()) {
+            QCOMPARE(tracker.lastLineKind(), TradeLineKindEnum::GUILD);
+        }
+    }
+    r.append(tracker.receivePrompt());
+    QCOMPARE(r.skills.size(), size_t{1});
+    const CharSkills &s = r.skills.front();
+    QCOMPARE(s.sessionsLeft, std::optional<int64_t>{-1});
+    QVERIFY(s.complete);
+    QCOMPARE(s.rows.size(), size_t{8});
+    QCOMPARE(s.rows[0].name, QStringLiteral("Bandage"));
+    QCOMPARE(s.rows[7].name, QStringLiteral("Slashing weapons"));
+
+    // The same rule between a shop list's groups (changed: the separator of shopListTest drawn in
+    // box-drawing characters).
+    TradeLinesTracker shop;
+    shop.receiveCommand(QStringLiteral("list"));
+    for (const char *const line : {"You can buy:",
+                                   "",
+                                   " 470. forty-one blood-encrusted helms (flawless, new) up to 4 gold 17 silver."}) {
+        std::ignore = shop.receiveLine(QString::fromUtf8(line));
+    }
+    std::ignore = shop.receiveLine(QString(5, QChar(0x2500)));
+    QCOMPARE(shop.lastLineKind(), TradeLineKindEnum::SHOP);
+}
+
 void TestTradeLines::charSkillsPagedTest()
 {
     // elvenrunes 2020-12-30_..._Aquator.txt:1716-1747, cut at 73% and continued.

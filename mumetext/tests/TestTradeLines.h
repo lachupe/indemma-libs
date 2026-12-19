@@ -33,6 +33,7 @@ private Q_SLOTS:
     static void charSkillsPagedTest();
     static void charSkillsOwnLogTest();
     static void charSkillsNoSpellsTest();
+    static void charSkillsBoxRuleTest();
     static void innOfferTest();
     static void trophiesTest();
     static void trophiesFramedTest();
