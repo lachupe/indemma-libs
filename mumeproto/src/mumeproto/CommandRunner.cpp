@@ -101,6 +101,7 @@ GmcpMessage makeTradeOperation(const TradeOperationState &state)
     obj["steps"] = state.steps;
     obj["reason"] = state.reason;
     obj["text"] = QJsonArray::fromStringList(state.text);
+    obj["unanswered"] = state.unanswered;
     const QByteArray json = QJsonDocument{obj}.toJson(QJsonDocument::Compact);
     return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_TRADE_OPERATION,
                        GmcpJson{QString::fromUtf8(json)}};
@@ -184,12 +185,12 @@ CommandRunner::CommandRunner(GameObserver &observer,
 
     // The readers' packages, kept for the step whose reply is being read.
     m_observer.sig2_shopList.connect(m_lifetime, [this](const ShopList &list) {
-        if (m_op.has_value() && m_op->replying) {
+        if (reading()) {
             m_op->list = list;
         }
     });
     m_observer.sig2_shopDeal.connect(m_lifetime, [this](const ShopDeal &deal) {
-        if (m_op.has_value() && m_op->replying) {
+        if (reading()) {
             m_op->deal = deal;
         }
     });
@@ -197,12 +198,12 @@ CommandRunner::CommandRunner(GameObserver &observer,
         if (teacher.sessionsLeft.has_value()) {
             m_lastSessionsLeft = teacher.sessionsLeft;
         }
-        if (m_op.has_value() && m_op->replying) {
+        if (reading()) {
             m_op->teacher = teacher;
         }
     });
     m_observer.sig2_guildPractised.connect(m_lifetime, [this](const GuildPractised &practised) {
-        if (m_op.has_value() && m_op->replying) {
+        if (reading()) {
             m_op->practised = practised;
         }
     });
@@ -210,17 +211,17 @@ CommandRunner::CommandRunner(GameObserver &observer,
         if (skills.sessionsLeft.has_value()) {
             m_lastSessionsLeft = skills.sessionsLeft;
         }
-        if (m_op.has_value() && m_op->replying) {
+        if (reading()) {
             m_op->skills = true;
         }
     });
     m_observer.sig2_innOffer.connect(m_lifetime, [this](const InnOffer &offer) {
-        if (m_op.has_value() && m_op->replying) {
+        if (reading()) {
             m_op->offer = offer;
         }
     });
     m_observer.sig2_charTrophies.connect(m_lifetime, [this](const CharTrophies &) {
-        if (m_op.has_value() && m_op->replying) {
+        if (reading()) {
             m_op->trophies = true;
         }
     });
@@ -552,7 +553,9 @@ void CommandRunner::startStep()
     Operation &op = *m_op;
     ++op.state.step;
     op.replying = false;
+    op.ahead = 0;
     op.deadline = now() + STEP_TIMEOUT_MS;
+    op.unclearText.clear();
     op.stepText.clear();
     op.stepLines = 0;
     op.lastPercent = -1;
@@ -625,11 +628,7 @@ void CommandRunner::finish(const TradeStatusEnum status, const QString &reason, 
     const bool reply = op.kind == KindEnum::SHOP_VALUE || op.kind == KindEnum::SHOP_MEND
                        || op.kind == KindEnum::SHOP_RESIZE;
     if (reply && status == TradeStatusEnum::DONE) {
-        // The keeper's words, matched to this request by its id, before the operation is done.
-        ShopDeal deal = readKeeperReply(op.kind == KindEnum::SHOP_VALUE  ? ShopDealKindEnum::VALUE
-                                        : op.kind == KindEnum::SHOP_MEND ? ShopDealKindEnum::MEND
-                                                                         : ShopDealKindEnum::RESIZE,
-                                        op.stepText);
+        ShopDeal deal = keeperReply(op);
         deal.item = op.item;
         deal.request = op.state.id;
         m_publish(frontend_messages::makeShopDeal(deal));
@@ -642,6 +641,9 @@ void CommandRunner::finish(const TradeStatusEnum status, const QString &reason, 
 
 void CommandRunner::abort(const QString &reason)
 {
+    if (m_op.has_value()) {
+        m_op->state.unanswered = true;
+    }
     finish(TradeStatusEnum::STOPPED, reason, true);
 }
 
@@ -653,6 +655,7 @@ void CommandRunner::cancel(const QString &id)
     if (m_pagerOpen && m_pagerOwned) {
         submit(QStringLiteral("q"), SentEnum::QUIT);
     }
+    m_op->state.unanswered = true;
     finish(TradeStatusEnum::CANCELLED, QStringLiteral("cancelled"), false);
 }
 
@@ -681,14 +684,59 @@ void CommandRunner::expire()
     if (m_pagerOpen && m_pagerOwned) {
         submit(QStringLiteral("q"), SentEnum::QUIT);
     }
-    finish(TradeStatusEnum::FAILED, QStringLiteral("timeout"), true);
+    Operation &op = *m_op;
+    if (op.kind == KindEnum::QUIET || !op.replying) {
+        finish(TradeStatusEnum::FAILED, QStringLiteral("timeout"), true);
+        return;
+    }
+    op.state.unanswered = true;
+    op.stepText = (op.unclearText + op.stepText).mid(0, MAX_TEXT_LINES);
+    if (changesPossessions(op.kind)) {
+        finish(TradeStatusEnum::STOPPED, QStringLiteral("no clear answer"), true);
+    } else {
+        finish(TradeStatusEnum::FAILED,
+               op.unclearText.isEmpty() ? QStringLiteral("timeout") : QStringLiteral("no reply"),
+               true);
+    }
+}
+
+bool CommandRunner::changesPossessions(const KindEnum kind)
+{
+    switch (kind) {
+    case KindEnum::SHOP_BUY:
+    case KindEnum::SHOP_SELL:
+    case KindEnum::SHOP_MEND:
+    case KindEnum::SHOP_RESIZE:
+    case KindEnum::GUILD_PRACTISE:
+    case KindEnum::INN_RENT:
+    case KindEnum::INN_RETIRE:
+        return true;
+    case KindEnum::SHOP_LIST:
+    case KindEnum::SHOP_VALUE:
+    case KindEnum::GUILD_LIST:
+    case KindEnum::INN_OFFER:
+    case KindEnum::CHAR_TROPHIES:
+    case KindEnum::QUIET:
+        break;
+    }
+    return false;
+}
+
+ShopDeal CommandRunner::keeperReply(const Operation &op)
+{
+    return readKeeperReply(op.kind == KindEnum::SHOP_VALUE  ? ShopDealKindEnum::VALUE
+                           : op.kind == KindEnum::SHOP_MEND ? ShopDealKindEnum::MEND
+                                                            : ShopDealKindEnum::RESIZE,
+                           op.stepText);
 }
 
 void CommandRunner::onSentToMud(const QString &raw)
 {
     const QString line = chompLine(raw);
-    // Whoever sent it, the first line after a pager is its answer, and has no prompt of its
-    // own; every other line has one to come.
+    if (now() - m_lastActivityAt >= QUIET_IDLE_MS) {
+        m_owed = 0;
+    }
+    const int ahead = m_owed;
     if (!m_pagerOpen) {
         ++m_owed;
     }
@@ -703,7 +751,6 @@ void CommandRunner::onSentToMud(const QString &raw)
         const Sent sent = m_sent.front();
         m_sent.pop_front();
         if (sent.kind == SentEnum::STEP && m_op.has_value() && m_op->serial == sent.serial) {
-            // The step's command has reached MUME: what comes back now is its reply.
             m_op->replying = true;
             m_op->deadline = now() + STEP_TIMEOUT_MS;
             if (m_op->kind == KindEnum::QUIET) {
@@ -717,6 +764,8 @@ void CommandRunner::onSentToMud(const QString &raw)
                 }
                 // From here on the parser keeps the reply from the terminal.
                 m_observer.observeQuietCommand(QuietCommandEnum::BEGIN);
+            } else {
+                m_op->ahead = ahead;
             }
         }
         return;
@@ -739,7 +788,7 @@ void CommandRunner::onSentToMud(const QString &raw)
 
 void CommandRunner::onLine(const QString &chunk)
 {
-    if (!m_op.has_value() || !m_op->replying) {
+    if (!reading()) {
         return;
     }
     QString plain = chunk;
@@ -782,8 +831,7 @@ void CommandRunner::onPager(const PagerLine &pager)
     m_atPrompt = false;
     // A quiet command owns the pager the parser hid and no other: one the player sees is in a
     // reply of the player's.
-    m_pagerOwned = m_op.has_value() && m_op->replying
-                   && (m_op->kind != KindEnum::QUIET || pager.hidden);
+    m_pagerOwned = reading() && (m_op->kind != KindEnum::QUIET || pager.hidden);
     if (!m_pagerOwned) {
         return; // The player's reply: the player's pager.
     }
@@ -883,19 +931,13 @@ CommandRunner::Outcome CommandRunner::judge() const
         }
         break;
     case KindEnum::INN_RENT:
-        // Done when the character leaves the game (sig2_gameStateChanged); a reply without it
-        // is a rent that did not happen.
-        if (op.stepLines > 0) {
-            return {OutcomeEnum::FAILED, QStringLiteral("not rented")};
-        }
         break;
     case KindEnum::INN_RETIRE:
-        if (op.state.step == 1) {
-            if (op.offer.has_value() && op.offer->retireAsksRepeat) {
+        if (op.state.step == 1 && op.offer.has_value()) {
+            if (op.offer->retireAsksRepeat) {
                 return {OutcomeEnum::NEXT, {}};
             }
-        } else if (op.stepLines > 0) {
-            return {OutcomeEnum::FAILED, QStringLiteral("not rented")};
+            return {OutcomeEnum::FAILED, QStringLiteral("no reply")};
         }
         break;
     case KindEnum::CHAR_TROPHIES:
@@ -906,14 +948,12 @@ CommandRunner::Outcome CommandRunner::judge() const
     case KindEnum::SHOP_VALUE:
     case KindEnum::SHOP_MEND:
     case KindEnum::SHOP_RESIZE:
-        // The keeper closed or has no such thing: refused. Any other reply is the answer, its
-        // words as said; whether a mend or resize happened is for the purse and inventory to show.
         if (op.deal.has_value()
             && (op.deal->kind == ShopDealKindEnum::CLOSED
                 || op.deal->kind == ShopDealKindEnum::MISS)) {
             return {OutcomeEnum::REFUSED, dealRefusal(*op.deal)};
         }
-        if (op.stepLines > 0) {
+        if (!keeperReply(op).keeper.isEmpty()) {
             return {OutcomeEnum::DONE, {}};
         }
         break;
@@ -929,12 +969,7 @@ CommandRunner::Outcome CommandRunner::judge() const
         return {OutcomeEnum::FAILED, QStringLiteral("no reply")};
     }
 
-    // No recognised reply. A prompt before any line of the reply was already on its way when
-    // the command went; the step waits for the next one.
-    if (op.stepLines == 0) {
-        return {OutcomeEnum::WAIT, {}};
-    }
-    return {OutcomeEnum::FAILED, QStringLiteral("no reply")};
+    return {OutcomeEnum::WAIT, {}};
 }
 
 void CommandRunner::onPrompt()
@@ -946,11 +981,21 @@ void CommandRunner::onPrompt()
         --m_owed;
     }
 
-    if (m_op.has_value() && m_op->replying) {
+    if (m_op.has_value() && m_op->replying && m_op->ahead > 0) {
+        if (--m_op->ahead == 0) {
+            m_op->deadline = now() + STEP_TIMEOUT_MS;
+        }
+    } else if (reading()) {
         const Outcome outcome = judge();
         Operation &op = *m_op;
         switch (outcome.kind) {
         case OutcomeEnum::WAIT:
+            if (op.kind != KindEnum::QUIET) {
+                op.unclearText = (op.unclearText + op.stepText).mid(0, MAX_TEXT_LINES);
+                op.stepText.clear();
+                op.stepLines = 0;
+                op.linesSincePager = 0;
+            }
             break;
         case OutcomeEnum::NEXT: {
             if (op.sessionsLeft.has_value()) {

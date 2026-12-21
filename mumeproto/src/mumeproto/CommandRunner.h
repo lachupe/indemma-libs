@@ -46,6 +46,7 @@ struct NODISCARD TradeOperationState final
     int steps = 0;
     QString reason;
     QStringList text;
+    bool unanswered = false;
 };
 
 /// MMapper.Trade.Operation for `state`.
@@ -83,7 +84,7 @@ NODISCARD GmcpMessage makeQuietHidden(const QuietReplyState &state);
 /// the idle test, the pager and the timeouts. Runs the short conversations with MUME that
 /// MMapper.Trade.Request asks for: sends each
 /// step's command through the driving frontend's input path, answers MUME's pager for its own
-/// replies, judges each step at the next real prompt by the readers' packages (TradeLines),
+/// replies, judges each step at real prompts by the readers' packages (TradeLines),
 /// and publishes MMapper.Trade.Operation. One operation at a time overall.
 ///
 /// The quiet command, MMapper.Input.Quiet, is run here as well, since it shares everything that
@@ -169,8 +170,6 @@ private:
         INN_RENT,
         INN_RETIRE,
         CHAR_TROPHIES,
-        /// `value`, `mend`, `resize <item>`: done at the prompt after the reply, which goes out as
-        /// one MMapper.Shop.Deal with the request's id (readKeeperReply()).
         SHOP_VALUE,
         SHOP_MEND,
         SHOP_RESIZE,
@@ -210,8 +209,9 @@ private:
 
         /// Its current step's command has reached MUME, and its reply is being read.
         bool replying = false;
+        int ahead = 0;
         int64_t deadline = 0;
-        /// Plain lines of the current step's reply, and how many.
+        QStringList unclearText;
         QStringList stepText;
         int stepLines = 0;
         /// The pager of the current step's reply.
@@ -326,6 +326,12 @@ private:
     void onLine(const QString &text);
     void onQuietLine(const QString &line);
     NODISCARD bool quiet() const { return m_op.has_value() && m_op->kind == KindEnum::QUIET; }
+    NODISCARD bool reading() const
+    {
+        return m_op.has_value() && m_op->replying && m_op->ahead == 0;
+    }
+    NODISCARD static bool changesPossessions(KindEnum kind);
+    NODISCARD static ShopDeal keeperReply(const Operation &op);
     NODISCARD bool idle() const;
     void maybeSetViewer();
     void resetConnection();
