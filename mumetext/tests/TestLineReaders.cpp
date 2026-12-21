@@ -297,6 +297,15 @@ void TestLineReaders::sharedCleanersTest()
     QCOMPARE(line_text::cleanedForItems(QStringLiteral("\\a gold ring")),
              QStringLiteral("a gold ring"));
     QCOMPARE(line_text::rawLine(QStringLiteral("\x1b[1ma   b\r\n")), QStringLiteral("a   b"));
+    QCOMPARE(line_text::plainOf(
+                 QStringLiteral("see \x1b]8;;https://mume.org\x1b\\the site\x1b]8;;\x1b\\.")),
+             QStringLiteral("see the site."));
+    QCOMPARE(line_text::plainOf(QStringLiteral("a \x1b]0;title\ab")), QStringLiteral("a b"));
+    QCOMPARE(line_text::plainOf(QString::fromUtf8(
+                 "Bilbo tells you \u2018it\u2019s \u201Cme\u201D \u2013 \u2022\u2019")),
+             QStringLiteral("Bilbo tells you 'it's \"me\" - *'"));
+    QCOMPARE(line_text::plainOf(QString::fromUtf8("L\u00f3rien \u2500")),
+             QString::fromUtf8("L\u00f3rien \u2500"));
     QCOMPARE(line_text::toNumber(QStringLiteral("1,136,776")).value_or(-1), int64_t{1136776});
     QVERIFY(!line_text::toNumber(QStringLiteral("many")).has_value());
     QVERIFY(line_text::isItemLine(QStringLiteral("a gold ring")));

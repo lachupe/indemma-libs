@@ -27,7 +27,8 @@ NODISCARD QString tagNameOf(const QString &tagBody)
 
 void XmlElementTracker::receiveTag(const QString &rawTagBody)
 {
-    const QString tagBody = rawTagBody.trimmed();
+    QString tagBody = rawTagBody.trimmed();
+    mumetext::text::foldTypographyInPlace(tagBody);
     if (tagBody.isEmpty()) {
         return;
     }
@@ -49,13 +50,15 @@ void XmlElementTracker::receiveTag(const QString &rawTagBody)
     }
 }
 
-void XmlElementTracker::receiveText(const QString &text)
+void XmlElementTracker::receiveText(const QString &rawText)
 {
-    if (text.isEmpty() || m_open.empty()) {
+    if (rawText.isEmpty() || m_open.empty()) {
         // Text outside every tag belongs to no element. It still reaches the user through
         // the ordinary terminal stream.
         return;
     }
+    QString text = rawText;
+    mumetext::text::foldTypographyInPlace(text);
     // Appended to every open element rather than folded in when a child closes, so that an
     // element's text is complete the moment it is handed over, children included.
     for (XmlElement &element : m_open) {

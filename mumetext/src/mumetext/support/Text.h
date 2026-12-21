@@ -16,6 +16,7 @@ namespace mumetext::text {
 
 /// MUME's ANSI colour marks taken out (MMapper's ParserUtils::removeAnsiMarksInPlace).
 QString &removeAnsiMarksInPlace(QString &str);
+QString &foldTypographyInPlace(QString &str);
 NODISCARD std::string toStdStringUtf8(const QString &qs);
 NODISCARD QString toQStringUtf8(std::string_view sv);
 /// ' ', \t, \n, \v, \f or \r.

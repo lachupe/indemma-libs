@@ -24,6 +24,7 @@
 #include "mumetext/LineTags.h"
 #include "mumetext/LineText.h"
 
+#include <algorithm>
 #include <cctype>
 #include <list>
 #include <optional>
@@ -200,7 +201,8 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
     m_lineFlags.remove(LineFlagEnum::NONE);
 
     std::string_view utf8 = mmqt::toStdStringViewRaw(data.line.getQByteArray());
-    charset::foreach_codepoint_utf8(utf8, [this](const char32_t c) {
+    // Don't transliterate: this text is shown to the user, and map data is sanitized separately.
+    charset::foreach_codepoint_utf8_unfriendly(utf8, [this](const char32_t c) {
         if (m_readingTag) {
             if (c == char_consts::C_GREATER_THAN) {
                 // send tag
@@ -798,7 +800,32 @@ bool MumeXmlParser::element(const QString &line)
 
     // The attributes of this tag are parsed by parseXmlAttributes(), which
     // XmlElementTracker feeds to the frontend. The room state machine below has never
-    // needed them, so nothing is parsed here.
+    // needed them, so only <link>'s are parsed here.
+
+    // <link href="...">text</link> is passed on to the user as an OSC 8 hyperlink.
+    if (line == "/link") {
+        m_lineToUser.append(QStringLiteral("\x1B]8;;\x1B\\"));
+        return true;
+    }
+    if (line == "link" || line.startsWith("link ")) {
+        for (const auto &[key, value] : parseXmlAttributes(line)) {
+            if (key != "href") {
+                continue;
+            }
+            const auto latin1 = QString::fromLatin1(value.data(),
+                                                    static_cast<qsizetype>(value.size()));
+            const QString href = entities::decode(entities::EncodedString{latin1});
+            // URLs are printable ASCII (RFC 3986); this also keeps C0/C1 controls out of the OSC.
+            const bool isPrintableAscii = std::all_of(href.begin(), href.end(), [](const QChar qc) {
+                return qc.unicode() > 0x20 && qc.unicode() < 0x7F;
+            });
+            if (!href.isEmpty() && isPrintableAscii) {
+                m_lineToUser.append(QStringLiteral("\x1B]8;;") + href + QStringLiteral("\x1B\\"));
+            }
+            break;
+        }
+        return true;
+    }
 
     switch (m_xmlMode) {
     case XmlModeEnum::NONE:

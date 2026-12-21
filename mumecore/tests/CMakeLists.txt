@@ -73,6 +73,8 @@ add_test(NAME TestParser COMMAND TestParser)
 set(proxy_SRCS
     ../src/proxy/GmcpUtils.cpp
     ../src/proxy/GmcpUtils.h
+    ../src/proxy/NewEnviron.cpp
+    ../src/proxy/NewEnviron.h
     ../src/proxy/telnetfilter.cpp
     ../src/proxy/telnetfilter.h
      )

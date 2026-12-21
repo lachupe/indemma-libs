@@ -377,6 +377,11 @@ void Proxy::allocUserTelnet()
             // forwarded (to mud)
             getMudTelnet().onRelayTermType(bytes);
         }
+        void virt_onRelayNewEnvironFromUserToMud(const TelnetNewEnvironBytes &bytes) final
+        {
+            // forwarded (to mud)
+            getMudTelnet().onRelayNewEnviron(bytes);
+        }
     };
 
     auto &pipe = getPipeline();
@@ -485,6 +490,12 @@ void Proxy::allocMudTelnet()
         {
             // forwarded (to user)
             getUserTelnet().onSendMSSPToUser(bytes);
+        }
+
+        void virt_onRelayNewEnvironFromMudToUser(const TelnetNewEnvironBytes &bytes) final
+        {
+            // forwarded (to user)
+            getUserTelnet().onRelayNewEnvironRequest(bytes);
         }
 
         void virt_onTryCharLogin() final
@@ -602,10 +613,13 @@ void Proxy::allocParser()
             // The text after a prompt, or a prompt at the end of a line, starts on a line of its
             // own (PromptNewlines; tests/TestProxy.cpp).
             const bool isMissingNewline = m_newlines.isMissingNewline(isPrompt, isTwiddler, s);
+            const bool overwritesPrompt = m_newlines.overwritesPrompt(isPrompt, s, m_lastPrompt);
             if (isMissingNewline) {
                 // add the missing newline.
-                getUserTelnet().onSendToUser(string_consts::S_NEWLINE, false);
-                // Mirror it so that observers see the same stream the user telnet saw.
+                if (!overwritesPrompt) {
+                    getUserTelnet().onSendToUser(string_consts::S_NEWLINE, false);
+                }
+                // Observers have no line to overwrite, so they get the newline in either case.
                 getGameObserver().observeSentToUserTerminal(SendToUserSourceEnum::FromMMapper,
                                                             string_consts::S_NEWLINE,
                                                             false);

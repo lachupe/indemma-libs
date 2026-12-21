@@ -8,6 +8,8 @@
 
 #include <QByteArray>
 #include <QObject>
+#include <QSet>
+#include <QString>
 
 struct NODISCARD UserTelnetOutputs
 {
@@ -29,6 +31,10 @@ public:
     {
         virt_onRelayTermTypeFromUserToMud(bytes);
     }
+    void onRelayNewEnvironFromUserToMud(const TelnetNewEnvironBytes &bytes)
+    {
+        virt_onRelayNewEnvironFromUserToMud(bytes);
+    }
 
 private:
     virtual void virt_onAnalyzeUserStream(const RawBytes &, bool) = 0;
@@ -36,6 +42,7 @@ private:
     virtual void virt_onRelayGmcpFromUserToMud(const GmcpMessage &) = 0;
     virtual void virt_onRelayNawsFromUserToMud(int, int) = 0;
     virtual void virt_onRelayTermTypeFromUserToMud(const TelnetTermTypeBytes &) = 0;
+    virtual void virt_onRelayNewEnvironFromUserToMud(const TelnetNewEnvironBytes &) = 0;
 };
 
 class NODISCARD UserTelnet final : public AbstractTelnet
@@ -50,6 +57,9 @@ private:
         GmcpModuleSet modules;
     } m_gmcp{};
 
+    /** Comm.Channel channels the user's client enabled itself */
+    QSet<QString> m_commChannels;
+
 private:
     UserTelnetOutputs &m_outputs;
 
@@ -62,6 +72,7 @@ private:
     void virt_sendToMapper(const RawBytes &data, bool goAhead) final;
     void virt_receiveGmcpMessage(const GmcpMessage &) final;
     void virt_receiveTerminalType(const TelnetTermTypeBytes &) final;
+    void virt_receiveNewEnviron(const TelnetNewEnvironBytes &) final;
     void virt_receiveWindowSize(int, int) final;
     void virt_sendRawData(const TelnetIacBytes &data) final;
 
@@ -78,4 +89,5 @@ public:
     void onRelayEchoMode(bool);
     void onGmcpToUser(const GmcpMessage &);
     void onSendMSSPToUser(const TelnetMsspBytes &);
+    void onRelayNewEnvironRequest(const TelnetNewEnvironBytes &);
 };

@@ -299,6 +299,20 @@ Merging upstream `origin/master` (`7cc85eec`) gives **47 conflicts: 33 modify/de
 `connectionlistener.{h,cpp}`, `proxy.{h,cpp}`): the third cut touched only files that already
 conflicted. (Before the second cut: 45; the fork's own `mume3d` branch: 2.)
 
+### Upstream carried by hand: 26.12 (2026-12-21)
+
+The libraries have no common history with MMapper any more, so upstream's changes are carried file by file. The core holds
+upstream up to `4e53da7b` (v26.12.0 and the commits after it, from `7cc85eec`). Next time start from
+`git log 4e53da7b..origin/master` in the fork.
+
+- Carried: `global/{AnsiTextUtils,JsonDoc,parserutils}`, `proxy/{AbstractTelnet,MudTelnet,UserTelnet,TaggedBytes,GmcpUtils,NewEnviron,proxy}`,
+  the `<link>` hyperlinks and the untouched typography in `parser/mumexmlparser.cpp`, the season names in `mumemoment`, glm's CMake file.
+- Not carried, the core has no such code: the map and its loading, the settings window and `ConfigEnums`, QtKeychain, `_set season`, `thread_utils`.
+- Upstream no longer folds MUME's typographic quotes and dashes to ASCII before parsing. The readers still match ASCII, so
+  `text::foldTypographyInPlace` folds them for the readers only; the terminal gets MUME's own characters.
+- `FrontendSession` answers a NEW-ENVIRON request with nothing defined. It announces no `OSC_HYPERLINKS`: a frontend shows a
+  link's words only, so MUME should go on printing the address.
+
 ## What the GDExtension step needs from this
 
 - **Threading**: one thread. Make the `MumeCore` on the thread that will call it (Godot's main

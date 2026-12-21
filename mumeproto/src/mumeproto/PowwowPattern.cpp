@@ -3,6 +3,8 @@
 
 #include "PowwowPattern.h"
 
+#include "mumetext/support/Text.h"
+
 #include <algorithm>
 
 namespace mumeproto {
@@ -50,7 +52,8 @@ PowwowPattern PowwowPattern::compile(const QString &text)
         if ((c == QLatin1Char('$') || c == QLatin1Char('&')) && at + 1 < size
             && isSlotDigit(text[at + 1])) {
             const int slot = text[at + 1].digitValue();
-            if (std::find(out.m_slotOrder.begin(), out.m_slotOrder.end(), slot) != out.m_slotOrder.end()) {
+            if (std::find(out.m_slotOrder.begin(), out.m_slotOrder.end(), slot)
+                != out.m_slotOrder.end()) {
                 out.m_error = QStringLiteral("%1%2 stands twice").arg(c).arg(slot);
                 out.m_slotOrder.clear();
                 return out;
@@ -153,6 +156,7 @@ std::optional<PowwowCaptures> PowwowPattern::captures(const QString &line,
 QString cleanLine(const QString &plain)
 {
     QString line = plain;
+    mumetext::text::foldTypographyInPlace(line);
     line.remove(QLatin1Char('\r'));
     line = line.trimmed();
     if (line.isEmpty()) {

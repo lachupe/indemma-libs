@@ -42,6 +42,7 @@ constexpr char SE = '\xf0';
 constexpr char GA = '\xf9';
 constexpr char GMCP = '\xc9';
 constexpr char COMPRESS2 = '\x56';
+constexpr char NEW_ENVIRON = '\x27';
 
 std::string bytes(std::initializer_list<char> list)
 {
@@ -306,6 +307,52 @@ int main()
     seen.take(core);
     check(seen.has("MMapper.Char.Followers", R"("groupLeader":{"grouped":true,"name":"Zalasta")"),
           "Char.Followers says Zalasta leads the group");
+    seen.clear();
+
+    core.sendFromFrontend("Core.Supports.Add", R"(["Comm.Channel 1","MMapper.Xml 1"])");
+    std::ignore = core.takeToMud();
+    core.feedFromMud(gmcp(R"(Comm.Channel.List [{"name":"tells"},{"name":"tales"}])"));
+    const std::string enables = core.takeToMud();
+    check(contains(enables, gmcp(R"(Comm.Channel.Enable "tells")"))
+              && contains(enables, gmcp(R"(Comm.Channel.Enable "tales")")),
+          "every channel MUME lists is enabled");
+    core.feedFromMud(gmcp(R"(Comm.Channel.Text {"channel":"tells","talker":"Bilbo","text":"hi"})"));
+    seen.take(core);
+    check(seen.has("Comm.Channel.Text", R"("talker":"Bilbo")"),
+          "an enabled channel's text reaches the frontend");
+    seen.clear();
+
+    core.feedFromMud(bytes({IAC, DO, NEW_ENVIRON}));
+    check(contains(core.takeToMud(), bytes({IAC, WILL, NEW_ENVIRON})), "NEW-ENVIRON is agreed to");
+    core.feedFromMud(bytes({IAC, SB, NEW_ENVIRON, 1, IAC, SE}));
+    check(core.takeToMud() == bytes({IAC, SB, NEW_ENVIRON, 0, IAC, SE}),
+          "a NEW-ENVIRON request for everything is answered with nothing defined");
+    core.feedFromMud(bytes({IAC, SB, NEW_ENVIRON, 1, 0}) + "MTTS" + bytes({IAC, SE}));
+    check(core.takeToMud() == bytes({IAC, SB, NEW_ENVIRON, 0, 0}) + "MTTS" + bytes({IAC, SE}),
+          "a NEW-ENVIRON request for one variable is answered with that variable undefined");
+
+    core.feedFromMud("Read <link href=\"https://mume.org/news\">the news</link> now.\r\n");
+    core.feedFromMud("<tell>Bilbo tells you \xe2\x80\x98it\xe2\x80\x99s me\xe2\x80\x99</tell>\r\n");
+    now += 400;
+    core.tick(now);
+    seen.take(core);
+    check(seen.has("MMapper.Terminal.Output", R"(\u001b]8;;https://mume.org/news\u001b\\the news)"),
+          "MUME's link is an OSC 8 hyperlink in the terminal");
+    check(seen.has("MMapper.Log.Line", "Read the news now."), "the Log's line has no escape in it");
+    check(seen.has("MMapper.Terminal.Output", "\xe2\x80\x98it\xe2\x80\x99s me"),
+          "the terminal keeps MUME's typographic quotes");
+    check(seen.has("MMapper.Xml.Element", "Bilbo tells you 'it's me'"),
+          "the readers see them as ASCII quotes");
+    seen.clear();
+
+    core.feedFromMud("<prompt>* HP:Fine&gt;</prompt>" + bytes({IAC, GA}));
+    seen.clear();
+    std::ignore = core.takePackages();
+    core.feedFromMud("\r\x1b[KYou flee head over heels.\r\n");
+    seen.take(core);
+    check(!seen.packages.empty() && seen.packages.front().name == "MMapper.Terminal.Output"
+              && contains(seen.packages.front().json, R"("text":"\n")"),
+          "text that overwrites a prompt still starts on a line of its own for a frontend");
     seen.clear();
 
     // MUME closes; a second connection, compressed with MCCP.

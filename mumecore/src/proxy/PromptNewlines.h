@@ -40,6 +40,33 @@ public:
         return !sv.empty() && sv.front() == char_consts::C_NEWLINE;
     }
 
+    NODISCARD static bool startsWithEraseLine(const QStringView sv)
+    {
+        return sv.startsWith(u"\x1b[K") || sv.startsWith(u"\x1b[0K");
+    }
+
+    NODISCARD bool overwritesPrompt(const bool isPrompt,
+                                    const QStringView s,
+                                    QStringView lastPrompt) const
+    {
+        if (!m_wasPrompt) {
+            return false;
+        }
+        const auto isOverwrite = [](const QChar c) {
+            return c == char_consts::C_CARRIAGE_RETURN || c == char_consts::C_BACKSPACE;
+        };
+        if (startsWithEraseLine(s)
+            || (!s.isEmpty() && isOverwrite(s.front()) && !startsWithNewline(s))) {
+            return true;
+        }
+        while (!lastPrompt.empty() && lastPrompt.back() == char_consts::C_NUL) {
+            lastPrompt.chop(1);
+        }
+        return !lastPrompt.empty()
+               && (lastPrompt.back() == char_consts::C_CARRIAGE_RETURN
+                   || (isPrompt && isOverwrite(lastPrompt.back())));
+    }
+
     // The logic may be incomplete; expect more bugs here.
     NODISCARD bool isMissingNewline(const bool isPrompt,
                                     const bool isTwiddler,
