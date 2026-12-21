@@ -982,9 +982,7 @@ void CommandRunner::onPrompt()
     }
 
     if (m_op.has_value() && m_op->replying && m_op->ahead > 0) {
-        if (--m_op->ahead == 0) {
-            m_op->deadline = now() + STEP_TIMEOUT_MS;
-        }
+        --m_op->ahead;
     } else if (reading()) {
         const Outcome outcome = judge();
         Operation &op = *m_op;

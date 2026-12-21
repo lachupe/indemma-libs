@@ -131,7 +131,7 @@ public:
     using NowFn = std::function<int64_t()>;
     using ChangedFn = std::function<void()>;
 
-    static constexpr int64_t STEP_TIMEOUT_MS = 15000;
+    static constexpr int64_t STEP_TIMEOUT_MS = 5000;
     /// How often a running operation checks its time (expire()), four times a second.
     static constexpr int PACING_MS = 250;
     /// A quiet command's reply: from its reaching MUME, and from each pager answer.
