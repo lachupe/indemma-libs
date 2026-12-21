@@ -24,4 +24,5 @@ private Q_SLOTS:
     static void gmcpCommChannelTest();
     static void telnetFilterTest();
     static void newEnvironTest();
+    static void coreTimerFaultTest();
 };

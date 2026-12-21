@@ -63,6 +63,33 @@ NODISCARD const char *getOrdinalSuffix(const int day)
     }
 }
 
+NODISCARD int hourOfDay(const QString &hour, const QString &half)
+{
+    const int shown = hour.toInt();
+    if (shown < 1 || shown > MUME_HOURS_PER_DAY / 2) {
+        return -1;
+    }
+    return shown % (MUME_HOURS_PER_DAY / 2) + (half == "pm" ? MUME_HOURS_PER_DAY / 2 : 0);
+}
+
+NODISCARD int minuteOfHour(const QString &minute)
+{
+    bool ok = false;
+    const int shown = minute.toInt(&ok);
+    return ok ? shown : -1;
+}
+
+NODISCARD bool isMumeTime(
+    const int year, const int month, const int day, const int hour, const int minute)
+{
+    const auto within = [](const int value, const int lo, const int hi) {
+        return value >= lo && value < hi;
+    };
+    return within(year, MUME_START_YEAR, MUME_END_YEAR) && within(month, 0, MUME_MONTHS_PER_YEAR)
+           && within(day, 0, MUME_DAYS_PER_MONTH) && within(hour, 0, MUME_HOURS_PER_DAY)
+           && within(minute, 0, MUME_MINUTES_PER_HOUR);
+}
+
 } // namespace
 
 namespace mmqt {
@@ -162,34 +189,25 @@ void MumeClock::parseMumeTime(const QString &mumeTime, const int64_t secsSinceEp
     int month = 0;
     int year = MUME_START_YEAR;
     int weekDay = -1;
+    MumeClockPrecisionEnum precision = m_precision;
 
     if (mumeTime.front().isDigit()) {
         // 3 pm on Highday, the 18th of Halimath, year 3030 of the Third Age.
         static const QRegularExpression rx(
-            R"(^(\d+)(?::\d{2})?\W*(am|pm) on (\w+), the (\d+).{2} of (\w+), year (\d+) of the Third Age.$)");
+            R"(^(\d+)(?::[0-5]\d)?\W*(am|pm) on (\w+), the (\d+).{2} of (\w+), year (\d+) of the Third Age.$)");
         auto match = rx.match(mumeTime);
         if (!match.hasMatch()) {
             return;
         }
-        hour = match.captured(1).toInt();
-        if (match.captured(2).front() == 'p') {
-            // pm
-            if (hour != 12) {
-                // add 12 if not noon
-                hour += 12;
-            }
-        } else if (hour == 12) {
-            // midnight
-            hour = 0;
-        }
+        hour = hourOfDay(match.captured(1), match.captured(2));
         const QString cap3 = match.captured(3);
         weekDay = getMumeWeekday(cap3);
         day = match.captured(4).toInt() - 1;
         const QString cap5 = match.captured(5);
         month = getMumeMonth(cap5);
         year = match.captured(6).toInt();
-        if (m_precision <= MumeClockPrecisionEnum::DAY) {
-            m_precision = MumeClockPrecisionEnum::HOUR;
+        if (precision <= MumeClockPrecisionEnum::DAY) {
+            precision = MumeClockPrecisionEnum::HOUR;
         }
 
     } else {
@@ -207,10 +225,16 @@ void MumeClock::parseMumeTime(const QString &mumeTime, const int64_t secsSinceEp
         const QString cap3 = match.captured(3);
         month = getMumeMonth(cap3);
         year = match.captured(4).toInt();
-        if (m_precision <= MumeClockPrecisionEnum::UNSET) {
-            m_precision = MumeClockPrecisionEnum::DAY;
+        if (precision <= MumeClockPrecisionEnum::UNSET) {
+            precision = MumeClockPrecisionEnum::DAY;
         }
     }
+
+    if (!isMumeTime(year, month, day, hour, minute)) {
+        log("Ignored a 'time' output that is no time of MUME");
+        return;
+    }
+    m_precision = precision;
 
     // Update last sync timestamp
     setLastSyncEpoch(secsSinceEpoch);
@@ -349,21 +373,15 @@ void MumeClock::parseClockTime(const QString &clockTime, const int64_t secsSince
         return;
     }
 
-    int hour = match.captured(1).toInt();
-    int minute = match.captured(2).toInt();
-    if (match.captured(3).front() == 'p') {
-        // pm
-        if (hour != 12) {
-            // add 12 if not noon
-            hour += 12;
-        }
-    } else if (hour == 12) {
-        // midnight
-        hour = 0;
-    }
+    const int hour = hourOfDay(match.captured(1), match.captured(3));
+    const int minute = minuteOfHour(match.captured(2));
 
-    m_precision = MumeClockPrecisionEnum::MINUTE;
     auto moment = MumeMoment::sinceMumeEpoch(secsSinceEpoch - m_mumeStartEpoch);
+    if (!isMumeTime(moment.year, moment.month, moment.day, hour, minute)) {
+        log("Ignored a clock that shows no time of MUME");
+        return;
+    }
+    m_precision = MumeClockPrecisionEnum::MINUTE;
     moment.minute = minute;
     moment.hour = hour;
     const int64_t newStartEpoch = secsSinceEpoch - moment.toSeconds();

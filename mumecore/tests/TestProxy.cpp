@@ -3,6 +3,7 @@
 
 #include "TestProxy.h"
 
+#include "../src/global/CoreTimer.h"
 #include "../src/global/TextUtils.h"
 #include "../src/proxy/GmcpUtils.h"
 #include "../src/proxy/NewEnviron.h"
@@ -11,6 +12,7 @@
 #include "mumeproto/GmcpMessage.h"
 #include "mumeproto/GmcpModule.h"
 
+#include <stdexcept>
 
 #include <QDebug>
 #include <QtTest/QtTest>
@@ -286,6 +288,18 @@ void TestProxy::newEnvironTest()
     QCOMPARE(empty.size(), size_t{2});
     QCOMPARE(empty[0].value, std::optional<QByteArray>{QByteArray{}});
     QVERIFY(!empty[1].value.has_value());
+}
+
+void TestProxy::coreTimerFaultTest()
+{
+    int fired = 0;
+    core_timers::advanceTo(1000);
+    CoreTimer::singleShot(1, nullptr, []() { throw std::runtime_error("a handler that fails"); });
+    CoreTimer::singleShot(2, nullptr, [&fired]() { ++fired; });
+    QVERIFY_THROWS_EXCEPTION(std::runtime_error, core_timers::advanceTo(1010));
+    QCOMPARE(fired, 0);
+    core_timers::advanceTo(1020);
+    QCOMPARE(fired, 1);
 }
 
 QTEST_MAIN(TestProxy)

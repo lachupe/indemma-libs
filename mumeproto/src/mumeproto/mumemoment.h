@@ -12,6 +12,7 @@
 #include <QString>
 
 static constexpr const int MUME_START_YEAR = 2850;
+static constexpr const int MUME_END_YEAR = 4100;
 
 static constexpr const int MUME_MINUTES_PER_HOUR = 60;
 static constexpr const int MUME_HOURS_PER_DAY = 24;
