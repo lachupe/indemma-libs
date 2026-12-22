@@ -123,6 +123,16 @@ public:
         }
         return found;
     }
+    [[nodiscard]] int find(const std::string_view name, const std::string_view needle) const
+    {
+        for (size_t at = 0; at < m_packages.size(); ++at) {
+            if (m_packages[at].name == name
+                && m_packages[at].json.find(needle) != std::string::npos) {
+                return static_cast<int>(at);
+            }
+        }
+        return -1;
+    }
     [[nodiscard]] bool has(const std::string_view name, const std::string_view needle = {}) const
     {
         return count(name, needle) > 0;

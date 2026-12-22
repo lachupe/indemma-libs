@@ -329,6 +329,20 @@ void colouredTellInQuietTest()
           "and the reply holds the answer alone");
 }
 
+void roomInQuietTest()
+{
+    Game game;
+    check(!game.request("MMapper.Input.Quiet", R"({"id":"q","text":"score"})").empty(),
+          "a hidden read goes out before a move");
+    game.feed("Bob leads you north.\r\n"
+              "<room><name>Common Room</name>\r\n<description>A fire burns.\r\n</description>"
+              "<exits>Exits: north.\r\n</exits></room>"
+              + PROMPT);
+    const int name = game.find("MMapper.Terminal.Output", "Common Room");
+    const int exits = game.find("MMapper.Terminal.Output", "Exits:");
+    check(name >= 0 && exits > name, "a room shown during it has its exits after its name");
+}
+
 } // namespace
 
 int main()
@@ -341,6 +355,7 @@ int main()
     unclosedTest();
     quietTest();
     colouredTellInQuietTest();
+    roomInQuietTest();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

@@ -199,6 +199,13 @@ void MumeXmlParser::forgetRoom()
     m_eventReady = false;
 }
 
+void MumeXmlParser::sendRoomExits(const std::string &text)
+{
+    m_chunkFrame.hold(QString{}, QuietTrafficEnum::OTHER, [this, text](bool) {
+        sendToUser(SendToUserSourceEnum::SimulatedOutput, text);
+    });
+}
+
 void MumeXmlParser::publishItemCommands()
 {
     for (const auto &command : m_itemCommands.takeReady()) {
@@ -1077,7 +1084,7 @@ bool MumeXmlParser::element(const QString &line)
                     if (!m_lineFlags.isSnoop()) {
                         std::ostringstream os;
                         parseExits(os);
-                        sendToUser(SendToUserSourceEnum::SimulatedOutput, os.str());
+                        sendRoomExits(os.str());
                         m_exitsReady = true;
                     }
                     m_lineFlags.remove(LineFlagEnum::EXITS);

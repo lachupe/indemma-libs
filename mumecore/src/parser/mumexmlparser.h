@@ -158,6 +158,7 @@ private:
     void resetReaders(ResetReason reason);
     void forgetMarkup();
     void forgetRoom();
+    void sendRoomExits(const std::string &text);
     /// Tells the GameObserver of the item commands that began or ended.
     void publishItemCommands();
     NODISCARD QString characters(QString &ch);
