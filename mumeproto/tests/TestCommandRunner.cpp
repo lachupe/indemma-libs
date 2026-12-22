@@ -1647,6 +1647,14 @@ void TestCommandRunner::quietSpamTest_data()
             + QStringList{"The lamp-lighter looks tired.", "", "@prompt"})
         << QStringList{"|", "@prompt"} << QStringList{"examine lamp-lighter done 1"}
         << QStringList{};
+    QTest::newRow("a fight line inside examine")
+        << QStringList{"@ask examine lamp-lighter",
+                       "The lamp-lighter looks tired.",
+                       "@unsure A black wolf hits your arm.",
+                       "",
+                       "@prompt"}
+        << QStringList{"A black wolf hits your arm.", "", "@prompt"}
+        << QStringList{"examine lamp-lighter done 1"} << QStringList{};
     QTest::newRow("line inside stat") << QStringList{"@ask stat",
                                                      oneLine,
                                                      twoLine,
@@ -1732,6 +1740,8 @@ void TestCommandRunner::quietSpamTest()
             mume.pager(rest.toInt());
         } else if (step.startsWith(QStringLiteral("@status "))) {
             mume.status(rest.section(QLatin1Char(' '), 0, 0), rest.section(QLatin1Char(' '), 1));
+        } else if (step.startsWith(QStringLiteral("@unsure "))) {
+            mume.chunk(false, rest + QStringLiteral("\n"), QuietTrafficEnum::UNSURE);
         } else if (step == QStringLiteral("@prompt")) {
             mume.prompt();
         } else if (step == QStringLiteral("@spinner")) {

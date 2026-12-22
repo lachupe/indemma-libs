@@ -3,6 +3,7 @@
 
 #include "XmlElement.h"
 
+#include "LineText.h"
 #include "support/Text.h"
 
 #include <functional>
@@ -86,6 +87,11 @@ std::string_view to_string_view(const XmlCategoryEnum category)
     return "unknown";
 }
 
+QString plainTextOf(const XmlElement &element)
+{
+    return line_text::plainOf(element.text).trimmed();
+}
+
 namespace {
 
 /// A direction as MUME writes it in prose or in a `dir` attribute, in its canonical lowercase
@@ -113,10 +119,11 @@ NODISCARD std::string directionWord(const QString &word)
 void blankNames(const XmlElement &element, QString &text)
 {
     for (const XmlElement &child : element.children) {
-        if (toXmlCategory(child.tag) == XmlCategoryEnum::ENTITY && !child.text.isEmpty()) {
-            const qsizetype at = text.indexOf(child.text);
+        const QString name = plainTextOf(child);
+        if (toXmlCategory(child.tag) == XmlCategoryEnum::ENTITY && !name.isEmpty()) {
+            const qsizetype at = text.indexOf(name);
             if (at >= 0) {
-                text.replace(at, child.text.length(), QString(child.text.length(), QChar{' '}));
+                text.replace(at, name.length(), QString(name.length(), QChar{' '}));
             }
             continue;
         }
@@ -151,7 +158,7 @@ std::string deriveMovementDirection(const XmlElement &element)
         return {};
     }
 
-    QString text = element.text;
+    QString text = plainTextOf(element);
     blankNames(element, text);
     std::string found;
     QString word;
@@ -235,7 +242,7 @@ NODISCARD QRegularExpressionMatch matchMoverLine(const XmlElement &element)
     if (element.tag != XmlTagEnum::MOVE_IN && element.tag != XmlTagEnum::MOVE_OUT) {
         return {};
     }
-    return g_moverLine.match(element.text.trimmed());
+    return g_moverLine.match(plainTextOf(element));
 }
 
 } // namespace
@@ -298,9 +305,10 @@ void completeMovementElement(XmlElement &element)
         // Whether MUME tagged the one the line is about: the first name in it opens the line.
         // A tagged mount further on ("... riding <character>a warg</character>.") is not them.
         const XmlElement *const tagged = firstName(element);
-        const bool subjectTagged = tagged != nullptr && !withoutLeadingStar(tagged->text).isEmpty()
-                                   && withoutLeadingStar(element.text)
-                                          .startsWith(withoutLeadingStar(tagged->text));
+        const QString subject = tagged == nullptr ? QString{}
+                                                  : withoutLeadingStar(plainTextOf(*tagged));
+        const bool subjectTagged = !subject.isEmpty()
+                                   && withoutLeadingStar(plainTextOf(element)).startsWith(subject);
         if (!subjectTagged) {
             const QString name = readMoverName(element);
             if (!name.isEmpty()) {

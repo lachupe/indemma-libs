@@ -309,6 +309,26 @@ void quietTest()
     check(!game.has("MMapper.Char.Needs"), "and no fact");
 }
 
+void colouredTellInQuietTest()
+{
+    Game game;
+    check(!game.request("MMapper.Input.Quiet", R"({"id":"q","text":"examine ranger"})").empty(),
+          "a hidden examine goes out");
+    game.feed("The ranger looks tired.\r\n"
+              "<tell>\x1b[32mA \x1b[1myoung ranger\x1b[0;32m tells you 'hi'\x1b[0m</tell>\r\n"
+              "The ranger is in an excellent condition.\r\n\r\n"
+              + PROMPT);
+    check(game.has("MMapper.Terminal.Output", "tells you 'hi'"),
+          "a coloured tell inside the answer is shown");
+    check(!game.has("MMapper.Terminal.Output", "looks tired")
+              && !game.has("MMapper.Terminal.Output", "excellent condition"),
+          "the answer around it is not");
+    check(game.has("MMapper.Input.Reply", R"("status":"done")")
+              && game.has("MMapper.Input.Reply", "excellent condition")
+              && !game.has("MMapper.Input.Reply", "tells you"),
+          "and the reply holds the answer alone");
+}
+
 } // namespace
 
 int main()
@@ -320,6 +340,7 @@ int main()
     listingTest();
     unclosedTest();
     quietTest();
+    colouredTellInQuietTest();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

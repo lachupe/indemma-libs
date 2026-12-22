@@ -63,6 +63,9 @@ void FrontendReplayState::holdContainer(const QString &key, const GmcpMessage &m
                                  m_containers.end(),
                                  [&key](const auto &entry) { return entry.first == key; });
     if (it != m_containers.end()) {
+        if (FrontendReplayCache::takesAway(msg, it->second)) {
+            return;
+        }
         m_containers.erase(it);
     }
     m_containers.emplace_back(key, msg);

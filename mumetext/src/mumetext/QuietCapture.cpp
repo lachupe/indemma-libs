@@ -134,7 +134,7 @@ QuietTrafficEnum quietTrafficOf(const bool inRoom,
         if (!marksOther(xml.tag)) {
             continue;
         }
-        const QString text = xml.text.trimmed();
+        const QString text = plainTextOf(xml);
         if (toXmlCategory(xml.tag) == XmlCategoryEnum::ROOM
             || (!text.isEmpty() && !line.isEmpty() && text.contains(line))) {
             return QuietTrafficEnum::OTHER;
@@ -306,10 +306,8 @@ void QuietCapture::judgeText(const bool repeatedPager)
     if (unasked) {
         return;
     }
-    bool started = m_replied;
     for (Held &held : m_held) {
-        started = started || held.kind == HeldEnum::TEXT;
-        held.answer = started && (held.kind == HeldEnum::TEXT || held.kind == HeldEnum::UNSURE);
+        held.answer = held.kind == HeldEnum::TEXT;
     }
 }
 

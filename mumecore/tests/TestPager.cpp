@@ -28,6 +28,10 @@ const std::string STAT = "OB: 60%, DB: 62%, PB: 60%, Armour: 66%. Wimpy: 120. Mo
                          "- armour\r\n";
 const std::string STAT_REST = "- shield\r\n- strength\r\n";
 
+const std::string SHEET = "Offensive Bonus: 60%, Dodging Bonus: 62%, Parrying Bonus: 60%.\r\n"
+                          "You are speaking Westron.\r\n";
+const std::string EFFECTS = "\r\nYou are subjected to the following temporary effects:\r\n";
+
 void equipmentTest()
 {
     Game game;
@@ -103,6 +107,55 @@ void quitTest()
     check(game.count("MMapper.Char.Inventory") == 1 && game.count("MMapper.Char.Equipment") == 0
               && !game.has("MMapper.Char.Inventory", R"("complete")"),
           "the next listing knows nothing of it");
+}
+
+void replayTest()
+{
+    Game game;
+    game.type("equipment");
+    game.feed(WORN + WORN_REST + "\r\n" + PROMPT);
+    game.type("look in 2.pouch");
+    game.feed("pouch (used) :\r\na gold ring\r\na loaf of bread\r\n\r\n" + PROMPT);
+    game.type("info");
+    game.feed(SHEET + EFFECTS + "- depression\r\n\r\n" + PROMPT);
+    game.type("equipment");
+    game.feed(WORN + "\r\n" + PAGER);
+    game.type("q");
+    game.feed("\r\n" + PROMPT);
+    game.type("look in 2.pouch");
+    game.feed("pouch (used) :\r\na gold ring\r\n\r\n" + PAGER);
+    game.type("q");
+    game.feed("\r\n" + PROMPT);
+    game.type("info");
+    game.feed(SHEET + "\r\n" + PAGER);
+    game.type("q");
+    game.feed("\r\n" + PROMPT);
+    game.attach();
+    check(game.count("MMapper.Char.Equipment") == 1
+              && game.has("MMapper.Char.Equipment", "small pouch")
+              && !game.has("MMapper.Char.Equipment", R"("complete")"),
+          "a late client is told the whole equipment, not the cut one");
+    check(game.count("MMapper.Char.Container") == 1
+              && game.has("MMapper.Char.Container", "a loaf of bread"),
+          "and the whole container");
+    check(game.has("MMapper.Char.Score", "depression")
+              && !game.has("MMapper.Char.Score", R"("complete")"),
+          "and a sheet that lost nothing to the cut one");
+
+    Game cut;
+    cut.type("info");
+    cut.feed(SHEET + "\r\n" + PAGER);
+    cut.type("q");
+    cut.feed("\r\n" + PROMPT);
+    cut.attach();
+    check(cut.has("MMapper.Char.Score", R"("complete":false)"),
+          "with nothing better, the cut sheet");
+    cut.type("info");
+    cut.feed(SHEET + EFFECTS + "- depression\r\n\r\n" + PROMPT);
+    cut.attach();
+    check(cut.has("MMapper.Char.Score", "depression")
+              && !cut.has("MMapper.Char.Score", R"("complete")"),
+          "until a whole one comes");
 }
 
 void statTest()
@@ -480,6 +533,7 @@ void peekShownAgainTest()
 int main()
 {
     equipmentTest();
+    replayTest();
     plainTest();
     quitTest();
     statTest();

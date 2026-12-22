@@ -437,6 +437,9 @@ void TestXmlElements::moverNameTest()
 
     // A line of another shape, and other tags, get nothing.
     QCOMPARE(moverOf("<move_out>Something vanishes.</move_out>"), QStringLiteral("<none>"));
+    QCOMPARE(moverOf(
+                 "<move_out>\x1b[36mA \x1b[1mgrey wolf\x1b[0;36m leaves north.\x1b[0m</move_out>"),
+             moverOf("<move_out>A grey wolf leaves north.</move_out>"));
     QCOMPARE(moverOf("<tell>Gandalf leaves north.</tell>"), QStringLiteral("<none>"));
     QCOMPARE(moverOf("<movement dir=north/>"), QStringLiteral("<none>"));
     XmlElement hit;

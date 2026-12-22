@@ -631,21 +631,21 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         }
         // The group's channel: a <tell> to the group.
         if (xml.tag == XmlTagEnum::TELL) {
-            if (const auto group = parseGroupTell(line_text::plainOf(xml.text).trimmed())) {
+            if (const auto group = parseGroupTell(plainTextOf(xml))) {
                 m_observer.observeCommGroup(*group);
             }
         }
         // The socials and emotes of others, which MUME marks and the social table names.
         if (xml.tag == XmlTagEnum::SOCIAL) {
             for (const QString &socialLine :
-                 line_text::plainOf(xml.text).split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+                 plainTextOf(xml).split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
                 if (const auto social = parseSocialLine(socialLine)) {
                     m_observer.observeRoomSocial(*social);
                 }
             }
         }
         if (lookKind == LineKindEnum::TEXT && !lookLine.isEmpty()) {
-            const QString elementText = xml.text.trimmed();
+            const QString elementText = plainTextOf(xml);
             const bool covers = !elementText.isEmpty()
                                 && (elementText.contains(lookLine)
                                     || lookLine.contains(elementText));
@@ -700,7 +700,7 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         }
         // The door marks of a room display's exits line: "[north]", "(east)", "#up#".
         if (xml.tag == XmlTagEnum::EXITS) {
-            if (const auto doors = m_doorTracker.receiveExitsLine(xml.text, nowSecs)) {
+            if (const auto doors = m_doorTracker.receiveExitsLine(plainTextOf(xml), nowSecs)) {
                 m_observer.observeRoomDoors(*doors);
             }
         }

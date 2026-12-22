@@ -815,6 +815,8 @@ void Proxy::onMudError(const QString &errorStr)
 {
     m_serverState = ServerStateEnum::Error;
 
+    getUserTelnet().onRelayEchoMode(true);
+
     qWarning() << "Mud socket error" << errorStr;
     log(errorStr);
     getGameObserver().observeDisconnected();

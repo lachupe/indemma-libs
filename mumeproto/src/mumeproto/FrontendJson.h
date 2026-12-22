@@ -55,6 +55,11 @@ inline void putCutShort(QJsonObject &obj, const bool complete)
     }
 }
 
+NODISCARD inline bool isCutShort(const QJsonObject &obj)
+{
+    return obj.value("complete") == QJsonValue{false};
+}
+
 /// The text, or JSON null where it is empty: a key that is always there, with nothing known of it.
 NODISCARD inline QJsonValue orNull(const QString &text)
 {

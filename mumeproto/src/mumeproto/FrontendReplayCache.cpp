@@ -13,6 +13,7 @@
 #include <QJsonObject>
 #include <QJsonValue>
 
+using frontend_json::isCutShort;
 using frontend_json::toGmcpJson;
 
 namespace {
@@ -32,6 +33,11 @@ void mergeInto(QJsonObject &into, const QJsonObject &changed)
 }
 
 } // namespace
+
+bool FrontendReplayCache::takesAway(const GmcpMessage &msg, const GmcpMessage &held)
+{
+    return isCutShort(parse(msg).object()) && !isCutShort(parse(held).object());
+}
 
 void FrontendReplayCache::remember(const GmcpMessage &msg)
 {
@@ -75,6 +81,10 @@ void FrontendReplayCache::clear(const ReplayScopeEnum scope)
 
 void FrontendReplayCache::store(const GmcpMessage &msg)
 {
+    if (const auto it = m_messages.find(msg.getType());
+        it != m_messages.end() && takesAway(msg, it->second)) {
+        return;
+    }
     // GmcpMessage is copy constructible but not copy assignable, so replace rather than
     // assign.
     m_messages.erase(msg.getType());
@@ -89,10 +99,19 @@ void FrontendReplayCache::mergeFields(const GmcpMessage &msg)
     }
 
     QJsonObject fields;
+    QJsonObject changes = changed.object();
     if (const auto it = m_messages.find(msg.getType()); it != m_messages.end()) {
         fields = parse(it->second).object();
+        if (isCutShort(changes)) {
+            changes.remove("complete");
+            for (auto field = changes.begin(); field != changes.end();) {
+                field = field.value().isArray() ? changes.erase(field) : field + 1;
+            }
+        } else {
+            fields.remove("complete");
+        }
     }
-    mergeInto(fields, changed.object());
+    mergeInto(fields, changes);
     store(GmcpMessage{msg.getType(), toGmcpJson(QJsonDocument{fields})});
 }
 

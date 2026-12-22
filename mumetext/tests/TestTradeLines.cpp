@@ -1686,6 +1686,10 @@ void TestTradeLines::quietTrafficTest()
     // magic, the weather, an achievement.
     const char *const tell = "Gandalf tells you 'are you there?'";
     QCOMPARE(of(tell, {element(XmlTagEnum::TELL, tell)}), QuietTrafficEnum::OTHER);
+    QCOMPARE(of("A young ranger tells you 'hi'",
+                {element(XmlTagEnum::TELL,
+                         "\x1b[32mA \x1b[1myoung ranger\x1b[0;32m tells you 'hi'\x1b[0m")}),
+             QuietTrafficEnum::OTHER);
     QCOMPARE(of("A black wolf arrives from the north.",
                 {element(XmlTagEnum::MOVE_IN, "A black wolf arrives from the north.")}),
              QuietTrafficEnum::OTHER);

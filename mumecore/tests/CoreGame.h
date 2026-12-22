@@ -47,6 +47,15 @@ public:
     {
         m_core.tick(g_now);
         m_core.sendFromFrontend("Core.Hello", R"({"client":"CoreGame","version":"1"})");
+        subscribe();
+        m_core.connected();
+        std::ignore = m_core.takeToMud();
+        feed("\xff\xfb\xc9");
+        enter();
+    }
+
+    void subscribe()
+    {
         m_core.sendFromFrontend(
             "Core.Supports.Set",
             R"(["MMapper.Session 1","MMapper.Terminal 1","MMapper.Map 1","MMapper.Log 1",)"
@@ -54,10 +63,16 @@ public:
             R"("MMapper.Time 1","MMapper.Combat 1","MMapper.Xml 1","MMapper.Shop 1",)"
             R"("MMapper.Inn 1","MMapper.Guild 1","MMapper.Trade 1","MMapper.Input 1",)"
             R"("Room 1","Char 1"])");
-        m_core.connected();
-        std::ignore = m_core.takeToMud();
-        feed("\xff\xfb\xc9");
-        enter();
+    }
+
+    void attach()
+    {
+        std::ignore = m_core.takePackages();
+        clear();
+        subscribe();
+        for (auto &package : m_core.takePackages()) {
+            m_packages.push_back(std::move(package));
+        }
     }
 
     void enter()
