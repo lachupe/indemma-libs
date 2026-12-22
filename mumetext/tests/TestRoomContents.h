@@ -39,4 +39,6 @@ private Q_SLOTS:
     static void notFoundTest();
     static void stateRidesAlongTest();
     static void expiryTest();
+    static void npcHereTest();
+    static void keeperTellTest();
 };

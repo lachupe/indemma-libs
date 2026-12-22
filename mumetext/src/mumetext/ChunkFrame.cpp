@@ -5,7 +5,10 @@
 
 #include <utility>
 
-MudChunk classifyMudChunk(const bool goAhead, const bool backspace, const QString &plain)
+MudChunk classifyMudChunk(const bool goAhead,
+                          const bool backspace,
+                          const QString &plain,
+                          const bool speech)
 {
     MudChunk chunk;
     chunk.plain = plain;
@@ -19,6 +22,9 @@ MudChunk classifyMudChunk(const bool goAhead, const bool backspace, const QStrin
         return chunk;
     }
     chunk.kind = MudChunkKindEnum::LINE;
+    if (speech) {
+        return chunk;
+    }
     qsizetype length = 0;
     if (std::optional<PagerLine> pager = matchPager(plain, length)) {
         if (stripPagerPrefix(chunk.plain)) {
@@ -39,9 +45,12 @@ bool ChunkFrame::takesPagerAnswer()
     return std::exchange(m_pagerOpen, false);
 }
 
-MudChunk ChunkFrame::begin(const bool goAhead, const bool backspace, const QString &plain)
+MudChunk ChunkFrame::begin(const bool goAhead,
+                           const bool backspace,
+                           const QString &plain,
+                           const bool speech)
 {
-    MudChunk chunk = classifyMudChunk(goAhead, backspace, plain);
+    MudChunk chunk = classifyMudChunk(goAhead, backspace, plain, speech);
     m_chunk = chunk.kind;
     m_quietEnded = false;
     hideQuietChunk(chunk);

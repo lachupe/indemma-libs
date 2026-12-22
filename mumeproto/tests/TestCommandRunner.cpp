@@ -2366,4 +2366,24 @@ void TestCommandRunner::pretypeSettingTest()
              (QStringList{"change prompt pretype on", "change viewer external"}));
 }
 
+void TestCommandRunner::playerSpeechTest()
+{
+    Mume value;
+    value.request(R"({"id":"v","action":"shop.value","item":"sword"})");
+    value.flush();
+    value.observer.observePlayerSpeech();
+    value.line(QStringLiteral("Bob tells you 'I give 900 gold for it'"));
+    value.prompt();
+    QCOMPARE(value.status(), QStringLiteral("running"));
+    value.observer.observePlayerSpeech();
+    value.line(QStringLiteral("Bob tells you 'I give 900 gold for it'"));
+    value.line(QStringLiteral("An armourer tells you 'I'd give you two silver for that.'"));
+    value.prompt();
+    QCOMPARE(value.status(), QStringLiteral("done"));
+    const QJsonObject reply = value.ops[value.ops.size() - 2];
+    QCOMPARE(reply["keeper"].toString(), QStringLiteral("An armourer"));
+    QCOMPARE(reply["amountCopper"].toInt(), 200);
+    QCOMPARE(value.last()["text"].toArray().size(), 2);
+}
+
 QTEST_MAIN(TestCommandRunner)

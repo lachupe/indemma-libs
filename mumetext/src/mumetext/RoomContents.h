@@ -110,8 +110,13 @@ NODISCARD bool namesContainer(const QString &word, const QString &keyword = QStr
 class NODISCARD RoomContentsTracker final : public LineReader
 {
 private:
-    /// Room.Chars, as id -> desc.
-    std::map<int64_t, QString> m_chars;
+    struct NODISCARD Person final
+    {
+        QString desc;
+        QString name;
+        bool npc = false;
+    };
+    std::map<int64_t, Person> m_chars;
     QStringList m_lines;
     QStringList m_objectNames;
     QStringList m_people;
@@ -132,6 +137,7 @@ public:
                                                           const QString &roomLines,
                                                           const QString &roomKey);
     void receiveRoomEvent(const RoomEvent &event);
+    NODISCARD bool isNpcHere(const QString &nameInLine) const;
     /// For a new session, or when XML mode goes away.
     NODISCARD ResetSet resetsOn() const override
     {

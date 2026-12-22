@@ -4,6 +4,7 @@
 #include "TestRoomContents.h"
 
 #include "mumetext/ContainerLines.h"
+#include "mumetext/KeeperTell.h"
 #include "mumetext/RoomContents.h"
 #include "mumetext/XmlElement.h"
 
@@ -285,11 +286,11 @@ void TestRoomContents::thingsOnAFixtureTest()
     for (const char *const name : {"weapons rack", "cudgel", "cudgel"}) {
         rack.push_back(element(XmlTagEnum::OBJECT, QString::fromUtf8(name)));
     }
-    const RoomContentsSnapshot racked
-        = shown(twice,
-                room(QStringLiteral("Guild"), rack),
-                QStringLiteral("A weapons rack stands against the wall.\n"
-                               "In the rack are a cudgel and a cudgel.\n"));
+    const RoomContentsSnapshot racked = shown(twice,
+                                              room(QStringLiteral("Guild"), rack),
+                                              QStringLiteral(
+                                                  "A weapons rack stands against the wall.\n"
+                                                  "In the rack are a cudgel and a cudgel.\n"));
     QCOMPARE(racked.objects.size(), size_t{1});
     QCOMPARE(racked.objects.at(0).holds.size(), size_t{2});
 }
@@ -754,6 +755,68 @@ void TestRoomContents::expiryTest()
     }
     // Four prompts later the command is given up on, and an "Ok." is not its reply.
     QVERIFY(tracker.receiveLine(QStringLiteral("Ok."), NOW).empty());
+}
+
+void TestRoomContents::npcHereTest()
+{
+    RoomContentsTracker room;
+    QVERIFY(!room.isNpcHere("The innkeeper"));
+    receiveGmcp(room,
+                R"(Room.Chars.Set [{"id":1,"name":"innkeeper","type":"npc"},)"
+                R"({"id":2,"name":"Dori the armourer","type":"npc"},)"
+                R"({"id":3,"name":"ranger","type":"npc"},)"
+                R"({"id":4,"name":"Bob","type":"ally"},)"
+                R"({"id":5,"name":"citizen mercenary","type":"npc"},)"
+                R"({"id":6,"name":"Kili"}])");
+    QVERIFY(room.isNpcHere("The innkeeper"));
+    QVERIFY(room.isNpcHere("Dori the armourer"));
+    QVERIFY(room.isNpcHere("A citizen-mercenary"));
+    QVERIFY(!room.isNpcHere("Ranger"));
+    QVERIFY(!room.isNpcHere("Bob"));
+    QVERIFY(!room.isNpcHere("Kili"));
+    QVERIFY(!room.isNpcHere("Dori"));
+    QVERIFY(!room.isNpcHere("A friend"));
+    QVERIFY(!room.isNpcHere("Someone"));
+    receiveGmcp(room, R"(Room.Chars.Update {"id":1,"position":"sleeping"})");
+    QVERIFY(room.isNpcHere("The innkeeper"));
+    receiveGmcp(room, R"(Room.Chars.Add {"id":7,"name":"Dori the armourer","type":"enemy"})");
+    QVERIFY(!room.isNpcHere("Dori the armourer"));
+    receiveGmcp(room, "Room.Chars.Remove 1");
+    QVERIFY(!room.isNpcHere("The innkeeper"));
+}
+
+void TestRoomContents::keeperTellTest()
+{
+    RoomContentsTracker room;
+    receiveGmcp(room, R"(Room.Chars.Set [{"id":1,"name":"innkeeper","type":"npc"}])");
+    const auto element = [](const XmlTagEnum tag, const char *const text) {
+        XmlElement xml;
+        xml.tag = tag;
+        xml.text = QString::fromUtf8(text);
+        return xml;
+    };
+    const char *const first = "The innkeeper tells you 'It will cost you 9 gold coins, 1 silver";
+    const char *const whole = "The innkeeper tells you 'It will cost you 9 gold coins, 1 silver\r\n"
+                              "penny per day.'";
+    QVERIFY(isKeeperTell(first, {}, {element(XmlTagEnum::TELL, first)}, room));
+    QVERIFY(isKeeperTell("penny per day.'", {element(XmlTagEnum::TELL, whole)}, {}, room));
+    QVERIFY(isKeeperTell(first,
+                         {element(XmlTagEnum::TELL, "Bob tells you 'hello'")},
+                         {element(XmlTagEnum::TELL, first)},
+                         room));
+    QVERIFY(!isKeeperTell(first, {}, {}, room));
+    QVERIFY(!isKeeperTell(first, {element(XmlTagEnum::EMOTE, first)}, {}, room));
+    QVERIFY(
+        !isKeeperTell(first,
+                      {element(XmlTagEnum::TELL,
+                               "Bob tells you 'he said\r\n"
+                               "The innkeeper tells you 'It will cost you 9 gold coins, 1 silver")},
+                      {},
+                      room));
+    XmlElement player = element(XmlTagEnum::TELL, first);
+    player.children.push_back(element(XmlTagEnum::CHARACTER, "innkeeper"));
+    player.children.front().children.push_back(element(XmlTagEnum::PLAYER, "innkeeper"));
+    QVERIFY(!isKeeperTell(first, {player}, {}, room));
 }
 
 QTEST_MAIN(TestRoomContents)

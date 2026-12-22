@@ -164,11 +164,12 @@ CommandRunner::CommandRunner(GameObserver &observer,
         m_atPrompt = false;
         m_lastActivityAt = this->now(); // `now` here is the constructor's argument
         m_seenActivity = true;
-        // What the terminal was shown is no part of a quiet command's reply.
+        const bool playerSpeech = std::exchange(m_playerSpeech, false);
         if (!out.goAhead && !quiet()) {
-            onLine(out.text);
+            onLine(out.text, playerSpeech);
         }
     });
+    m_observer.sig2_playerSpeech.connect(m_lifetime, [this]() { m_playerSpeech = true; });
     // The quiet command's reply, from the parser, which kept it from the terminal.
     m_observer.sig2_quietLine.connect(m_lifetime, [this](const QString &line) {
         if (quiet() && m_op->replying) {
@@ -559,6 +560,7 @@ void CommandRunner::startStep()
     op.deadline = now() + STEP_TIMEOUT_MS;
     op.unclearText.clear();
     op.stepText.clear();
+    op.keeperText.clear();
     op.stepLines = 0;
     op.lastPercent = -1;
     op.pages = 0;
@@ -729,7 +731,7 @@ ShopDeal CommandRunner::keeperReply(const Operation &op)
     return readKeeperReply(op.kind == KindEnum::SHOP_VALUE  ? ShopDealKindEnum::VALUE
                            : op.kind == KindEnum::SHOP_MEND ? ShopDealKindEnum::MEND
                                                             : ShopDealKindEnum::RESIZE,
-                           op.stepText);
+                           op.keeperText);
 }
 
 void CommandRunner::onSentToMud(const QString &raw)
@@ -789,7 +791,7 @@ void CommandRunner::onSentToMud(const QString &raw)
     }
 }
 
-void CommandRunner::onLine(const QString &chunk)
+void CommandRunner::onLine(const QString &chunk, const bool playerSpeech)
 {
     if (!reading()) {
         return;
@@ -806,6 +808,9 @@ void CommandRunner::onLine(const QString &chunk)
         ++m_op->linesSincePager;
         if (m_op->stepText.size() < MAX_TEXT_LINES) {
             m_op->stepText << chompLine(line).left(MAX_TEXT_CHARS);
+            if (!playerSpeech) {
+                m_op->keeperText << m_op->stepText.back();
+            }
         }
     }
 }
@@ -994,6 +999,7 @@ void CommandRunner::onPrompt()
             if (op.kind != KindEnum::QUIET) {
                 op.unclearText = (op.unclearText + op.stepText).mid(0, MAX_TEXT_LINES);
                 op.stepText.clear();
+                op.keeperText.clear();
                 op.stepLines = 0;
                 op.linesSincePager = 0;
             }

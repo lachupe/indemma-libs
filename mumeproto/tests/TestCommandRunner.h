@@ -57,4 +57,5 @@ private Q_SLOTS:
     static void viewerClaimTest();
     static void viewerSettingTest();
     static void pretypeSettingTest();
+    static void playerSpeechTest();
 };

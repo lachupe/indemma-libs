@@ -6,6 +6,8 @@
 #include "mumetext/XmlElement.h"
 #include "mumetext/XmlElementTracker.h"
 
+#include <tuple>
+
 #include <QtTest/QtTest>
 
 namespace {
@@ -457,6 +459,51 @@ void TestXmlElements::plainMovementTest()
     QVERIFY(!plainMovementElement(QStringLiteral("You are hungry.")).has_value());
     QVERIFY(
         !plainMovementElement(QStringLiteral("The coach from Tharbad has arrived.")).has_value());
+}
+
+void TestXmlElements::speechTest()
+{
+    XmlElementTracker tracker;
+    feed(tracker, "Bob is dead! R.I.P.\n");
+    QVERIFY(!tracker.takeSpeech().spoken);
+    feed(tracker, "<hit>Bob hits you.</hit>\n");
+    QVERIFY(!tracker.takeSpeech().spoken);
+
+    feed(tracker, "<emote><character>Bob</character> is dead! R.I.P.</emote>\n");
+    ChunkSpeech speech = tracker.takeSpeech();
+    QVERIFY(speech.spoken);
+    QVERIFY(speech.begins);
+    QCOMPARE(speech.tag, XmlTagEnum::EMOTE);
+    QVERIFY(!tracker.takeSpeech().spoken);
+
+    feed(tracker, "<say>Bob says 'one\n");
+    QVERIFY(tracker.takeSpeech().begins);
+    feed(tracker, "\n");
+    speech = tracker.takeSpeech();
+    QVERIFY(speech.spoken);
+    QVERIFY(!speech.begins);
+    feed(tracker, "You are hungry.'\x1b[0m\n");
+    QVERIFY(tracker.takeSpeech().spoken);
+    feed(tracker, "\x1b[0m</say>You are hungry.\n");
+    QVERIFY(!tracker.takeSpeech().spoken);
+}
+
+void TestXmlElements::promptEndsSpeechTest()
+{
+    XmlElementTracker tracker;
+    feed(tracker, "<snoop><tell>Bob tells you 'hello'\n");
+    feed(tracker, "<prompt>*></prompt>");
+    std::ignore = tracker.takeSpeech();
+    QCOMPARE(tracker.depth(), size_t{1});
+    feed(tracker, "You are hungry.\n");
+    QVERIFY(!tracker.takeSpeech().spoken);
+    feed(tracker, "</tell></snoop>");
+    const auto elements = tracker.take();
+    QCOMPARE(elements.size(), size_t{1});
+    QCOMPARE(elements[0].children.size(), size_t{2});
+    QCOMPARE(elements[0].children[0].tag, XmlTagEnum::TELL);
+    QVERIFY(elements[0].children[0].truncated);
+    QCOMPARE(elements[0].children[1].tag, XmlTagEnum::PROMPT);
 }
 
 QTEST_MAIN(TestXmlElements)

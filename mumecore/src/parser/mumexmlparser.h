@@ -169,6 +169,7 @@ private:
     void parseGmcpRoomInfo(const JsonObj &obj);
     /// Which room the room display is of, for keeping container state per room.
     NODISCARD QString roomKey() const;
+    void readSpeech(const QString &plain, XmlTagEnum tag, bool keeper);
     void publishContainerEvents(const std::vector<ContainerEvent> &events);
     void publishItemBlocks(const std::vector<ItemBlock> &blocks);
     void publishCharReplies(const CharReplies &replies);

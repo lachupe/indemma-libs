@@ -10,6 +10,13 @@
 
 #include <QString>
 
+struct NODISCARD ChunkSpeech final
+{
+    bool spoken = false;
+    bool begins = false;
+    XmlTagEnum tag = XmlTagEnum::UNKNOWN;
+};
+
 /// Reassembles MUME's XML tags into complete elements.
 ///
 /// MumeXmlParser already splits the incoming stream into tag bodies and text; this turns
@@ -46,6 +53,7 @@ private:
     /// Opening tags refused because the stack was already at MAX_DEPTH. Counted so that
     /// their closing tags can be swallowed too and the stack stays in step.
     size_t m_suppressed = 0;
+    ChunkSpeech m_speech;
 
 public:
     /// Feeds one tag: what stood between < and >, with the angle brackets removed. Handles
@@ -63,6 +71,9 @@ public:
     /// away and whatever was open will never be closed.
     void reset();
 
+    NODISCARD ChunkSpeech takeSpeech();
+    void endSpeech();
+
     NODISCARD size_t depth() const { return m_open.size(); }
     /// The tags of the elements still open, outermost first: what the text fed last lies in.
     NODISCARD std::vector<XmlTagEnum> openTags() const
@@ -74,9 +85,11 @@ public:
         }
         return tags;
     }
+    NODISCARD const std::vector<XmlElement> &openElements() const { return m_open; }
     NODISCARD bool hasOpenElements() const { return !m_open.empty(); }
 
 private:
+    NODISCARD size_t firstSpeech() const;
     void openElement(const QString &tagBody, const QString &name);
     void closeElement(const QString &name);
     void popTop(bool implicit);

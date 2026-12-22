@@ -199,6 +199,7 @@ private:
         int64_t deadline = 0;
         QStringList unclearText;
         QStringList stepText;
+        QStringList keeperText;
         int stepLines = 0;
         /// The pager of the current step's reply.
         int lastPercent = -1;
@@ -247,6 +248,7 @@ private:
     int64_t m_lastSentAt = 0;
     int64_t m_lastActivityAt = 0;
     bool m_seenActivity = false;
+    bool m_playerSpeech = false;
 
     ViewerClaim m_viewerClaim;
     bool m_pretypeSent = false;
@@ -311,7 +313,7 @@ private:
     void onPrompt();
     void onSentToMud(const QString &line);
     void onPager(const PagerLine &pager);
-    void onLine(const QString &text);
+    void onLine(const QString &text, bool playerSpeech);
     void onQuietLine(const QString &line);
     NODISCARD bool quiet() const { return m_op.has_value() && m_op->kind == KindEnum::QUIET; }
     NODISCARD bool reading() const

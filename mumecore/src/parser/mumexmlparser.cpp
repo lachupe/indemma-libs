@@ -21,6 +21,7 @@
 #include "mumeproto/GmcpMessage.h"
 #include "mumetext/CombatLines.h"
 #include "mumetext/GameStateLines.h"
+#include "mumetext/KeeperTell.h"
 #include "mumetext/LineTags.h"
 #include "mumetext/LineText.h"
 
@@ -238,10 +239,13 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         m_xmlTracker.receiveText(m_tempCharacters);
         m_tempCharacters.clear();
     }
-    // The reply to CHAR_LEVEL_REQUEST or a CHAR_ABILITIES_*_REQUEST, which a frontend asks for
-    // on its own account: published as MMapper.Char.Level or MMapper.Char.Abilities and kept
-    // out of the terminal, as if MUME had not sent the line, so nothing below reads it either.
-    if (!isGoAhead
+    if (data.type == TelnetDataEnum::Prompt
+        && !parsePagerLine(line_text::plainOf(m_lineToUser)).has_value()) {
+        m_xmlTracker.endSpeech();
+    }
+    const ChunkSpeech speech = m_xmlTracker.takeSpeech();
+    const bool spoken = speech.spoken && !isGoAhead;
+    if (!isGoAhead && !spoken
         && (m_lineToUser.contains(QStringLiteral("MMXP "))
             || m_lineToUser.contains(QStringLiteral("MMAB ")))) {
         const QString plain = line_text::plainOf(m_lineToUser);
@@ -277,7 +281,7 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
     // The elements that closed on this chunk, taken here because a quiet command's window asks
     // what they say of the line before the line is sent anywhere; published further down.
     std::vector<XmlElement> elements = m_xmlTracker.take();
-    if (!isGoAhead && !m_lineToUser.isEmpty()) {
+    if (!isGoAhead && !m_lineToUser.isEmpty() && (!spoken || speech.begins)) {
         if (const auto remote = m_watchRoom.receiveLine(chunkText)) {
             m_chunkFrame.hold(chunkText,
                               QuietTrafficEnum::OTHER,
@@ -296,16 +300,11 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
     // A room display is being read: its lines are nobody's reply.
     const bool inRoom = m_lineFlags.isRoom()
                         || (m_xmlMode != XmlModeEnum::NONE && m_xmlMode != XmlModeEnum::PROMPT);
-    // Someone coming or going on a plain line, where MUME sent no <move_in>/<move_out> round it
-    // (it sent none in Indemma's live tests of 2026-10-03): the element is made here, so that a
-    // frontend reads arrivals and departures one way (MMapper.Xml.Element, with the direction).
-    // Not inside a room display, a prompt, or a line other markup already says is speech or a blow.
-    if (!isGoAhead && !inRoom) {
+    if (!isGoAhead && !inRoom && !spoken) {
         bool claimed = false;
         for (const XmlElement &xml : elements) {
             const XmlCategoryEnum category = toXmlCategory(xml.tag);
             claimed = claimed || category == XmlCategoryEnum::MOVEMENT
-                      || category == XmlCategoryEnum::COMMUNICATION
                       || category == XmlCategoryEnum::COMBAT;
         }
         if (!claimed) {
@@ -325,7 +324,8 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
     }
     const MudChunk chunk = m_chunkFrame.begin(data.type == TelnetDataEnum::Prompt,
                                               data.type == TelnetDataEnum::Backspace,
-                                              chunkText);
+                                              chunkText,
+                                              spoken && !speech.begins);
     if (chunk.pager.has_value()) {
         m_tradeLines.receivePager(*chunk.pager);
     }
@@ -347,15 +347,15 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         }
     }
     bool statLine = false;
+    const bool keeper = spoken
+                        && isKeeperTell(chunk.plain,
+                                        elements,
+                                        m_xmlTracker.openElements(),
+                                        m_roomContentsTracker);
+    CharReplies charReplies;
+    CharLineKindEnum charLineKind = CharLineKindEnum::NONE;
     if (!m_lineToUser.isEmpty()) {
-        // The character's figures: `stat`'s block, `score`'s line, `info`'s sheet and its burden
-        // line, read before the line goes out, so that the terminal knows a line of `stat`'s
-        // reply (MMapper.Terminal.Filter `stat`). Published below, in their place among the
-        // readers. Read whoever sent the command -- the player, an alias, or a frontend asking
-        // quietly.
-        CharReplies charReplies;
-        CharLineKindEnum charLineKind = CharLineKindEnum::NONE;
-        if (!isGoAhead) {
+        if (!isGoAhead && !spoken) {
             charReplies = m_charTracker.receiveLine(chunk.plain);
             charLineKind = m_charTracker.lastLineKind();
         }
@@ -364,10 +364,15 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
             if (!m_descriptionSpans.empty() || statLine) {
                 m_observer.observeTerminalSpans(m_lineToUser, m_descriptionSpans, statLine);
             }
+            if (spoken && !keeper) {
+                m_observer.observePlayerSpeech();
+            }
             sendToUser(SendToUserSourceEnum::FromMud, m_lineToUser, isGoAhead);
         }
-
-        // Simplify the output and run actions
+    }
+    if (spoken) {
+        readSpeech(chunk.plain, speech.tag, keeper);
+    } else if (!m_lineToUser.isEmpty()) {
         QString tempStr = m_lineToUser;
         tempStr = normalizeStringCopy(tempStr.trimmed());
         // The side of the oldest move MUME has not answered yet, which is the move a refusal
@@ -560,6 +565,8 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
     LineKindEnum lookKind = LineKindEnum::TEXT;
     if (inRoom) {
         lookKind = LineKindEnum::ROOM;
+    } else if (spoken) {
+        lookKind = LineKindEnum::ASYNC;
     } else if (!isGoAhead && !lookLine.isEmpty() && parseCombatLine(chunk.plain).has_value()) {
         lookKind = LineKindEnum::COMBAT;
     }
@@ -767,6 +774,18 @@ QString MumeXmlParser::roomKey() const
         key += QLatin1Char('\n') + m_commonData.roomDesc->toQString();
     }
     return key;
+}
+
+void MumeXmlParser::readSpeech(const QString &plain, const XmlTagEnum tag, const bool keeper)
+{
+    if (tag == XmlTagEnum::SOCIAL) {
+        if (const auto hand = parseHandRaised(plain)) {
+            m_observer.observeHandRaised(*hand);
+        }
+    }
+    if (keeper) {
+        publishTradeReplies(m_observer, m_tradeLines.receiveLine(plain));
+    }
 }
 
 void MumeXmlParser::publishContainerEvents(const std::vector<ContainerEvent> &events)

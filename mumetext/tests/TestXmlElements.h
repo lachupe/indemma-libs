@@ -31,4 +31,6 @@ private Q_SLOTS:
     static void movementDirectionTest();
     static void moverNameTest();
     static void plainMovementTest();
+    static void speechTest();
+    static void promptEndsSpeechTest();
 };

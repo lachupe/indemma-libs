@@ -86,6 +86,17 @@ NODISCARD QString withoutFinalStop(const QString &line)
     return line.endsWith(QLatin1Char('.')) ? line.left(line.size() - 1) : line;
 }
 
+NODISCARD QString withoutAccents(const QString &text)
+{
+    QString result;
+    for (const QChar c : text.normalized(QString::NormalizationForm_D)) {
+        if (c.category() != QChar::Mark_NonSpacing) {
+            result += c;
+        }
+    }
+    return result;
+}
+
 /// A person's line as it can be compared with Room.Chars: no final stop, no status MUME adds at
 /// the end of the room line ("(linkless)"), and no accents. Room.Chars spells a name the way
 /// the game does ("A Dúnadan soldier is here busily performing his duties.") while the room
@@ -102,13 +113,23 @@ NODISCARD QString comparable(const QString &line)
         }
         text = withoutFinalStop(shorter.trimmed());
     }
-    QString result;
-    for (const QChar c : text.normalized(QString::NormalizationForm_D)) {
-        if (c.category() != QChar::Mark_NonSpacing) {
-            result += c;
-        }
-    }
-    return result.toLower();
+    return withoutAccents(text).toLower();
+}
+
+struct NODISCARD SpokenName final
+{
+    QString bare;
+    bool article = false;
+};
+
+NODISCARD SpokenName spokenName(const QString &name)
+{
+    static const QRegularExpression article{QStringLiteral(R"(^(?:[Aa]n?|[Tt]he) (?=\S))")};
+    SpokenName result{withoutAccents(name).replace(QLatin1Char('-'), QLatin1Char(' ')), false};
+    const qsizetype length = result.bare.size();
+    result.bare.remove(article);
+    result.article = result.bare.size() < length;
+    return result;
 }
 
 /// The words of a name as a command could say them, lowercased: "weapons rack" answers to
@@ -292,9 +313,15 @@ void RoomContentsTracker::receiveChars(const RoomCharsChangeEnum change, const Q
         if (!id.isDouble()) {
             return;
         }
-        QString &desc = m_chars[static_cast<int64_t>(id.toDouble())];
+        Person &person = m_chars[static_cast<int64_t>(id.toDouble())];
         if (const QJsonValue d = obj.value(QStringLiteral("desc")); d.isString()) {
-            desc = line_text::cleaned(d.toString());
+            person.desc = line_text::cleaned(d.toString());
+        }
+        if (const QJsonValue n = obj.value(QStringLiteral("name")); n.isString()) {
+            person.name = line_text::cleaned(n.toString());
+        }
+        if (const QJsonValue t = obj.value(QStringLiteral("type")); t.isString()) {
+            person.npc = t.toString() == QStringLiteral("npc");
         }
     };
     if (change == RoomCharsChangeEnum::SET) {
@@ -364,7 +391,8 @@ bool RoomContentsTracker::isCharacterLine(const QString &line) const
     }
     // Room.Chars gives each character's line in the room as `desc`. Whether it always ends
     // with the same full stop as the display is not known, so that is not required.
-    for (const auto &[id, desc] : m_chars) {
+    for (const auto &[id, person] : m_chars) {
+        const QString &desc = person.desc;
         if (!desc.isEmpty() && comparable(desc) == bare) {
             return true;
         }
@@ -466,6 +494,24 @@ void RoomContentsTracker::receiveRoomEvent(const RoomEvent &event)
     m_lines.append(line);
     m_objectNames.append(event.detail);
     m_dirty = true;
+}
+
+bool RoomContentsTracker::isNpcHere(const QString &nameInLine) const
+{
+    const SpokenName wanted = spokenName(nameInLine);
+    bool npc = false;
+    for (const auto &[id, person] : m_chars) {
+        const SpokenName here = spokenName(person.name);
+        if (here.bare.isEmpty() || here.bare != wanted.bare) {
+            continue;
+        }
+        if (!person.npc) {
+            return false;
+        }
+        const bool proper = !here.article && here.bare.front().isUpper();
+        npc = npc || proper || wanted.article;
+    }
+    return npc;
 }
 
 void RoomContentsTracker::reset()

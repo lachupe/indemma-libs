@@ -54,7 +54,10 @@ struct NODISCARD MudChunk final
 
 /// Decides once what a chunk is, so that every reader agrees: `goAhead` and `backspace` are
 /// how the telnet filter framed it, `plain` its text with colour removed.
-NODISCARD MudChunk classifyMudChunk(bool goAhead, bool backspace, const QString &plain);
+NODISCARD MudChunk classifyMudChunk(bool goAhead,
+                                    bool backspace,
+                                    const QString &plain,
+                                    bool speech = false);
 
 /// The frame MumeXmlParser puts round each chunk of MUME's output, owned by it: what the chunk is
 /// (a line, the pager, the real prompt or a twiddler), the pager's state, the window of a quiet
@@ -81,7 +84,10 @@ public:
     /// A line on its way to MUME. True when it is the answer to a pager ("", "q", "b", ...),
     /// whoever sent it, which must not count as a command for any reader.
     NODISCARD bool takesPagerAnswer();
-    NODISCARD MudChunk begin(bool goAhead, bool backspace, const QString &plain);
+    NODISCARD MudChunk begin(bool goAhead,
+                             bool backspace,
+                             const QString &plain,
+                             bool speech = false);
     void hold(const QString &plain, QuietTrafficEnum traffic, QuietCapture::Release release)
     {
         m_quiet.hold(plain, traffic, std::move(release));

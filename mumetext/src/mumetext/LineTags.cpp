@@ -90,7 +90,9 @@ std::optional<LineTagEnum> commTagOf(const XmlElement &element)
     switch (element.tag) {
     case XmlTagEnum::TELL: {
         const QString text = element.text.trimmed();
-        if (text.contains(QStringLiteral(" tells the group '"))
+        const QString before = text.left(text.indexOf(QStringLiteral(" tells the group '")));
+        const bool quoted = before.contains(QLatin1Char('\'')) || before.contains(QLatin1Char('"'));
+        if ((before.size() < text.size() && !quoted)
             || text.startsWith(QStringLiteral("You tell the group"))) {
             return LineTagEnum::COMM_GTELL;
         }

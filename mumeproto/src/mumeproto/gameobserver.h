@@ -204,6 +204,7 @@ public:
     Signal2<> sig2_realPrompt;
     Signal2<QuietCommandEnum, QString> sig2_quietCommand;
     Signal2<QString> sig2_quietLine;
+    Signal2<> sig2_playerSpeech;
     Signal2<> sig2_quietEnded;
     /// Something that was, or for some frontends is, kept out of the terminal. See TerminalHidden.
     Signal2<TerminalHidden> sig2_terminalHidden;
@@ -323,6 +324,7 @@ public:
         sig2_quietCommand.invoke(what, line);
     }
     void observeQuietLine(const QString &plain) { sig2_quietLine.invoke(plain); }
+    void observePlayerSpeech() { sig2_playerSpeech.invoke(); }
     void observeQuietEnded() { sig2_quietEnded.invoke(); }
     void observeTerminalHidden(const TerminalHidden &hidden) { sig2_terminalHidden.invoke(hidden); }
     void observeLineFacts(const LineFacts &facts) { sig2_lineFacts.invoke(facts); }

@@ -3,6 +3,7 @@
 
 #include "XmlElementTracker.h"
 
+#include "LineText.h"
 #include "support/Text.h"
 
 #include <utility>
@@ -21,6 +22,11 @@ NODISCARD QString tagNameOf(const QString &tagBody)
         ++end;
     }
     return tagBody.left(end).toLower();
+}
+
+NODISCARD bool hasWords(const QString &text)
+{
+    return !line_text::plainOf(text).trimmed().isEmpty();
 }
 
 } // namespace
@@ -44,6 +50,9 @@ void XmlElementTracker::receiveTag(const QString &rawTagBody)
     if (name.isEmpty()) {
         return;
     }
+    if (name == QStringLiteral("prompt")) {
+        endSpeech();
+    }
     openElement(tagBody, name);
     if (selfClosing) {
         closeElement(name);
@@ -59,6 +68,10 @@ void XmlElementTracker::receiveText(const QString &rawText)
     }
     QString text = rawText;
     mumetext::text::foldTypographyInPlace(text);
+    if (const size_t speech = firstSpeech();
+        speech < m_open.size() && !m_speech.spoken && !line_text::plainOf(text).isEmpty()) {
+        m_speech = {true, !hasWords(m_open[speech].text), m_open[speech].tag};
+    }
     // Appended to every open element rather than folded in when a child closes, so that an
     // element's text is complete the moment it is handed over, children included.
     for (XmlElement &element : m_open) {
@@ -86,6 +99,34 @@ void XmlElementTracker::reset()
     m_open.clear();
     m_completed.clear();
     m_suppressed = 0;
+    m_speech = {};
+}
+
+ChunkSpeech XmlElementTracker::takeSpeech()
+{
+    return std::exchange(m_speech, {});
+}
+
+void XmlElementTracker::endSpeech()
+{
+    const size_t speech = firstSpeech();
+    if (speech == m_open.size()) {
+        return;
+    }
+    m_suppressed = 0;
+    while (m_open.size() > speech) {
+        popTop(true);
+    }
+}
+
+size_t XmlElementTracker::firstSpeech() const
+{
+    size_t index = 0;
+    while (index < m_open.size()
+           && toXmlCategory(m_open[index].tag) != XmlCategoryEnum::COMMUNICATION) {
+        ++index;
+    }
+    return index;
 }
 
 void XmlElementTracker::openElement(const QString &tagBody, const QString &name)
