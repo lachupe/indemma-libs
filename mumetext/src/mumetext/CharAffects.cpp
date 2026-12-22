@@ -328,7 +328,7 @@ bool CharAffectsTracker::receiveEvent(const CombatEvent &event, const int64_t no
     return true;
 }
 
-bool CharAffectsTracker::receiveStat(const QStringList &listed)
+bool CharAffectsTracker::receiveStat(const QStringList &listed, const bool complete)
 {
     QStringList names;
     for (const QString &raw : listed) {
@@ -338,13 +338,16 @@ bool CharAffectsTracker::receiveStat(const QStringList &listed)
         }
     }
 
-    bool changed = !std::exchange(m_told, true);
+    bool changed = false;
+    if (complete || !names.isEmpty()) {
+        changed = !std::exchange(m_told, true);
+    }
     // `stat` lists neither the bleeding nor its wounds among the names: those have rules of
     // their own (receiveWounds()).
     const auto gone = std::remove_if(m_affects.begin(),
                                      m_affects.end(),
-                                     [&names](const CharAffect &a) {
-                                         return !isWound(a) && a.name != g_bleeding
+                                     [&names, complete](const CharAffect &a) {
+                                         return complete && !isWound(a) && a.name != g_bleeding
                                                 && !names.contains(a.name);
                                      });
     if (gone != m_affects.end()) {

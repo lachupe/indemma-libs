@@ -3,6 +3,7 @@
 // Copyright (C) 2026 The MMapper Authors
 
 #include "LineReader.h"
+#include "PagedListing.h"
 #include "support/macros.h"
 
 #include <cstdint>
@@ -77,6 +78,7 @@ struct NODISCARD ItemBlock final
     QString listingMode = QStringLiteral("unknown");
     /// CONTAINER: the reply was "It is closed." rather than a listing.
     bool closed = false;
+    bool complete = true;
     std::vector<ListedItem> items;
     /// The listing as MUME wrote it, header included, one line per line.
     QString text;
@@ -139,10 +141,6 @@ NODISCARD std::string_view to_string_view(ItemBlockKindEnum kind);
 NODISCARD std::string_view to_string_view(ItemActionEnum action);
 
 /// Gathers the listings of equipment, inventory and containers, line by line.
-///
-/// A header line opens a listing, the lines after it are its items, and a blank line, a line
-/// that cannot be an item, or the prompt closes it. A listing that runs past 4096 lines
-/// without closing is dropped, not published.
 class NODISCARD ItemBlockTracker final : public LineReader
 {
 private:
@@ -151,6 +149,7 @@ private:
         ItemBlock block;
         QStringList lines;
         bool overflow = false;
+        PagedListing paging{};
     };
 
     /// The last container the player looked into, for the "It is closed." that answers it
@@ -175,7 +174,7 @@ public:
     void receiveCommand(const SentCommand &command) override;
     /// Reads one line of MUME's output, colour removed, and returns the listings it completes.
     NODISCARD std::vector<ItemBlock> receiveLine(const QString &line);
-    /// A prompt closes the listing being read.
+    void receivePager();
     NODISCARD std::vector<ItemBlock> receivePrompt();
     /// For a new session, or when XML mode goes away.
     NODISCARD ResetSet resetsOn() const override
@@ -194,7 +193,7 @@ public:
 private:
     NODISCARD std::vector<ItemBlock> close();
     NODISCARD bool accept(const QString &text);
-    void open(ItemBlock block, const QString &header);
+    void open(std::vector<ItemBlock> &blocks, ItemBlock block, const QString &header);
 };
 
 /// Conservative observations of outbound item commands. IDs are bridge observations, not

@@ -194,15 +194,12 @@ void TestItemLines::equipmentLineTest()
 void TestItemLines::equipmentBlockTest()
 {
     ItemBlockTracker tracker;
-    // The blank line after the last item closes it, before the prompt.
-    std::vector<ItemBlock> blocks;
     for (const QString &line : AZAZELLO_EQUIPMENT) {
-        for (ItemBlock &block : tracker.receiveLine(line)) {
-            blocks.push_back(std::move(block));
-        }
+        QVERIFY(tracker.receiveLine(line).empty());
     }
+    const std::vector<ItemBlock> blocks = tracker.receivePrompt();
     QCOMPARE(blocks.size(), size_t{1});
-    QVERIFY(tracker.receivePrompt().empty());
+    QVERIFY(blocks.front().complete);
 
     const ItemBlock &block = blocks.front();
     QCOMPARE(block.kind, ItemBlockKindEnum::EQUIPMENT);

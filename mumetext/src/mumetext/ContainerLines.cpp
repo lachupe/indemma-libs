@@ -367,18 +367,25 @@ std::vector<ContainerEvent> ContainerTracker::receiveLine(const QString &line, c
     };
 
     if (m_gathering.has_value() && m_gathering->listing) {
-        if (text == QStringLiteral("Nothing.")) {
-            m_gathering->nothing = true;
-            m_gathering->lines << text;
+        if (text.isEmpty()) {
+            m_gathering->paging.receiveBlank();
             return events;
         }
-        if (line_text::isItemLine(text)) {
-            m_gathering->items.push_back(parseContainerItem(text));
+        const bool nothing = text == QStringLiteral("Nothing.");
+        if (m_gathering->paging.ended()) {
+            flushInto();
+        } else if (nothing || line_text::isItemLine(text)) {
+            m_gathering->paging.receiveRow();
             m_gathering->lines << text;
+            if (nothing) {
+                m_gathering->nothing = true;
+            } else {
+                m_gathering->items.push_back(parseContainerItem(text));
+            }
             return events;
+        } else if (!m_gathering->paging.waiting()) {
+            flushInto();
         }
-        // A blank line or a sentence ends the listing; the sentence is read on its own below.
-        flushInto();
     }
     if (text.isEmpty()) {
         return events;
@@ -572,6 +579,13 @@ std::vector<ContainerEvent> ContainerTracker::receiveLine(const QString &line, c
     return events;
 }
 
+void ContainerTracker::receivePager()
+{
+    if (m_gathering.has_value() && m_gathering->listing) {
+        m_gathering->paging.receivePager();
+    }
+}
+
 std::vector<ContainerEvent> ContainerTracker::receivePrompt(const int64_t now)
 {
     std::vector<ContainerEvent> events = flush(now);
@@ -594,6 +608,10 @@ std::vector<ContainerEvent> ContainerTracker::flush(const int64_t now)
     }
     Gathering gathering = std::move(*m_gathering);
     m_gathering.reset();
+    const bool complete = !gathering.paging.waiting();
+    if (!complete && gathering.items.empty()) {
+        return events;
+    }
     ContainerResultEnum result = gathering.result;
     if (gathering.listing && (gathering.nothing || gathering.items.empty())) {
         result = R::EMPTY;
@@ -602,7 +620,8 @@ std::vector<ContainerEvent> ContainerTracker::flush(const int64_t now)
                             result,
                             std::move(gathering.items),
                             gathering.lines.join(QLatin1Char('\n')),
-                            now)) {
+                            now,
+                            complete)) {
         events.push_back(std::move(*event));
     }
     return events;
@@ -612,7 +631,8 @@ std::optional<ContainerEvent> ContainerTracker::finish(const ContainerCommand &c
                                                        const ContainerResultEnum result,
                                                        std::vector<ContainerItem> items,
                                                        const QString &text,
-                                                       const int64_t now)
+                                                       const int64_t now,
+                                                       const bool complete)
 {
     if (!command.container) {
         // A door: nothing for MMapper.Room.Container, but RoomDoorTracker wants the answer.
@@ -635,6 +655,7 @@ std::optional<ContainerEvent> ContainerTracker::finish(const ContainerCommand &c
     event.command = command;
     event.result = result;
     event.items = std::move(items);
+    event.complete = complete;
     event.text = text;
     event.index = resolve(command);
     // "get" and "put" reach the player's own bags first; without an object of that name in the
