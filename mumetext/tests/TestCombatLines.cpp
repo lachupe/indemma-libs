@@ -2926,6 +2926,17 @@ void TestCombatLines::skillStagesTest()
     QVERIFY(!queued.receiveTwiddler(QByteArray("|\b")).has_value());
     QCOMPARE(queued.receivePrompt()->detail, QString("bash"));
 
+    OwnCastTracker together;
+    together.receiveCommand(SentCommand{"cast 'armour'"});
+    together.receiveCommand(SentCommand{"bash orc"});
+    together.receiveEvent(casting);
+    QCOMPARE(together.receivePrompt()->kind, CombatKindEnum::CAST);
+    QCOMPARE(together.receivePrompt()->detail, QString("bash"));
+    QVERIFY(!together.receivePrompt().has_value());
+
+    const auto gesture = parseCombatLine(QStringLiteral("Kazadoe (K) makes a powerful magical gesture."));
+    QVERIFY(!gesture.has_value() || gesture->detail != QStringLiteral("corrupt"));
+
     OwnCastTracker stab;
     stab.receiveCommand(SentCommand{"back 2.warrior"});
     CombatEvent stalk = parsed("You begin to move silently to the back of your victim...");
@@ -2971,6 +2982,15 @@ void TestCombatLines::unknownActionTest()
         QVERIFY2(!quiet(), command);
         QCOMPARE(tracker.receivePrompt()->detail, QString("busy"));
     }
+    for (int i = 0; i < 3; ++i) {
+        tracker.receiveCommand(SentCommand{"shoot orc"});
+    }
+    for (int i = 0; i < 3; ++i) {
+        QVERIFY(quiet());
+        QVERIFY(!tracker.receivePrompt().has_value());
+    }
+    QVERIFY(!quiet());
+    QCOMPARE(tracker.receivePrompt()->detail, QString("busy"));
     tracker.receiveEvent(parsed("You attempt to hide yourself."));
     tracker.receiveCommand(SentCommand{"shoot orc"});
     QCOMPARE(tracker.receivePrompt()->detail, QString("hide"));

@@ -813,7 +813,6 @@ const SkillLine g_skillLines[] = {
                 "corrupt",
                 "contest"),
     SKILL_UNNAMED(R"(^With a thundering noise, (?<i>.+?) is twisted into .+\.$)", DONE, "corrupt", ""),
-    SKILL_LINE(R"(^(?<a>.+?) makes a powerful magical gesture\.$)", STARTED, "corrupt"),
     SKILL_STAGE(
         R"(^(?<a>.+?) screams loudly and staggers, as lightning arcs through (?:his|her|its|their) body\.$)",
         STEP,
@@ -2237,7 +2236,7 @@ void OwnCastTracker::receiveCommand(const SentCommand &command)
         && (QStringLiteral("shoot").startsWith(command.verb)
             || QStringLiteral("load").startsWith(command.verb))) {
         const bool waits = m_casting || !m_skill.isEmpty() || m_turns > 0;
-        m_missilePrompts = waits ? 2 : 1;
+        m_missilePrompts = waits || m_missilePrompts > 0 ? std::max(1, m_missilePrompts) + 1 : 1;
         return;
     }
     if (command.verb.size() >= 2 && QStringLiteral("bash").startsWith(command.verb)) {
@@ -2267,7 +2266,9 @@ void OwnCastTracker::receiveEvent(const CombatEvent &event)
         m_casting = event.phase == CombatPhaseEnum::STARTED;
         m_released = event.phase == CombatPhaseEnum::DONE;
         m_spell = m_casting ? event.detail : QString{};
-        m_skill.clear();
+        if (m_skill != QStringLiteral("bash")) {
+            m_skill.clear();
+        }
         m_turns = 0;
     } else if (event.kind == CombatKindEnum::SKILL && yours) {
         const bool under = event.phase == CombatPhaseEnum::STARTED
