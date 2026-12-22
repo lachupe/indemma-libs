@@ -7,9 +7,13 @@
 
 #include <algorithm>
 
+#include <QRegularExpression>
+
 namespace mumeproto {
 
 namespace {
+
+using PieceEnum = WildcardPattern::PieceEnum;
 
 NODISCARD bool isSlotDigit(const QChar c)
 {
@@ -28,12 +32,11 @@ NODISCARD const QRegularExpression &promptPattern()
 PowwowPattern PowwowPattern::compile(const QString &text)
 {
     PowwowPattern out;
-    QString expression;
     QString piece;
     QString longest;
     int at = 0;
     if (text.startsWith(QLatin1Char('^'))) {
-        expression = QStringLiteral("^");
+        out.m_pattern.setFromStart();
         at = 1;
     }
     if (text.mid(at).trimmed().isEmpty()) {
@@ -45,7 +48,7 @@ PowwowPattern PowwowPattern::compile(const QString &text)
         const QChar c = text[at];
         if (c == QLatin1Char('\\') && at + 1 < size) {
             piece += text[at + 1];
-            expression += QRegularExpression::escape(QString(text[at + 1]));
+            out.m_pattern.addLiteral(QString(text[at + 1]));
             at += 2;
             continue;
         }
@@ -64,28 +67,21 @@ PowwowPattern PowwowPattern::compile(const QString &text)
             }
             piece.clear();
             const bool last = at + 2 >= size;
-            if (c == QLatin1Char('$')) {
-                expression += QStringLiteral("(\\S+)");
-            } else {
-                expression += last ? QStringLiteral("(.*)") : QStringLiteral("(.*?)");
-            }
+            const PieceEnum kind = c == QLatin1Char('$') ? PieceEnum::WORD
+                                   : last                ? PieceEnum::LONGEST
+                                                         : PieceEnum::SHORTEST;
+            out.m_slotPieces.push_back(out.m_pattern.addWildcard(kind));
             at += 2;
             continue;
         }
         piece += c;
-        expression += QRegularExpression::escape(QString(c));
+        out.m_pattern.addLiteral(QString(c));
         at += 1;
     }
     if (piece.size() > longest.size()) {
         longest = piece;
     }
     out.m_literal = longest;
-    out.m_regex = QRegularExpression(expression);
-    if (!out.m_regex.isValid()) {
-        out.m_error = out.m_regex.errorString();
-    } else {
-        out.m_regex.optimize();
-    }
     return out;
 }
 
@@ -114,7 +110,7 @@ bool PowwowPattern::matches(const QString &line) const
     if (!m_literal.isEmpty() && !line.contains(m_literal)) {
         return false;
     }
-    return m_regex.match(line).hasMatch();
+    return m_pattern.match(line).has_value();
 }
 
 std::optional<PowwowCaptures> PowwowPattern::captures(const QString &line) const
@@ -131,8 +127,8 @@ std::optional<PowwowCaptures> PowwowPattern::captures(const QString &line,
     if (!m_literal.isEmpty() && !line.contains(m_literal)) {
         return std::nullopt;
     }
-    const QRegularExpressionMatch found = m_regex.match(line);
-    if (!found.hasMatch()) {
+    const auto found = m_pattern.match(line);
+    if (!found.has_value()) {
         return std::nullopt;
     }
     PowwowCaptures out;
@@ -142,12 +138,11 @@ std::optional<PowwowCaptures> PowwowPattern::captures(const QString &line,
         (*spans)[0] = PowwowSpan{0, static_cast<int>(line.size())};
     }
     for (size_t i = 0; i < m_slotOrder.size(); ++i) {
-        const int group = static_cast<int>(i) + 1;
         const size_t slot = static_cast<size_t>(m_slotOrder[i]);
-        out[slot] = found.captured(group);
+        const WildcardPattern::Span span = (*found)[m_slotPieces[i]];
+        out[slot] = line.mid(span.start, span.end - span.start);
         if (spans != nullptr) {
-            (*spans)[slot] = PowwowSpan{static_cast<int>(found.capturedStart(group)),
-                                        static_cast<int>(found.capturedEnd(group))};
+            (*spans)[slot] = PowwowSpan{static_cast<int>(span.start), static_cast<int>(span.end)};
         }
     }
     return out;

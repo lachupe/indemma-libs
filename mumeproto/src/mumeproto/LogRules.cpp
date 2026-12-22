@@ -13,6 +13,8 @@
 
 namespace {
 
+using PieceEnum = mumeproto::WildcardPattern::PieceEnum;
+
 const QChar SENTINEL_NAME{0xE000};
 const QChar SENTINEL_QUOTE{0xE002};
 const QChar SENTINEL_NUMBER{0xE003};
@@ -265,10 +267,11 @@ std::optional<LogTemplate> compileLogTemplate(const QString &text)
     }
     const std::vector<Segment> segments = segmentsOf(trimmed);
     LogTemplate out;
-    QString expression = QStringLiteral("^");
+    out.pattern.setFromStart();
+    out.pattern.setToEnd();
     for (const Segment &segment : segments) {
         if (segment.literal) {
-            expression += QRegularExpression::escape(segment.value);
+            out.pattern.addLiteral(segment.value);
             out.literalLength += static_cast<int>(segment.value.size());
             if (segment.value.size() > out.longestWord.size()) {
                 out.longestWord = segment.value;
@@ -277,32 +280,32 @@ std::optional<LogTemplate> compileLogTemplate(const QString &text)
         }
         switch (segment.kind) {
         case ' ':
-            expression += QStringLiteral(R"(\s+)");
+            out.pattern.addWildcard(PieceEnum::SPACES);
             out.literalLength += 1;
             break;
         case 'N':
         case 'O':
-            expression += QStringLiteral("(.+?)");
+            out.pattern.addWildcard(PieceEnum::SHORTEST_SOME);
             break;
         case 'Q':
-            expression += QStringLiteral("([^']*)");
+            out.pattern.addWildcard(PieceEnum::NOT_QUOTE);
             break;
         case '#':
-            expression += QStringLiteral(R"((-?\d+(?:[.,]\d+)*))");
+            out.pattern.addWildcard(PieceEnum::NUMBER);
             break;
         case '*':
-            expression += QStringLiteral(".*");
+            out.pattern.addWildcard(PieceEnum::LONGEST);
             break;
         default:
             break;
         }
     }
-    expression += QStringLiteral("$");
-    out.expression = expression;
 
     const auto plainWord = [](const Segment &segment) {
         return segment.literal
-               && !segment.value.contains(QRegularExpression{QStringLiteral(R"(\s)")});
+               && std::none_of(segment.value.begin(), segment.value.end(), [](const QChar c) {
+                      return c.isSpace();
+                  });
     };
     const Segment &first = segments.front();
     if (plainWord(first) && (segments.size() == 1 || segments[1].kind == ' ')) {
@@ -539,17 +542,15 @@ std::optional<LogRule> LogRuleSet::parseRule(const QJsonObject &obj,
     }
 
     if (!rule.text.isEmpty()) {
-        const auto compiled = compileLogTemplate(rule.text);
+        auto compiled = compileLogTemplate(rule.text);
         if (!compiled.has_value()) {
             return fail(QStringLiteral("'text' is empty"));
         }
-        rule.pattern = QRegularExpression{compiled->expression};
+        rule.wildcard = std::move(compiled->pattern);
+        rule.words = compiled->words;
         rule.literal = compiled->longestWord;
         rule.literalLength = compiled->literalLength;
         rule.hasPattern = true;
-        if (!rule.pattern.isValid()) {
-            return fail(QStringLiteral("'text' does not compile"));
-        }
     } else if (!rule.regex.isEmpty()) {
         rule.pattern = QRegularExpression{rule.regex};
         rule.hasPattern = true;
@@ -564,29 +565,22 @@ std::optional<LogRule> LogRuleSet::parseRule(const QJsonObject &obj,
 
 LogRuleSet::Index LogRuleSet::buildIndex(const std::vector<LogRule> &rules)
 {
-    // Each template's whole words, and how many templates have each: a template is filed under
-    // its rarest word (the longer of equals), so that a line meets few templates.
-    std::vector<QStringList> words(rules.size());
     QHash<QString, int> shared;
-    for (size_t i = 0; i < rules.size(); ++i) {
-        if (!rules[i].text.isEmpty()) {
-            if (const auto compiled = compileLogTemplate(rules[i].text)) {
-                words[i] = compiled->words;
-                for (const QString &word : compiled->words) {
-                    ++shared[word];
-                }
-            }
+    for (const LogRule &rule : rules) {
+        for (const QString &word : rule.words) {
+            ++shared[word];
         }
     }
     Index index;
     for (size_t i = 0; i < rules.size(); ++i) {
         const int at = static_cast<int>(i);
-        if (words[i].isEmpty()) {
+        const QStringList &words = rules[i].words;
+        if (words.isEmpty()) {
             index.others.push_back(at);
             continue;
         }
         const QString *best = nullptr;
-        for (const QString &word : words[i]) {
+        for (const QString &word : words) {
             if (best == nullptr || shared.value(word) < shared.value(*best)
                 || (shared.value(word) == shared.value(*best) && word.size() > best->size())) {
                 best = &word;
@@ -597,20 +591,19 @@ LogRuleSet::Index LogRuleSet::buildIndex(const std::vector<LogRule> &rules)
     return index;
 }
 
-void LogRuleSet::rebuild()
+void LogRuleSet::number(std::vector<LogRule> &rules, const bool user)
 {
-    for (size_t i = 0; i < m_defaults.size(); ++i) {
-        m_defaults[i].user = false;
-        m_defaults[i].order = static_cast<int>(i);
-        m_defaults[i].whenCount = m_defaults[i].when.count();
+    for (size_t i = 0; i < rules.size(); ++i) {
+        rules[i].user = user;
+        rules[i].order = static_cast<int>(i);
+        rules[i].whenCount = rules[i].when.count();
     }
-    for (size_t i = 0; i < m_user.size(); ++i) {
-        m_user[i].user = true;
-        m_user[i].order = static_cast<int>(i);
-        m_user[i].whenCount = m_user[i].when.count();
-    }
+}
+
+void LogRuleSet::rebuildUser()
+{
+    number(m_user, true);
     m_disabledSet = QSet<QString>{m_disabled.begin(), m_disabled.end()};
-    m_defaultIndex = buildIndex(m_defaults);
     m_userIndex = buildIndex(m_user);
 }
 
@@ -635,7 +628,8 @@ bool LogRuleSet::loadDefaults(const QByteArray &json, QString *const error)
         }
         m_defaults.push_back(std::move(*rule));
     }
-    rebuild();
+    number(m_defaults, false);
+    m_defaultIndex = buildIndex(m_defaults);
     return true;
 }
 
@@ -653,11 +647,11 @@ void LogRuleSet::loadUser(const QByteArray &json,
     if (!m_unreadable.isEmpty()) {
         qWarning() << "[log] cannot read the user's rules" << m_file.value_or(QString{})
                    << m_unreadable;
-        rebuild();
+        rebuildUser();
         return;
     }
     if (json.isEmpty()) {
-        rebuild();
+        rebuildUser();
         return;
     }
     QJsonParseError parseError;
@@ -666,7 +660,7 @@ void LogRuleSet::loadUser(const QByteArray &json,
         m_unreadable = parseError.errorString();
         qWarning() << "[log] cannot read the user's rules" << m_file.value_or(QString{})
                    << m_unreadable;
-        rebuild();
+        rebuildUser();
         return;
     }
     const QJsonObject obj = doc.object();
@@ -688,7 +682,7 @@ void LogRuleSet::loadUser(const QByteArray &json,
         }
         m_user.push_back(std::move(*rule));
     }
-    rebuild();
+    rebuildUser();
 }
 
 QString LogRuleSet::nextUserId() const
@@ -746,7 +740,7 @@ LogRuleSet::Edit LogRuleSet::setRule(const QJsonObject &obj, const QString &nowI
         edit.message = error;
         return edit;
     }
-    rebuild();
+    rebuildUser();
     edit.ok = true;
     edit.id = rule.id;
     return edit;
@@ -792,7 +786,7 @@ LogRuleSet::Edit LogRuleSet::deleteRule(const QString &id)
         edit.message = error;
         return edit;
     }
-    rebuild();
+    rebuildUser();
     edit.ok = true;
     return edit;
 }
@@ -846,7 +840,8 @@ LogResult LogRuleSet::classify(const LogLine &line, const LogContext &context) c
             if (!rule.literal.isEmpty() && !plain.contains(rule.literal, rule.literalCase)) {
                 return;
             }
-            if (!rule.pattern.match(plain).hasMatch()) {
+            if (!(rule.text.isEmpty() ? rule.pattern.match(plain).hasMatch()
+                                      : rule.wildcard.match(plain).has_value())) {
                 return;
             }
         }

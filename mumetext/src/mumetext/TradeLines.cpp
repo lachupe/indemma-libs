@@ -6,6 +6,7 @@
 #include "CharLines.h"
 #include "LineText.h"
 
+#include <algorithm>
 #include <array>
 #include <tuple>
 #include <utility>
@@ -143,6 +144,23 @@ NODISCARD bool isCoinNoun(const QString &word)
            || word == QStringLiteral("pieces") || word == QStringLiteral("piece");
 }
 
+NODISCARD size_t numberWordsEnd(const std::vector<Token> &tokens, const size_t start)
+{
+    size_t end = start;
+    while (end < tokens.size()) {
+        const QString &word = tokens[end].word;
+        const bool joins = word == QStringLiteral("and") && end > start
+                           && (tokens[end - 1].word == QStringLiteral("hundred")
+                               || tokens[end - 1].word == QStringLiteral("thousand"))
+                           && end + 1 < tokens.size() && isNumberWord(tokens[end + 1].word);
+        if (!joins && !isNumberWord(word)) {
+            break;
+        }
+        ++end;
+    }
+    return end;
+}
+
 /// A number starting at tokens[i]: digits, or a run of number words ("forty-one", "one
 /// hundred and five", "a"), and the index after it.
 NODISCARD std::optional<int64_t> readNumber(const std::vector<Token> &tokens, size_t &i)
@@ -167,32 +185,17 @@ NODISCARD std::optional<int64_t> readNumber(const std::vector<Token> &tokens, si
         ++i;
         return 1;
     }
-    size_t j = i;
-    QStringList words;
-    while (j < tokens.size()) {
-        const QString &word = tokens[j].word;
-        if (isNumberWord(word)) {
-            words.append(word);
-            ++j;
-            continue;
-        }
-        // "one hundred and five": an "and" inside a number follows hundred or thousand.
-        if (word == QStringLiteral("and") && !words.isEmpty()
-            && (words.back() == QStringLiteral("hundred")
-                || words.back() == QStringLiteral("thousand"))
-            && j + 1 < tokens.size() && isNumberWord(tokens[j + 1].word)) {
-            words.append(word);
-            ++j;
-            continue;
-        }
-        break;
-    }
-    if (words.isEmpty()) {
+    const size_t end = numberWordsEnd(tokens, i);
+    if (end == i) {
         return std::nullopt;
+    }
+    QStringList words;
+    for (size_t j = i; j < end; ++j) {
+        words.append(tokens[j].word);
     }
     const std::optional<int64_t> number = parseNumberWords(words.join(QLatin1Char(' ')));
     if (number.has_value()) {
-        i = j;
+        i = end;
     }
     return number;
 }
@@ -572,6 +575,7 @@ std::optional<Money> findMoney(const QString &sentence)
             const qsizetype start = tokens[i].start;
             return Money{*copper, sentence.mid(start, tokens[end - 1].end - start)};
         }
+        i = std::max(i + 1, numberWordsEnd(tokens, i)) - 1;
     }
     return std::nullopt;
 }

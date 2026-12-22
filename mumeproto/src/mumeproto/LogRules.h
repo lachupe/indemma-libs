@@ -3,6 +3,7 @@
 // Copyright (C) 2026 The MMapper Authors
 
 #include "global/macros.h"
+#include "mumeproto/WildcardPattern.h"
 #include "mumetext/LineTags.h"
 
 #include <cstdint>
@@ -96,6 +97,8 @@ struct NODISCARD LogRule final
     bool hasPattern = false;
     uint64_t tagMask = 0;
     uint64_t notTagMask = 0;
+    mumeproto::WildcardPattern wildcard;
+    QStringList words;
     /// A run of literal characters the line must contain, to skip the expression quickly.
     QString literal;
     Qt::CaseSensitivity literalCase = Qt::CaseSensitive;
@@ -120,10 +123,9 @@ struct NODISCARD LogResult final
     const LogRule *rule = nullptr;
 };
 
-/// A template compiled: the anchored expression and what the index and precedence use.
 struct NODISCARD LogTemplate final
 {
-    QString expression;
+    mumeproto::WildcardPattern pattern;
     /// The longest run of literal characters without whitespace.
     QString longestWord;
     int literalLength = 0;
@@ -228,7 +230,8 @@ public:
 
 private:
     NODISCARD static Index buildIndex(const std::vector<LogRule> &rules);
-    void rebuild();
+    static void number(std::vector<LogRule> &rules, bool user);
+    void rebuildUser();
     /// Keeps the user layer (m_save); false with `error` set when it could not.
     NODISCARD bool save(QString *error) const;
 

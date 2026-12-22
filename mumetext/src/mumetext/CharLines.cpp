@@ -336,8 +336,8 @@ std::optional<int64_t> parseNumberWords(const QString &words)
                                                     "sixteen", "seventeen", "eighteen", "nineteen"};
     static const std::array<const char *, 10>
         tens{"", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"};
-    const QStringList parts = words.toLower().split(QRegularExpression{QStringLiteral("[\\s-]+")},
-                                                    Qt::SkipEmptyParts);
+    static const QRegularExpression separator{QStringLiteral("[\\s-]+")};
+    const QStringList parts = words.toLower().split(separator, Qt::SkipEmptyParts);
     if (parts.isEmpty()) {
         return std::nullopt;
     }

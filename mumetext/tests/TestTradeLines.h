@@ -18,6 +18,7 @@ private Q_SLOTS:
     static void pagerLineTest();
     static void classifyChunkTest();
     static void moneyTest();
+    static void longTellTest();
     static void shopListTest();
     static void shopListEmptyAndForeignTest();
     static void shopListPagedTest();

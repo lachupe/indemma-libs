@@ -297,8 +297,21 @@ void TestTradeLines::moneyTest()
              QStringLiteral("4 gold 17 silver"));
     QVERIFY(
         !findMoney(QStringLiteral("lol i cant retire because i dont have enough gold")).has_value());
+    QCOMPARE(findMoney(QStringLiteral("one two three four, five gold"))->text,
+             QStringLiteral("five gold"));
     QVERIFY(!findMoney(QStringLiteral("I will not store a silver rod, marked with glyphs."))
                  .has_value());
+}
+
+void TestTradeLines::longTellTest()
+{
+    const QString tell = QStringLiteral("one ").repeated(8000) + QStringLiteral("orcs");
+    QElapsedTimer timer;
+    timer.start();
+    QVERIFY(!findMoney(tell).has_value());
+    const qint64 ms = timer.elapsed();
+    qInfo() << "8000 number words:" << ms << "ms";
+    QVERIFY2(ms < 1000, qPrintable(QStringLiteral("%1 ms").arg(ms)));
 }
 
 void TestTradeLines::shopListTest()

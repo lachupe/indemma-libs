@@ -61,9 +61,11 @@ NODISCARD LogLine lineOf(const QString &plain,
 
 NODISCARD bool matches(const QString &templateText, const QString &line)
 {
-    const auto compiled = compileLogTemplate(templateText);
-    return compiled.has_value()
-           && QRegularExpression{compiled->expression}.match(line.trimmed()).hasMatch();
+    LogRuleSet rules;
+    const QJsonObject rule{{"id", "d.template"}, {"priority", 5}, {"text", templateText}};
+    const QJsonObject doc{{"version", 1}, {"rules", QJsonArray{rule}}};
+    return rules.loadDefaults(QJsonDocument{doc}.toJson())
+           && rules.classify(lineOf(line.trimmed()), LogContext{}).rule != nullptr;
 }
 
 NODISCARD QJsonObject payloadOf(const GmcpMessage &msg)
@@ -717,6 +719,36 @@ void TestLogRules::performanceTest()
     QCOMPARE(rules.classify(lineOf("Word10 strikes Kili with a sword."), context).rule->id,
              QStringLiteral("d.p10"));
     QCOMPARE(rules.classify(lineOf("Kili sings7 a song"), context).rule->id, QStringLiteral("d.p7"));
+}
+
+void TestLogRules::editPerformanceTest()
+{
+    QFile file{QStringLiteral(MMAPPER_LOG_RULES_JSON)};
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    LogRuleSet rules;
+    QVERIFY(rules.loadDefaults(file.readAll()));
+    QElapsedTimer timer;
+    timer.start();
+    for (int i = 0; i < 40; ++i) {
+        QVERIFY(rules
+                    .setRule(QJsonObject{{"id", "u1"},
+                                         {"priority", i % 11},
+                                         {"text", "A grey warbler sings <O>."}},
+                             QString{})
+                    .ok);
+    }
+    const qint64 ms = timer.elapsed();
+    qInfo() << "40 edited rules:" << ms << "ms";
+    QVERIFY2(ms < 1500, qPrintable(QStringLiteral("%1 ms").arg(ms)));
+    QCOMPARE(rules.classify(lineOf("A grey warbler sings loudly."), LogContext{}).priority, 39 % 11);
+}
+
+void TestLogRules::longLineTest()
+{
+    const QString text = QStringLiteral("<N> '<Q> a <Q> a <Q> a <Q> a <Q> b");
+    const QString first = QStringLiteral("Kili '") + QStringLiteral("a ").repeated(450);
+    QVERIFY(matches(text, first + QStringLiteral("' and 'one a two a three a four a five b")));
+    QVERIFY(!matches(text, first + QStringLiteral("' and 'one a two a three a four b")));
 }
 
 void TestLogRules::shippedDefaultsTest()
