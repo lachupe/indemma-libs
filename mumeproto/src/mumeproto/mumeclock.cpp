@@ -11,6 +11,7 @@
 #include "mumeproto/MsspTime.h"
 #include "mumeproto/mumemoment.h"
 
+#include <algorithm>
 #include <cassert>
 
 #include <QDebug>
@@ -23,6 +24,7 @@ namespace { // anonymous
 
 constexpr const int DEFAULT_MUME_START_EPOCH = 1517443173;
 constexpr const int ONE_RL_DAY_IN_SECONDS = 86400;
+constexpr const int MAX_TICK_SKEW_SECONDS = 15;
 
 NODISCARD int am(const int h)
 {
@@ -307,8 +309,14 @@ void MumeClock::parseWeather(const MumeTimeEnum time, int64_t secsSinceEpoch)
     // Update last sync timestamp
     setLastSyncEpoch(secsSinceEpoch);
 
-    // Set minute to zero since all weather events happen on ticks
-    auto moment = MumeMoment::sinceMumeEpoch(secsSinceEpoch - m_mumeStartEpoch);
+    const int64_t predicted = secsSinceEpoch - m_mumeStartEpoch;
+    auto moment = MumeMoment::sinceMumeEpoch(predicted);
+    const int past = moment.minute;
+    const bool nearNext = past >= MUME_MINUTES_PER_HOUR / 2;
+    const int secondsOff = nearNext ? MUME_MINUTES_PER_HOUR - past : past;
+    if (time == MumeTimeEnum::UNKNOWN && nearNext) {
+        moment = MumeMoment::sinceMumeEpoch(predicted + secondsOff);
+    }
     moment.minute = 0;
 
     // Predict current hour given the month
@@ -343,11 +351,11 @@ void MumeClock::parseWeather(const MumeTimeEnum time, int64_t secsSinceEpoch)
     // Update epoch
     m_mumeStartEpoch = secsSinceEpoch - moment.toSeconds();
 
-    if (time == MumeTimeEnum::UNKNOWN && moment.minute != 0) {
-        m_precision = MumeClockPrecisionEnum::DAY;
+    if (time == MumeTimeEnum::UNKNOWN && secondsOff > MAX_TICK_SKEW_SECONDS) {
+        m_precision = std::min(m_precision, MumeClockPrecisionEnum::HOUR);
         log(QString("Unsychronized tick detected using %1 (off by %2 seconds)")
                 .arg(reason)
-                .arg(moment.minute));
+                .arg(secondsOff));
     } else {
         log(QString("Synchronized tick using %1").arg(reason));
         if (time != MumeTimeEnum::UNKNOWN || m_precision >= MumeClockPrecisionEnum::HOUR) {

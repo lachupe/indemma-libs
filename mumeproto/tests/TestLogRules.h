@@ -30,6 +30,8 @@ private Q_SLOTS:
     static void performanceTest();
     static void editPerformanceTest();
     static void longLineTest();
+    static void priorityRangeTest();
+    static void nextIdTest();
     static void shippedDefaultsTest();
     static void reportedCombatLinesTest();
     // The tags (LineTags), with the readers driven in MumeXmlParser::parse()'s order.

@@ -30,11 +30,6 @@ std::optional<std::string> visibleName(const Observation &seen)
     return n;
 }
 
-bool isDir(const Move m)
-{
-    return m != Move::None && m != Move::Unknown;
-}
-
 Dir dirOf(const Move m)
 {
     return static_cast<Dir>(m);
@@ -90,21 +85,9 @@ Sync::Sync(const MapView &map, const Params params)
     }
 }
 
-void Sync::onStepSent(const Dir dir)
-{
-    m_sent.push_back(dir);
-}
-
-void Sync::onRefused()
-{
-    if (!m_sent.empty()) {
-        m_sent.pop_front();
-    }
-}
-
 void Sync::reset()
 {
-    m_sent.clear();
+    m_possible.clear();
     m_result = Result{};
 }
 
@@ -203,7 +186,7 @@ std::vector<Candidate> Sync::next(const Observation &seen) const
             out[it->second].score = std::max(out[it->second].score, score);
         }
     };
-    for (const Candidate &c : m_result.candidates) {
+    for (const Candidate &c : m_possible) {
         if (seen.move == Move::None) {
             offer(c.room, c.score);
         } else {
@@ -254,38 +237,29 @@ void Sync::decide(std::vector<Candidate> found)
     std::stable_sort(found.begin(), found.end(), [](const Candidate &a, const Candidate &b) {
         return a.score > b.score;
     });
-    if (found.empty() || found.size() > m_params.maxCandidates) {
+    m_possible = std::move(found);
+    if (m_possible.empty() || m_possible.size() > m_params.maxCandidates) {
         m_result.room = NO_ROOM;
         m_result.how = How::Searching;
         m_result.candidates.clear();
         return;
     }
-    m_result.room = found.front().room;
-    m_result.how = found.size() == 1 ? How::Tracked : How::Guess;
-    m_result.candidates = std::move(found);
+    m_result.room = m_possible.front().room;
+    m_result.how = m_possible.size() == 1 ? How::Tracked : How::Guess;
+    m_result.candidates = m_possible;
 }
 
 const Result &Sync::onRoom(const Observation &seen)
 {
-    if (isDir(seen.move)) {
-        if (!m_sent.empty()) {
-            if (m_sent.front() == dirOf(seen.move)) {
-                m_sent.pop_front();
-            } else {
-                m_sent.clear();
-            }
-        }
-    } else if (seen.move == Move::Unknown) {
-        m_sent.clear();
-    }
-
     if (seen.serverId) {
+        m_possible.clear();
         m_result.candidates.clear();
         m_result.stepsSinceConfirmed = 0;
         if (const auto it = m_byServerId.find(*seen.serverId); it != m_byServerId.end()) {
             m_result.room = it->second;
             m_result.how = How::Confirmed;
-            m_result.candidates.push_back(Candidate{it->second, CONFIRMED_SCORE});
+            m_possible.push_back(Candidate{it->second, CONFIRMED_SCORE});
+            m_result.candidates = m_possible;
         } else {
             // A room MUME numbers but the map lacks: never a guess near by.
             m_result.room = NO_ROOM;
@@ -301,8 +275,8 @@ const Result &Sync::onRoom(const Observation &seen)
         decide(search(seen));
         return m_result;
     }
-    std::vector<Candidate> found = m_result.candidates.empty() ? search(seen) : next(seen);
-    if (found.empty() && !m_result.candidates.empty()) {
+    std::vector<Candidate> found = m_possible.empty() ? search(seen) : next(seen);
+    if (found.empty() && !m_possible.empty()) {
         // Nothing followed from what we had (portal, summon, an unknown move): a new round.
         found = search(seen);
     }

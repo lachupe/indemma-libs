@@ -50,6 +50,7 @@ void LinkPing::request()
         return;
     }
     m_sentAtMs = m_nowMs();
+    m_lostAnswerTaken = false;
     m_pending.push_back(PendingEnum::OURS);
     while (m_pending.size() > MAX_PENDING) {
         m_pending.pop_front();
@@ -77,6 +78,7 @@ bool LinkPing::claimAnswer()
     case PendingEnum::USER:
         return false;
     case PendingEnum::OURS_LOST:
+        m_lostAnswerTaken = inFlight();
         return true;
     case PendingEnum::OURS:
         break;
@@ -113,8 +115,11 @@ void LinkPing::onTimeout()
         return;
     }
     m_sentAtMs.reset();
-    // Its answer may still come; it is taken then, and not measured.
-    std::replace(m_pending.begin(), m_pending.end(), PendingEnum::OURS, PendingEnum::OURS_LOST);
+    if (m_lostAnswerTaken) {
+        std::erase(m_pending, PendingEnum::OURS);
+    } else {
+        std::replace(m_pending.begin(), m_pending.end(), PendingEnum::OURS, PendingEnum::OURS_LOST);
+    }
     publishLost();
 }
 

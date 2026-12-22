@@ -187,7 +187,10 @@ LineFate LineEngine::run(const LineInput &input, const bool count) const
     for (size_t i = 0; i < m_rules.size(); ++i) {
         const FateRuleSpec &candidate = m_rules[i].spec;
         if (candidate.kind == FateRuleKindEnum::REACTION && candidate.off && candidate.enabled
-            && !candidate.kindId.isEmpty() && candidate.kindId == fate.kindId) {
+            && !candidate.kindId.isEmpty() && candidate.kindId == fate.kindId
+            && m_rules[i].error.isEmpty()
+            && (candidate.pattern.isEmpty()
+                || m_rules[i].pattern.captures(fate.cleaned, &spans).has_value())) {
             reactionsFrom = i;
         }
     }

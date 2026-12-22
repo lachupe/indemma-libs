@@ -751,6 +751,32 @@ void TestLogRules::longLineTest()
     QVERIFY(!matches(text, first + QStringLiteral("' and 'one a two a three a four b")));
 }
 
+void TestLogRules::priorityRangeTest()
+{
+    QString error;
+    for (const char *const json : {R"({"text":"a","priority":1e300})",
+                                   R"({"text":"a","priority":-1e300})",
+                                   R"({"text":"a","priority":4294967301})",
+                                   R"({"text":"a","priority":2.5})"}) {
+        QVERIFY2(!LogRuleSet::parseRule(object(json), true, &error).has_value(), json);
+    }
+    QVERIFY(
+        LogRuleSet::parseRule(object(R"({"text":"a","priority":10})"), true, &error).has_value());
+}
+
+void TestLogRules::nextIdTest()
+{
+    LogRuleSet rules;
+    const auto add = [&rules](const QJsonObject &rule) { return rules.setRule(rule, QString{}).id; };
+    QCOMPARE(add({{"id", "u2147483647"}, {"text", "a"}, {"priority", 1}}),
+             QStringLiteral("u2147483647"));
+    QCOMPARE(add({{"text", "b"}, {"priority", 1}}), QStringLiteral("u1"));
+    QCOMPARE(add({{"id", "u999999999"}, {"text", "c"}, {"priority", 1}}),
+             QStringLiteral("u999999999"));
+    QCOMPARE(add({{"text", "d"}, {"priority", 1}}), QStringLiteral("u1000000000"));
+    QCOMPARE(add({{"text", "e"}, {"priority", 1}}), QStringLiteral("u1000000001"));
+}
+
 void TestLogRules::shippedDefaultsTest()
 {
     // The rules MMapper ships (Indemma's tools/research/log_rules_seed.py made them): every one

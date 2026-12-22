@@ -175,19 +175,7 @@ std::optional<QJsonObject> FrontendSync::onPosition(const RoomPosition &position
     return obj;
 }
 
-void FrontendSync::onRefused()
-{
-    if (m_sync) {
-        m_sync->onRefused();
-    }
-}
-
-void FrontendSync::onStepSent(const mumesync::Dir dir)
-{
-    if (m_sync) {
-        m_sync->onStepSent(dir);
-    }
-}
+void FrontendSync::onRefused() {}
 
 void FrontendSync::reset()
 {

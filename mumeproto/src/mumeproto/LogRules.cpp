@@ -4,6 +4,7 @@
 #include "mumeproto/LogRules.h"
 
 #include <algorithm>
+#include <cmath>
 #include <tuple>
 #include <utility>
 
@@ -458,7 +459,7 @@ std::optional<LogRule> LogRuleSet::parseRule(const QJsonObject &obj,
         return fail(QStringLiteral("'priority' must be a number from 0 to 10"));
     }
     const double p = priority.toDouble();
-    if (p != static_cast<double>(static_cast<int>(p)) || p < MIN_PRIORITY || p > MAX_PRIORITY) {
+    if (!(p >= MIN_PRIORITY && p <= MAX_PRIORITY) || p != std::floor(p)) {
         return fail(QStringLiteral("'priority' must be a whole number from 0 to 10"));
     }
     rule.priority = static_cast<int>(p);
@@ -691,10 +692,19 @@ QString LogRuleSet::nextUserId() const
     int most = 0;
     for (const LogRule &rule : m_user) {
         if (const auto m = numbered.match(rule.id); m.hasMatch()) {
-            most = std::max(most, m.captured(1).toInt());
+            const int number = m.captured(1).toInt();
+            if (number < 1'000'000'000) {
+                most = std::max(most, number);
+            }
         }
     }
-    return QStringLiteral("u%1").arg(most + 1);
+    QString id;
+    do {
+        id = QStringLiteral("u%1").arg(++most);
+    } while (std::any_of(m_user.begin(), m_user.end(), [&id](const LogRule &rule) {
+        return rule.id == id;
+    }));
+    return id;
 }
 
 LogRuleSet::Edit LogRuleSet::setRule(const QJsonObject &obj, const QString &nowIso)

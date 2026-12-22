@@ -24,6 +24,7 @@ private Q_SLOTS:
     static void shippedKindIdTest();
     static void reactionOverridesShippedTest();
     static void reactionOffTest();
+    static void reactionOffOnlyWhereItMatchesTest();
     static void reactionFieldsTest();
     static void layerOrderTest();
     static void gagIsLevelZeroTest();
