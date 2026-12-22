@@ -248,9 +248,10 @@ struct NODISCARD Whole final
     }
     void chunk(const bool goAhead,
                const QString &text,
-               const QuietTrafficEnum traffic = QuietTrafficEnum::REPLY)
+               const QuietTrafficEnum traffic = QuietTrafficEnum::REPLY,
+               const bool backspace = false)
     {
-        const MudChunk c = readers.beginChunk(goAhead, false, text);
+        const MudChunk c = readers.beginChunk(goAhead, backspace, text);
         const auto show = [this, text, goAhead]() {
             shown << text;
             observer.observeSentToUserTerminal(SendToUserSourceEnum::FromMud, text, goAhead);
@@ -267,7 +268,7 @@ struct NODISCARD Whole final
             readers.receivePrompt();
         }
         if (c.held) {
-            readers.hold(c.plain, traffic, [this, show, plain = c.plain](const bool answer) {
+            readers.hold(c, traffic, [this, show, plain = c.plain](const bool answer) {
                 if (answer) {
                     observer.observeQuietLine(plain);
                 } else {
@@ -1605,6 +1606,11 @@ void TestCommandRunner::quietSpamTest_data()
                           "",
                           "@prompt"})
         << hungry << QStringList{"examine lamp-lighter done 2"} << QStringList{};
+    QTest::newRow("spinner before examine")
+        << (QStringList{"@ask examine lamp-lighter", "@spinner", "@prompt"}
+            + QStringList{"The lamp-lighter looks tired.", "", "@prompt"})
+        << QStringList{"|", "@prompt"} << QStringList{"examine lamp-lighter done 1"}
+        << QStringList{};
     QTest::newRow("line inside stat") << QStringList{"@ask stat",
                                                      oneLine,
                                                      twoLine,
@@ -1692,6 +1698,8 @@ void TestCommandRunner::quietSpamTest()
             mume.status(rest.section(QLatin1Char(' '), 0, 0), rest.section(QLatin1Char(' '), 1));
         } else if (step == QStringLiteral("@prompt")) {
             mume.prompt();
+        } else if (step == QStringLiteral("@spinner")) {
+            mume.chunk(false, QStringLiteral("|\b"), QuietTrafficEnum::REPLY, true);
         } else if (step == QStringLiteral("@flush")) {
             mume.flush();
         } else if (step == QStringLiteral("@timeout")) {

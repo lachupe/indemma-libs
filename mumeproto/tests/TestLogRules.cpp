@@ -171,7 +171,7 @@ struct NODISCARD Tagging final
             }
         };
         if (c.held) {
-            readers.hold(c.plain, QuietTrafficEnum::REPLY, finish);
+            readers.hold(c, QuietTrafficEnum::REPLY, finish);
         } else {
             finish(false);
         }

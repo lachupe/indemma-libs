@@ -70,4 +70,8 @@ public:
     {
         m_frame.hold(plain, traffic, std::move(release));
     }
+    void hold(const MudChunk &chunk, const QuietTrafficEnum traffic, QuietCapture::Release release)
+    {
+        m_frame.hold(chunk, traffic, std::move(release));
+    }
 };

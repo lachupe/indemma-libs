@@ -717,7 +717,7 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         }
     }
     if (chunk.held) {
-        m_chunkFrame.hold(chunk.plain,
+        m_chunkFrame.hold(chunk,
                           traffic,
                           [this,
                            text = m_lineToUser,

@@ -86,6 +86,11 @@ public:
     {
         m_quiet.hold(plain, traffic, std::move(release));
     }
+    void hold(const MudChunk &chunk, QuietTrafficEnum traffic, QuietCapture::Release release)
+    {
+        const bool twiddler = chunk.kind == MudChunkKindEnum::TWIDDLER;
+        hold(chunk.plain, twiddler ? QuietTrafficEnum::OTHER : traffic, std::move(release));
+    }
     /// After everything else for the chunk: onQuietEnded, and onRealPrompt for a real prompt.
     void end();
     /// Whether the last chunk from MUME left a pager waiting for its answer.

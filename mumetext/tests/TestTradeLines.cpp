@@ -135,7 +135,7 @@ struct NODISCARD Terminal final
             readers.receivePrompt();
         }
         if (c.held) {
-            readers.hold(c.plain, traffic, [this, text, plain = c.plain](const bool answer) {
+            readers.hold(c, traffic, [this, text, plain = c.plain](const bool answer) {
                 (answer ? captured : shown).append(answer ? plain : text);
             });
         }
