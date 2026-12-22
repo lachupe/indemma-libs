@@ -12,7 +12,6 @@
 #include <utility>
 
 #include <QRegularExpression>
-#include <QUuid>
 
 namespace {
 
@@ -782,11 +781,11 @@ std::optional<ItemCommandObservation> ItemCommandTracker::accept(const SentComma
                             QStringLiteral("lock"),      QStringLiteral("unlock"),
                             QStringLiteral("pour"),      QStringLiteral("empty"),
                             QStringLiteral("recite"),    QStringLiteral("whet")};
-    if (!verbs.contains(verb) || m_pending.size() >= 64) {
+    if (sent.id.isEmpty() || !verbs.contains(verb) || m_pending.size() >= 64) {
         return std::nullopt;
     }
     ItemCommandObservation observation;
-    observation.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    observation.id = sent.id;
     observation.command = command;
     observation.action = verb;
     m_pending.push_back(observation);

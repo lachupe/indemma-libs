@@ -185,13 +185,19 @@ void TestLineReaders::stateIsForgottenTest()
 
     // The commands that waited end without a prompt, and are handed to the parser.
     ItemCommandTracker commands;
-    commands.receiveCommand(SentCommand{QStringLiteral("get helmet"), 5});
+    commands.receiveCommand(SentCommand{QStringLiteral("get lamp"), 5});
+    QVERIFY(commands.takeReady().empty());
+    std::ignore = commands.finish(false);
+    SentCommand listed{QStringLiteral("get helmet"), 5};
+    listed.id = QStringLiteral("line-1");
+    commands.receiveCommand(listed);
     const auto began = commands.takeReady();
     QCOMPARE(began.size(), size_t{1});
     commands.reset();
     const auto ended = commands.takeReady();
     QCOMPARE(ended.size(), size_t{1});
-    QCOMPARE(ended.front().id, began.front().id);
+    QCOMPARE(began.front().id, QStringLiteral("line-1"));
+    QCOMPARE(ended.front().id, QStringLiteral("line-1"));
     QVERIFY(commands.finish(true).empty());
 }
 
@@ -222,7 +228,6 @@ void TestLineReaders::splitSentCommandsTest()
 
 void TestLineReaders::everyReaderSeesEveryLineTest()
 {
-    // An alias send `open chest\nget all chest` is seen as two commands by every reader.
     Counter a;
     Counter b;
     ItemCommandTracker commands;
@@ -232,8 +237,9 @@ void TestLineReaders::everyReaderSeesEveryLineTest()
     readers.add(commands);
     readers.add(listings);
     readers.add(b);
-    for (const SentCommand &command :
+    for (SentCommand &command :
          splitSentCommands(QStringLiteral("open chest\nget all chest"), 100)) {
+        command.id = command.verb;
         readers.receiveCommand(command);
     }
     QCOMPARE(a.lines.size(), size_t{2});
@@ -243,10 +249,11 @@ void TestLineReaders::everyReaderSeesEveryLineTest()
     QCOMPARE(observations[0].action, QStringLiteral("open"));
     QCOMPARE(observations[1].action, QStringLiteral("get"));
 
-    // As two commands, neither is taken for the one command that a reply could be matched to.
     commands.reset();
     ItemCommandTracker one;
-    one.receiveCommand(SentCommand{QStringLiteral("get helmet"), 0});
+    SentCommand helmet{QStringLiteral("get helmet"), 0};
+    helmet.id = QStringLiteral("line-1");
+    one.receiveCommand(helmet);
     QCOMPARE(one.takeReady().size(), size_t{1});
 }
 

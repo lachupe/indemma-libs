@@ -184,6 +184,17 @@ set_target_properties(
 )
 add_test(NAME TestSpeech COMMAND TestSpeech)
 
+add_executable(TestCommandFlow TestCommandFlow.cpp)
+target_link_libraries(TestCommandFlow mumecore)
+set_target_properties(
+  TestCommandFlow PROPERTIES
+  CXX_STANDARD 20
+  CXX_STANDARD_REQUIRED ON
+  CXX_EXTENSIONS OFF
+  COMPILE_FLAGS "${WARNING_FLAGS}"
+)
+add_test(NAME TestCommandFlow COMMAND TestCommandFlow)
+
 
 # What MUME (or anything posing as it) sends must never stop the core (Indemma FIX.823, ADR 0223):
 # an unasked CHARSET TTABLE-IS, corrupt MCCP2 streams, odd subnegotiations, GMCP and lines, and

@@ -43,6 +43,12 @@ private Q_SLOTS:
     static void playerPreemptionTest();
     static void foreignLineTest();
     static void timeoutTest();
+    static void seriesInTheListTest();
+    static void typedLineBetweenStepsTest();
+    static void lateAnswerAfterTheOperationTest();
+    static void linkLostInASeriesTest();
+    static void stepTakenBackTest();
+    static void hiddenReadInTheListTest();
     static void buyBehindTypedLineTest();
     static void buyBehindTwoTypedLinesTest();
     static void earlierAnswerIsNotTheStepsTest();

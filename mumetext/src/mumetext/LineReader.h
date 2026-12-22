@@ -65,8 +65,8 @@ struct NODISCARD SentCommand final
     /// The first word, lowercase, and the words after it, with the spacing simplified.
     QString verb;
     QString args;
-    /// When MumeXmlParser took it, once for the whole string.
     EpochMs nowMs = 0;
+    QString id;
 
     SentCommand() = default;
     /// For a reader's tests, and for the one place that makes them.

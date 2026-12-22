@@ -257,6 +257,16 @@
    "replay": "event"
   },
   {
+   "name": "MMapper.Command.Drop",
+   "id": "MMAPPER_COMMAND_DROP",
+   "replay": "event"
+  },
+  {
+   "name": "MMapper.Command.State",
+   "id": "MMAPPER_COMMAND_STATE",
+   "replay": "event"
+  },
+  {
    "name": "MMapper.Guild.Practised",
    "id": "MMAPPER_GUILD_PRACTISED",
    "replay": "event"
@@ -563,6 +573,10 @@
   {
    "name": "MMapper.Combat",
    "id": "MMAPPER_COMBAT"
+  },
+  {
+   "name": "MMapper.Command",
+   "id": "MMAPPER_COMMAND"
   },
   {
    "name": "MMapper.Guild",

@@ -17,6 +17,7 @@
 #include "mumetext/CharRefused.h"
 #include "mumetext/CombatLines.h"
 #include "mumetext/CommGroup.h"
+#include "mumetext/CommandWords.h"
 #include "mumetext/ContainerLines.h"
 #include "mumetext/ExitLooks.h"
 #include "mumetext/GameStateLines.h"
@@ -37,6 +38,7 @@
 #include <vector>
 
 #include <QString>
+#include <QStringList>
 
 /// A part of a terminal chunk's text: `length` characters from `start`.
 struct NODISCARD TerminalSpan final
@@ -93,8 +95,10 @@ public:
     Signal2<> sig2_connected;
     Signal2<> sig2_disconnected;
 
-    Signal2<QString> sig2_sentToMudString;  // removes ANSI
-    Signal2<QString> sig2_sentToUserString; // removes ANSI
+    Signal2<QString> sig2_leavingToMud;
+    Signal2<QString> sig2_sentToMudString;
+    Signal2<QString> sig2_sentToUserString;
+    Signal2<MudLine> sig2_mudLine;
 
     // Same stream as sig2_sentToUserString, but with ANSI and framing metadata intact.
     Signal2<TerminalOutput> sig2_sentToUserTerminal;
@@ -204,7 +208,6 @@ public:
     Signal2<> sig2_realPrompt;
     Signal2<QuietCommandEnum, QString> sig2_quietCommand;
     Signal2<QString> sig2_quietLine;
-    Signal2<> sig2_playerSpeech;
     Signal2<> sig2_quietEnded;
     /// Something that was, or for some frontends is, kept out of the terminal. See TerminalHidden.
     Signal2<TerminalHidden> sig2_terminalHidden;
@@ -241,6 +244,7 @@ private:
     PromptFogEnum m_fog = PromptFogEnum::NO_FOG;
     GameStateEnum m_gameState = GameStateEnum::UNKNOWN;
     bool m_viewerClaimed = false;
+    QStringList m_leavingIds;
     /// What the parser said of the chunk it is about to send to the user: its text, to know the
     /// chunk by, and the parts of it that are a room's description. See observeTerminalSpans().
     struct NODISCARD PendingSpans final
@@ -324,7 +328,9 @@ public:
         sig2_quietCommand.invoke(what, line);
     }
     void observeQuietLine(const QString &plain) { sig2_quietLine.invoke(plain); }
-    void observePlayerSpeech() { sig2_playerSpeech.invoke(); }
+    void observeMudLine(const MudLine &line) { sig2_mudLine.invoke(line); }
+    void setLeavingIds(const QStringList &ids) { m_leavingIds = ids; }
+    NODISCARD const QStringList &leavingIds() const { return m_leavingIds; }
     void observeQuietEnded() { sig2_quietEnded.invoke(); }
     void observeTerminalHidden(const TerminalHidden &hidden) { sig2_terminalHidden.invoke(hidden); }
     void observeLineFacts(const LineFacts &facts) { sig2_lineFacts.invoke(facts); }

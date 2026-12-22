@@ -142,10 +142,10 @@ MumeXmlParser::MumeXmlParser(MumeClock &mc,
 
 void MumeXmlParser::receiveSent(const QString &text)
 {
-    // One clock for the whole string, and one command for each line in it: an alias may send
-    // `open chest\nget all chest`, and every reader sees two commands.
-    for (const SentCommand &command : splitSentCommands(text, QDateTime::currentMSecsSinceEpoch())) {
-        // The line after a pager answers it (Return, "q"), whoever sent it: no command.
+    const QStringList ids = m_observer.leavingIds();
+    qsizetype index = 0;
+    for (SentCommand &command : splitSentCommands(text, QDateTime::currentMSecsSinceEpoch())) {
+        command.id = ids.value(index++);
         if (m_chunkFrame.takesPagerAnswer()) {
             continue;
         }
@@ -261,6 +261,7 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
             hidden.kind = level.has_value() ? TerminalHiddenEnum::CHAR_LEVEL
                                             : TerminalHiddenEnum::CHAR_ABILITIES;
             hidden.text = plain.trimmed();
+            m_observer.observeMudLine(MudLine{plain, MudLineMarkEnum::PLAIN});
             m_chunkFrame.hold(plain,
                               QuietTrafficEnum::REPLY,
                               [this, plain, hidden](const bool answer) {
@@ -283,6 +284,7 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
     std::vector<XmlElement> elements = m_xmlTracker.take();
     if (!isGoAhead && !m_lineToUser.isEmpty() && (!spoken || speech.begins)) {
         if (const auto remote = m_watchRoom.receiveLine(chunkText)) {
+            m_observer.observeMudLine(MudLine{chunkText, MudLineMarkEnum::OTHER});
             m_chunkFrame.hold(chunkText,
                               QuietTrafficEnum::OTHER,
                               [this,
@@ -315,7 +317,7 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         }
     }
     QuietTrafficEnum traffic = QuietTrafficEnum::REPLY;
-    if (m_chunkFrame.quietOpen() && !isGoAhead) {
+    if (!isGoAhead && !m_lineToUser.isEmpty()) {
         traffic = quietTrafficOf(inRoom,
                                  parseCombatLine(chunkText).has_value(),
                                  chunkText.trimmed(),
@@ -352,6 +354,24 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                                         elements,
                                         m_xmlTracker.openElements(),
                                         m_roomContentsTracker);
+    if (!isGoAhead && !m_lineToUser.isEmpty()) {
+        const bool roomText = inRoom
+                              || std::any_of(elements.begin(),
+                                             elements.end(),
+                                             [](const XmlElement &xml) {
+                                                 return toXmlCategory(xml.tag)
+                                                        == XmlCategoryEnum::ROOM;
+                                             });
+        m_observer.observeMudLine(MudLine{chunk.plain,
+                                          keeper     ? MudLineMarkEnum::KEEPER
+                                          : spoken   ? MudLineMarkEnum::OTHER
+                                          : roomText ? MudLineMarkEnum::ROOM
+                                          : traffic == QuietTrafficEnum::OTHER
+                                              ? MudLineMarkEnum::OTHER
+                                              : MudLineMarkEnum::PLAIN});
+    } else if (chunk.kind == MudChunkKindEnum::TWIDDLER) {
+        m_observer.observeMudLine(MudLine{{}, MudLineMarkEnum::OTHER, true});
+    }
     CharReplies charReplies;
     CharLineKindEnum charLineKind = CharLineKindEnum::NONE;
     if (!m_lineToUser.isEmpty()) {
@@ -363,9 +383,6 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         if (!chunk.hidden && !chunk.held) {
             if (!m_descriptionSpans.empty() || statLine) {
                 m_observer.observeTerminalSpans(m_lineToUser, m_descriptionSpans, statLine);
-            }
-            if (spoken && !keeper) {
-                m_observer.observePlayerSpeech();
             }
             sendToUser(SendToUserSourceEnum::FromMud, m_lineToUser, isGoAhead);
         }

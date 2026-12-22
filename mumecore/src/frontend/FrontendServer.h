@@ -132,7 +132,7 @@ private:
 
     /// The built-in core's position sync over the host's map (FEAT.414); idle until loaded.
     FrontendSync m_sync;
-    /// Runs MMapper.Trade.Request through m_session, and keeps MUME's viewer setting.
+    CommandList m_commands;
     CommandRunner m_runner;
     /// The prioritised Log (MMapper.Log): ranks MUME's lines and keeps the user's rules.
     ImportantLog m_importantLog;
@@ -236,6 +236,7 @@ private:
     void releaseSession();
     NODISCARD GmcpMessage sessionStateFor(const Client &client) const;
     void handleInput(Client &client, const GmcpMessage &msg);
+    void handleCommandDrop(Client &client, const GmcpMessage &msg);
     /// MMapper.Trade.Request and .Cancel.
     void handleTrade(Client &client, const GmcpMessage &msg);
     /// MMapper.Input.Quiet.

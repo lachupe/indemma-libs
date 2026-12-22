@@ -52,6 +52,13 @@
 
 namespace {
 
+NODISCARD SentCommand identified(SentCommand command)
+{
+    static int number = 0;
+    command.id = QStringLiteral("line-%1").arg(++number);
+    return command;
+}
+
 NODISCARD GmcpMessage parse(const char *const raw)
 {
     return GmcpMessage::fromRawBytes(QByteArray{raw});
@@ -546,6 +553,7 @@ void TestFrontend::sessionStateTest()
     // Trade operations are offered, and MUME's viewer setting is not known until MMapper or
     // the player sets it.
     QCOMPARE(payloadOf(connected)["trade"].toInt(), 1);
+    QCOMPARE(payloadOf(connected)["commandState"].toInt(), 1);
     // And the quiet command, MMapper.Input.Quiet.
     QCOMPARE(payloadOf(connected)["quiet"].toInt(), 1);
     // And MMapper.Terminal.Filter with MMapper.Terminal.Hidden.
@@ -3457,7 +3465,7 @@ void TestFrontend::itemObservationMetadataTest()
     QVERIFY(object["selector"].isNull());
     QCOMPARE(object["targetEvidence"].toString(), QStringLiteral("display-order-unverified"));
     ItemCommandTracker tracker;
-    const auto pending = tracker.accept(QStringLiteral("get helmet"));
+    const auto pending = tracker.accept(identified(QStringLiteral("get helmet")));
     QVERIFY(pending.has_value());
     const auto start = payloadOf(frontend_messages::makeCharCommand(*pending));
     QCOMPARE(start["status"].toString(), QStringLiteral("pending"));

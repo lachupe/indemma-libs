@@ -52,6 +52,7 @@ if(INDEMMA_LIBS_TESTS)
     endfunction()
     set(T ${CMAKE_CURRENT_LIST_DIR}/tests)
     mumeproto_test(TestClock ${T}/TestClock.cpp ${T}/TestClock.h)
+    mumeproto_test(TestCommandList ${T}/TestCommandList.cpp ${T}/TestCommandList.h)
     mumeproto_test(TestTradeMessages ${T}/TestTradeMessages.cpp ${T}/TestTradeMessages.h)
     # The golden frames of every builder, with a GUI-host and a core-host case where the host fills
     # a package differently (MM_UPDATE_GOLDEN=1 rewrites them).
