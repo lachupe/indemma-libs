@@ -264,6 +264,9 @@ void CommandList::makeRoom()
     if (entry->state == S::SENT) {
         change(entry, S::UNCLEAR, QStringLiteral("list full"));
     }
+    if (m_listener != nullptr && !entry->clockOver) {
+        m_listener->onClockRanOut(*entry);
+    }
 }
 
 void CommandList::submit(const CommandRequest &request)
@@ -325,10 +328,12 @@ void CommandList::answerPager(const QString &text)
     m_send(text);
 }
 
-void CommandList::restartClock()
+void CommandList::restartClock(const uint64_t owner, const int step)
 {
-    if (const Entry oldest = firstSent()) {
-        oldest->clockFrom = now();
+    for (const Entry &entry : m_commands) {
+        if (entry->request.owner == owner && entry->request.step == step) {
+            entry->clockFrom = now();
+        }
     }
 }
 
@@ -487,7 +492,7 @@ QString CommandList::leave(const QString &line)
 void CommandList::moveClocks(const int64_t byMs)
 {
     for (const Entry &entry : m_commands) {
-        if (entry->isOpen()) {
+        if (!entry->clockOver) {
             entry->clockFrom += byMs;
         }
     }
@@ -698,7 +703,7 @@ void CommandList::expire()
     }
     const bool playerReads = m_pagerOpen && !m_pagerOwned;
     for (const Entry &entry : std::vector<Entry>{m_commands}) {
-        if (playerReads || !entry->isOpen() || entry->clockOver
+        if (playerReads || entry->state == S::WAITING || entry->ended || entry->clockOver
             || at - entry->clockFrom < STEP_TIMEOUT_MS) {
             continue;
         }
@@ -712,7 +717,6 @@ void CommandList::expire()
     }
     std::erase_if(m_commands, [at](const Entry &entry) {
         return entry->state != S::WAITING && entry->state != S::SENT
-               && at - entry->changedAt >= STEP_TIMEOUT_MS
-               && (entry->clockOver || !entry->isOpen());
+               && at - entry->changedAt >= STEP_TIMEOUT_MS && (entry->clockOver || entry->ended);
     });
 }

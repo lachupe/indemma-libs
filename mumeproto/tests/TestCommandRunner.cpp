@@ -228,7 +228,6 @@ struct NODISCARD Whole final
             [this](const GmcpMessage &msg) { states.push_back(payloadOf(msg)); },
             [this]() { return clock; });
         trade = std::make_unique<CommandRunner>(observer, *commands, [this](const GmcpMessage &msg) {
-            // The readers' packages have gone out by the time the reply does.
             packages << msg.getName().toQString();
             replies.push_back(payloadOf(msg));
         });
@@ -2541,6 +2540,23 @@ void TestCommandRunner::hiddenReadInTheListTest()
     mume.quietPrompt();
     QCOMPARE(stateOf(mume, "q"), QStringLiteral("done"));
     QCOMPARE(mume.status(), QStringLiteral("done"));
+}
+
+void TestCommandRunner::hiddenReadWithoutItsEndTest()
+{
+    Mume mume;
+    mume.requestQuiet(R"({"id":"q","text":"look"})");
+    mume.flush();
+    mume.line(QStringLiteral("The Common Room"), MudLineMarkEnum::ROOM);
+    mume.prompt();
+    QCOMPARE(stateOf(mume, "q"), QStringLiteral("done"));
+    QVERIFY(mume.trade->busy());
+    mume.clock += CommandList::STEP_TIMEOUT_MS;
+    mume.commands->expire();
+    QCOMPARE(mume.status(), QStringLiteral("failed"));
+    QCOMPARE(mume.reason(), QStringLiteral("timeout"));
+    QVERIFY(!mume.trade->busy());
+    QVERIFY(mume.commands->states().empty());
 }
 
 QTEST_MAIN(TestCommandRunner)

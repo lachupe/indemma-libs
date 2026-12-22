@@ -49,6 +49,7 @@ private Q_SLOTS:
     static void linkLostInASeriesTest();
     static void stepTakenBackTest();
     static void hiddenReadInTheListTest();
+    static void hiddenReadWithoutItsEndTest();
     static void buyBehindTypedLineTest();
     static void buyBehindTwoTypedLinesTest();
     static void earlierAnswerIsNotTheStepsTest();

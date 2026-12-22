@@ -151,7 +151,7 @@ public:
     void release(uint64_t owner, int step);
     void dropHeld(uint64_t owner, const QString &reason);
     void answerPager(const QString &text);
-    void restartClock();
+    void restartClock(uint64_t owner, int step);
     NODISCARD DropEnum drop(const QString &id);
     void end(const QString &reason);
     void expire();

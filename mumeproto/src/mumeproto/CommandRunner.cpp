@@ -721,7 +721,7 @@ bool CommandRunner::onPager(const PagerLine &pager)
     ++op.pages;
     op.lastPercent = pager.percent;
     op.linesAtPager = lines;
-    m_commands.restartClock();
+    m_commands.restartClock(op.serial, op.state.step);
     m_commands.answerPager(QString{});
     return true;
 }
