@@ -66,7 +66,8 @@ FrontendServer::FrontendServer(GameObserver &observer,
                  [this](const QString &line) { m_session.sendLine(line); },
                  [this](const GmcpMessage &msg) { publish(msg); },
                  {},
-                 mumeproto::hostTimerFactory<CoreTimer>()}
+                 mumeproto::hostTimerFactory<CoreTimer>(),
+                 [this]() { return m_session.isSending(); }}
     , m_runner{observer, m_commands, [this](const GmcpMessage &msg) { publish(msg); }}
     , m_importantLog{[this](const GmcpMessage &msg) { publish(msg); }, *this}
     , m_publishers{observer, *this, *this, m_replay}

@@ -179,7 +179,10 @@ NODISCARD AnswerFit fitKeeperReply(const AnswerBlock &block, const ShopDealKindE
     const ShopDeal reply = readKeeperReply(kind, block.withoutSpeech());
     const bool known = kind == ShopDealKindEnum::VALUE ? !reply.keeper.isEmpty()
                                                        : reply.amountCopper.has_value();
-    return known ? done() : AnswerFit{};
+    if (!known) {
+        return {};
+    }
+    return done(kind == ShopDealKindEnum::VALUE ? QStringLiteral("quote") : QString{});
 }
 
 NODISCARD AnswerFit fitRead(const QString &command, const AnswerBlock &block)
@@ -198,7 +201,9 @@ NODISCARD AnswerFit fitRead(const QString &command, const AnswerBlock &block)
     return claimed ? done() : AnswerFit{};
 }
 
-NODISCARD AnswerFit fitItem(const CommandTraits &traits, const AnswerBlock &block, const bool oldest)
+NODISCARD AnswerFit fitItem(const CommandTraits &traits,
+                            const AnswerBlock &block,
+                            const bool takesRefusals)
 {
     int successes = 0;
     int refusals = 0;
@@ -221,7 +226,7 @@ NODISCARD AnswerFit fitItem(const CommandTraits &traits, const AnswerBlock &bloc
     if (successes > 0) {
         return done(refusals > 0 ? QStringLiteral("partly refused") : QString{});
     }
-    return refusals > 0 && oldest ? refused(QStringLiteral("refused")) : AnswerFit{};
+    return refusals > 0 && takesRefusals ? refused(QStringLiteral("refused")) : AnswerFit{};
 }
 
 NODISCARD bool isAnswerLine(const CommandTraits &traits, const AnswerBlock::Line &line)
@@ -322,7 +327,7 @@ QStringList AnswerBlock::withoutSpeech() const
 AnswerFit answerFit(const QString &command,
                     const CommandTraits &traits,
                     const AnswerBlock &block,
-                    const bool oldest)
+                    const bool takesRefusals)
 {
     switch (traits.words) {
     case W::LIST:
@@ -352,7 +357,9 @@ AnswerFit answerFit(const QString &command,
         }
         return block.practised->refused.isEmpty() ? done() : refused(QStringLiteral("refused"));
     case W::OFFER:
-        return block.offer.has_value() && !block.offer->retireAsksRepeat ? done() : AnswerFit{};
+        return block.offer.has_value() && !block.offer->retireAsksRepeat
+                   ? done(QStringLiteral("quote"))
+                   : AnswerFit{};
     case W::RENT:
         return {block.offer.has_value() && !block.offer->retireAsksRepeat ? AnswerFitEnum::HEARD
                                                                           : AnswerFitEnum::NONE,
@@ -367,7 +374,7 @@ AnswerFit answerFit(const QString &command,
         return fitRead(command, block);
     case W::ITEM:
     case W::ITEM_REFUSAL:
-        return fitItem(traits, block, oldest);
+        return fitItem(traits, block, takesRefusals);
     case W::NONE:
     case W::QUIT:
         break;

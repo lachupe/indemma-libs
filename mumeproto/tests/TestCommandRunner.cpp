@@ -81,7 +81,9 @@ struct NODISCARD Mume final
                 sent << line;
             },
             [this](const GmcpMessage &msg) { states.push_back(payloadOf(msg)); },
-            [this]() { return clock; });
+            [this]() { return clock; },
+            mumeproto::HostTimerFactory{},
+            [this]() { return !pending.isEmpty(); });
         trade = std::make_unique<CommandRunner>(observer, *commands, [this](const GmcpMessage &msg) {
             names.push_back(msg.getName().toQString());
             ops.push_back(payloadOf(msg));
@@ -226,7 +228,9 @@ struct NODISCARD Whole final
                 sent << line;
             },
             [this](const GmcpMessage &msg) { states.push_back(payloadOf(msg)); },
-            [this]() { return clock; });
+            [this]() { return clock; },
+            mumeproto::HostTimerFactory{},
+            [this]() { return !pending.isEmpty(); });
         trade = std::make_unique<CommandRunner>(observer, *commands, [this](const GmcpMessage &msg) {
             packages << msg.getName().toQString();
             replies.push_back(payloadOf(msg));
@@ -439,6 +443,9 @@ void TestCommandRunner::shopListTest()
     odd.flush();
     odd.line(QStringLiteral("Huh?!"));
     odd.prompt();
+    QCOMPARE(odd.status(), QStringLiteral("running"));
+    odd.clock += CommandList::STEP_TIMEOUT_MS;
+    odd.commands->expire();
     QCOMPARE(odd.status(), QStringLiteral("failed"));
     QCOMPARE(odd.reason(), QStringLiteral("no reply"));
     QCOMPARE(odd.last()["text"].toArray().at(0).toString(), QStringLiteral("Huh?!"));
@@ -556,12 +563,7 @@ void TestCommandRunner::shopValueMendResizeTest()
     resize.flush();
     resize.line(QStringLiteral("You don't have that."));
     resize.prompt();
-    QCOMPARE(resize.status(), QStringLiteral("stopped"));
-    QCOMPARE(resize.reason(), QStringLiteral("no clear answer"));
-    QCOMPARE(resize.last()["text"].toArray().at(0).toString(),
-             QStringLiteral("You don't have that."));
-    resize.request(R"({"id":"s","action":"shop.resize","item":"helm"})");
-    resize.flush();
+    QCOMPARE(resize.status(), QStringLiteral("running"));
     resize.line(QStringLiteral("An armourer tells you 'That will be two silver, please.'"));
     resize.prompt();
     QCOMPARE(resize.status(), QStringLiteral("done"));
@@ -791,6 +793,9 @@ void TestCommandRunner::innOfferAndRentTest()
     no.flush();
     no.line(QStringLiteral("You can't rent here."));
     no.prompt();
+    QCOMPARE(no.status(), QStringLiteral("running"));
+    no.clock += CommandList::STEP_TIMEOUT_MS;
+    no.commands->expire();
     QCOMPARE(no.status(), QStringLiteral("stopped"));
     QCOMPARE(no.reason(), QStringLiteral("no clear answer"));
 }
@@ -825,6 +830,8 @@ void TestCommandRunner::innRetireTest()
     other.flush();
     other.line(QStringLiteral("You can't retire here."));
     other.prompt();
+    other.clock += CommandList::STEP_TIMEOUT_MS;
+    other.commands->expire();
     QCOMPARE(other.status(), QStringLiteral("stopped"));
     QCOMPARE(other.sent.size(), 1);
 
@@ -1154,8 +1161,6 @@ void TestCommandRunner::quietIdleTest()
     fight.commands->expire();
     QCOMPARE(fight.sent, QStringList{"look"});
 
-    // A line that never gets its prompt does not block for ever: after three seconds with
-    // nothing sent and nothing said, MUME is idle, for a request made after that.
     Mume silent;
     silent.player(QStringLiteral("look"));
     silent.flush();
@@ -1941,7 +1946,7 @@ void TestCommandRunner::arrivalDuringStepTest()
     Mume value;
     value.request(R"({"id":"v","action":"shop.value","item":"jerkin"})");
     value.flush();
-    value.line(arrival, MudLineMarkEnum::OTHER);
+    value.line(arrival);
     value.prompt();
     QCOMPARE(value.status(), QStringLiteral("running"));
     value.line(QStringLiteral("An armourer tells you 'I'd give you two silver for that.'"));
@@ -1954,7 +1959,7 @@ void TestCommandRunner::arrivalDuringStepTest()
     Mume buy;
     buy.request(R"({"id":"b","action":"shop.buy","number":470})");
     buy.flush();
-    buy.line(arrival, MudLineMarkEnum::OTHER);
+    buy.line(arrival);
     buy.prompt();
     QCOMPARE(buy.status(), QStringLiteral("running"));
     buy.observer.observeShopDeal(deal(ShopDealKindEnum::BUY));
@@ -1964,7 +1969,7 @@ void TestCommandRunner::arrivalDuringStepTest()
     Mume list;
     list.request(R"({"id":"l","action":"shop.list"})");
     list.flush();
-    list.line(arrival, MudLineMarkEnum::OTHER);
+    list.line(arrival);
     list.prompt();
     QCOMPARE(list.status(), QStringLiteral("running"));
     list.observer.observeShopList(ShopList{});
@@ -1974,7 +1979,7 @@ void TestCommandRunner::arrivalDuringStepTest()
     Mume rent;
     rent.request(R"({"id":"r","action":"inn.rent"})");
     rent.flush();
-    rent.line(arrival, MudLineMarkEnum::OTHER);
+    rent.line(arrival);
     rent.prompt();
     QCOMPARE(rent.status(), QStringLiteral("running"));
     rent.observer.observeGameState(GameStateEnum::RENTED);
@@ -1985,14 +1990,14 @@ void TestCommandRunner::arrivalDuringStepTest()
     retire.flush();
     InnOffer repeat;
     repeat.retireAsksRepeat = true;
-    retire.line(arrival, MudLineMarkEnum::OTHER);
+    retire.line(arrival);
     retire.prompt();
     QCOMPARE(retire.status(), QStringLiteral("running"));
     retire.observer.observeInnOffer(repeat);
     retire.prompt();
     QCOMPARE(retire.last()["step"].toInt(), 2);
     retire.flush();
-    retire.line(arrival, MudLineMarkEnum::OTHER);
+    retire.line(arrival);
     retire.prompt();
     QCOMPARE(retire.status(), QStringLiteral("running"));
     retire.observer.observeGameState(GameStateEnum::RENTED);
@@ -2023,6 +2028,7 @@ void TestCommandRunner::answerNeverComesTest()
 
     Mume unsent;
     unsent.request(R"({"id":"a","action":"shop.buy","number":470})");
+    unsent.pending.clear();
     unsent.clock += CommandList::STEP_TIMEOUT_MS;
     unsent.commands->expire();
     QCOMPARE(unsent.status(), QStringLiteral("failed"));
@@ -2036,6 +2042,9 @@ void TestCommandRunner::unclearAnswerTest()
     buy.flush();
     buy.line(QStringLiteral("You cannot carry that."));
     buy.prompt();
+    QCOMPARE(buy.status(), QStringLiteral("running"));
+    buy.clock += CommandList::STEP_TIMEOUT_MS;
+    buy.commands->expire();
     QCOMPARE(buy.status(), QStringLiteral("stopped"));
     QCOMPARE(buy.reason(), QStringLiteral("no clear answer"));
     QCOMPARE(buy.last()["text"].toArray().at(0).toString(),
@@ -2044,8 +2053,10 @@ void TestCommandRunner::unclearAnswerTest()
     Mume value;
     value.request(R"({"id":"v","action":"shop.value","item":"helm"})");
     value.flush();
-    value.line(QStringLiteral("You don't seem to have that."));
+    value.line(QStringLiteral("A dwarf has arrived from the north."));
     value.prompt();
+    value.clock += CommandList::STEP_TIMEOUT_MS;
+    value.commands->expire();
     QCOMPARE(value.status(), QStringLiteral("failed"));
     QCOMPARE(value.reason(), QStringLiteral("no reply"));
     QVERIFY(!value.names.empty());
@@ -2114,6 +2125,7 @@ void TestCommandRunner::unansweredTest()
 
     Mume unsent;
     unsent.request(request);
+    unsent.pending.clear();
     unsent.clock += CommandList::STEP_TIMEOUT_MS;
     unsent.commands->expire();
     QCOMPARE(unsent.status(), QStringLiteral("failed"));
@@ -2436,6 +2448,11 @@ void TestCommandRunner::seriesInTheListTest()
     mume.flush();
     mume.line(QStringLiteral("You can't sell cursed items."));
     mume.prompt();
+    QCOMPARE(stateOf(mume, "s#2"), QStringLiteral("unclear: unknown answer"));
+    QCOMPARE(stateOf(mume, "s#3"), QStringLiteral("waiting: earlier command"));
+    QCOMPARE(mume.status(), QStringLiteral("running"));
+    mume.clock += CommandList::STEP_TIMEOUT_MS;
+    mume.commands->expire();
     QCOMPARE(mume.status(), QStringLiteral("stopped"));
     QCOMPARE(mume.reason(), QStringLiteral("no clear answer"));
     QCOMPARE(stateOf(mume, "s#2"), QStringLiteral("unclear: unknown answer"));
@@ -2557,6 +2574,96 @@ void TestCommandRunner::hiddenReadWithoutItsEndTest()
     QCOMPARE(mume.reason(), QStringLiteral("timeout"));
     QVERIFY(!mume.trade->busy());
     QVERIFY(mume.commands->states().empty());
+}
+
+void TestCommandRunner::strayLineInASeriesTest()
+{
+    Mume mume;
+    mume.request(g_sellThree);
+    sellOne(mume);
+    mume.flush();
+    mume.line(QStringLiteral("A dwarf has arrived from the north."));
+    mume.prompt();
+    QCOMPARE(mume.status(), QStringLiteral("running"));
+    QCOMPARE(stateOf(mume, "s#2"), QStringLiteral("unclear: unknown answer"));
+    sellOne(mume);
+    QCOMPARE(stateOf(mume, "s#2"), QStringLiteral("done"));
+    sellOne(mume);
+    QCOMPARE(mume.status(), QStringLiteral("done"));
+    QCOMPARE(mume.sent, (QStringList{"sell helm", "sell sword", "sell coif"}));
+    const QJsonObject operation = mume.states.back()["operation"].toObject();
+    QCOMPARE(operation["done"].toInt(), 3);
+    QCOMPARE(operation["unclear"].toInt(), 0);
+}
+
+void TestCommandRunner::refusalInASeriesTest()
+{
+    Mume mume;
+    mume.request(g_sellThree);
+    sellOne(mume);
+    mume.flush();
+    mume.line(QStringLiteral("You don't have that."));
+    mume.observer.observeShopDeal(deal(ShopDealKindEnum::MISS));
+    mume.prompt();
+    QCOMPARE(mume.status(), QStringLiteral("stopped"));
+    QCOMPARE(stateOf(mume, "s#2"), QStringLiteral("refused: no such thing"));
+    QCOMPARE(stateOf(mume, "s#3"), QStringLiteral("dropped: cancelled"));
+    QCOMPARE(mume.sent.size(), 2);
+    const QJsonObject operation = mume.states.back()["operation"].toObject();
+    QCOMPARE(operation["done"].toInt(), 1);
+    QCOMPARE(operation["refused"].toInt(-1), 1);
+    QCOMPARE(operation["unclear"].toInt(), 0);
+}
+
+void TestCommandRunner::earlierWordsInTheEndTest()
+{
+    Mume rent;
+    rent.request(R"({"id":"r","action":"inn.rent"})");
+    rent.flush();
+    rent.line(QStringLiteral("Erienal tells you 'It will cost you 12 gold coins per day.'"));
+    rent.observer.observeInnOffer(InnOffer{});
+    rent.prompt();
+    QCOMPARE(rent.status(), QStringLiteral("running"));
+    rent.clock += CommandList::STEP_TIMEOUT_MS;
+    rent.commands->expire();
+    QCOMPARE(rent.status(), QStringLiteral("stopped"));
+    QCOMPARE(rent.reason(), QStringLiteral("no clear answer"));
+    QCOMPARE(rent.last()["text"].toArray().at(0).toString(),
+             QStringLiteral("Erienal tells you 'It will cost you 12 gold coins per day.'"));
+
+    Mume mend;
+    mend.request(R"({"id":"m","action":"shop.mend","item":"helm"})");
+    mend.flush();
+    mend.line(QStringLiteral("A dwarf has arrived from the north."));
+    mend.prompt();
+    QCOMPARE(mend.status(), QStringLiteral("running"));
+    mend.line(QStringLiteral("An armourer tells you 'I can't mend that.'"));
+    mend.prompt();
+    QCOMPARE(mend.status(), QStringLiteral("done"));
+    QCOMPARE(stateOf(mend, "m#1"), QStringLiteral("unclear: unknown answer"));
+}
+
+void TestCommandRunner::pagerAfterAStrayLineTest()
+{
+    Mume mume;
+    mume.request(R"({"id":"l","action":"shop.list"})");
+    mume.flush();
+    mume.line(QStringLiteral("A dwarf has arrived from the north."));
+    mume.prompt();
+    QCOMPARE(mume.status(), QStringLiteral("running"));
+    mume.line(QStringLiteral("You can buy:"));
+    mume.pager(40);
+    QCOMPARE(mume.sent, (QStringList{"list", ""}));
+}
+
+void TestCommandRunner::emptyLineInAHiddenReadTest()
+{
+    Mume mume;
+    mume.requestQuiet(R"({"id":"q","text":"prac"})");
+    mume.flush();
+    mume.player(QString{});
+    mume.flush();
+    QCOMPARE(mume.quiet, (QStringList{"begin", "foreign"}));
 }
 
 QTEST_MAIN(TestCommandRunner)

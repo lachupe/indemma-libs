@@ -97,7 +97,7 @@ struct NODISCARD AnswerFit final
 NODISCARD AnswerFit answerFit(const QString &command,
                               const CommandTraits &traits,
                               const AnswerBlock &block,
-                              bool oldest);
+                              bool takesRefusals);
 
 NODISCARD QStringList answerLines(const CommandTraits &traits, const AnswerBlock &block);
 

@@ -7,6 +7,7 @@
 #include "global/macros.h"
 #include "mumeproto/GmcpMessage.h"
 #include "mumeproto/HostTimer.h"
+#include "mumeproto/RoomPosition.h"
 #include "mumetext/CommandWords.h"
 #include "mumetext/GameStateLines.h"
 
@@ -31,6 +32,7 @@ struct NODISCARD CommandOperation final
     QString action;
     int steps = 0;
     int done = 0;
+    int refused = 0;
     int unclear = 0;
 };
 
@@ -74,6 +76,7 @@ class NODISCARD CommandListener
 public:
     virtual ~CommandListener();
     virtual void onCommandLeft(const ListedCommand &command) = 0;
+    virtual void onEmptyLineLeft() = 0;
     virtual void onCommandChanged(const ListedCommand &command) = 0;
     virtual void onClockRanOut(const ListedCommand &command) = 0;
     virtual void onEnding(const QString &reason) = 0;
@@ -87,11 +90,13 @@ public:
     using SendFn = std::function<void(const QString &)>;
     using PublishFn = std::function<void(const GmcpMessage &)>;
     using NowFn = std::function<int64_t()>;
+    using SendingFn = std::function<bool()>;
     enum class NODISCARD DropEnum : uint8_t { TAKEN_BACK, STANDS, UNKNOWN };
 
     static constexpr int64_t STEP_TIMEOUT_MS = 5000;
     static constexpr int64_t SETTLE_MS = 500;
     static constexpr int PACING_MS = 250;
+    static constexpr int64_t RETIRE_REPEAT_MS = 60000;
     static constexpr int MAX_ANSWER_LINES = 32;
     static constexpr int MAX_ANSWER_CHARS = 1024;
     static constexpr int MAX_ID_CHARS = 128;
@@ -104,12 +109,14 @@ private:
         QString text;
         Entry command;
         int64_t since = 0;
+        bool mayHaveLeft = false;
     };
 
     GameObserver &m_observer;
     SendFn m_send;
     PublishFn m_publish;
     NowFn m_now;
+    SendingFn m_sending;
     CommandListener *m_listener = nullptr;
     Signal2Lifetime m_lifetime;
 
@@ -120,7 +127,8 @@ private:
 
     bool m_echo = true;
     bool m_loginPrompt = false;
-    bool m_retireAsked = false;
+    std::optional<int64_t> m_retireAskedAt;
+    ServerRoomId m_room = INVALID_SERVER_ROOMID;
     bool m_pagerOpen = false;
     bool m_pagerOwned = false;
     bool m_atPrompt = false;
@@ -139,7 +147,8 @@ public:
                          SendFn send,
                          PublishFn publish,
                          NowFn now = {},
-                         const mumeproto::HostTimerFactory &pacing = {});
+                         const mumeproto::HostTimerFactory &pacing = {},
+                         SendingFn sending = {});
     ~CommandList();
     DELETE_CTORS_AND_ASSIGN_OPS(CommandList);
 
@@ -169,15 +178,19 @@ public:
 private:
     NODISCARD int64_t now() const;
     NODISCARD bool listing() const;
-    NODISCARD bool endsTheGame(const ListedCommand &command) const;
+    NODISCARD bool isSending() const { return m_sending && m_sending(); }
+    NODISCARD bool leftBy(const ListedCommand &command, GameStateEnum state) const;
     NODISCARD Entry find(const QString &id) const;
     NODISCARD Entry firstSent() const;
     NODISCARD QString freeId(const QString &wanted) const;
+    NODISCARD Entry makeEntry(const CommandRequest &request) const;
     NODISCARD Entry add(const CommandRequest &request, const QString &reason);
+    void turnAway(const CommandRequest &request, CommandStateEnum state);
     void change(const Entry &entry,
                 CommandStateEnum state,
                 const QString &reason,
                 CommandGroundEnum ground = CommandGroundEnum::NONE);
+    void addWords(ListedCommand &command) const;
     void takeAnswer(ListedCommand &command) const;
     void onLeaving(const QString &text);
     NODISCARD QString leave(const QString &line);
@@ -185,11 +198,13 @@ private:
     void onPager(const PagerLine &pager);
     void onPrompt();
     void judge();
-    void passOver(const Entry &answered);
+    NODISCARD bool judgeWords(const std::vector<Entry> &open);
+    void judgeInTurn(const std::vector<Entry> &open);
+    void passOver(const Entry &answered, const std::vector<Entry> &heard);
     void moveClocks(int64_t byMs);
     void closePager();
     void onGameState(GameStateEnum state);
-    void makeRoom();
+    NODISCARD bool makeRoom();
     void pace();
     void resetConnection();
 };

@@ -420,6 +420,7 @@ void CommandRunner::startStep()
     ++op.state.step;
     op.replying = false;
     op.stepText.clear();
+    op.earlierText.clear();
     op.lastPercent = -1;
     op.pages = 0;
     op.linesAtPager = 0;
@@ -472,7 +473,9 @@ void CommandRunner::finish(const TradeStatusEnum status, const QString &reason, 
     }
     m_commands.dropHeld(op.serial, QStringLiteral("cancelled"));
     if (op.replying) {
-        op.stepText = m_commands.block().allText(MAX_TEXT_LINES, MAX_TEXT_CHARS);
+        const QStringList earlier = op.state.unanswered ? op.earlierText : QStringList{};
+        op.stepText = (earlier + m_commands.block().allText(MAX_TEXT_LINES, MAX_TEXT_CHARS))
+                          .mid(0, MAX_TEXT_LINES);
     }
     const bool reply = op.kind == KindEnum::SHOP_VALUE || op.kind == KindEnum::SHOP_MEND
                        || op.kind == KindEnum::SHOP_RESIZE;
@@ -559,6 +562,16 @@ void CommandRunner::onCommandLeft(const ListedCommand &command)
         return;
     }
     noteSettings(command.request.text);
+    onForeignLine();
+}
+
+void CommandRunner::onEmptyLineLeft()
+{
+    onForeignLine();
+}
+
+void CommandRunner::onForeignLine()
+{
     if (!m_op.has_value()) {
         return;
     }
@@ -582,6 +595,8 @@ void CommandRunner::onCommandChanged(const ListedCommand &command)
     if (command.state == CommandStateEnum::DROPPED) {
         if (isStep(command) && command.reason == QStringLiteral("never left")) {
             finish(TradeStatusEnum::FAILED, QStringLiteral("timeout"), true);
+        } else if (isStep(command) && command.reason == QStringLiteral("list full")) {
+            finish(TradeStatusEnum::FAILED, command.reason, true);
         } else {
             abort(command.reason);
         }
@@ -612,7 +627,9 @@ void CommandRunner::onCommandChanged(const ListedCommand &command)
         }
         break;
     case CommandStateEnum::UNCLEAR:
-        finishUnclear(command);
+        if (keeperAnswered(command)) {
+            finish(TradeStatusEnum::DONE, QString{}, true);
+        }
         break;
     case CommandStateEnum::WAITING:
     case CommandStateEnum::SENT:
@@ -621,22 +638,24 @@ void CommandRunner::onCommandChanged(const ListedCommand &command)
     }
 }
 
+bool CommandRunner::keeperAnswered(const ListedCommand &command) const
+{
+    return command.reason == QStringLiteral("unknown answer")
+           && (m_op->kind == KindEnum::SHOP_MEND || m_op->kind == KindEnum::SHOP_RESIZE)
+           && !readKeeperReply(ShopDealKindEnum::MEND, m_commands.block().withoutSpeech())
+                   .keeper.isEmpty();
+}
+
 void CommandRunner::finishUnclear(const ListedCommand &command)
 {
     quitPager();
-    const bool keeperSpoke
-        = (m_op->kind == KindEnum::SHOP_MEND || m_op->kind == KindEnum::SHOP_RESIZE)
-          && !readKeeperReply(ShopDealKindEnum::MEND, command.answer).keeper.isEmpty();
-    if (keeperSpoke) {
-        finish(TradeStatusEnum::DONE, QString{}, true);
-        return;
-    }
+    const bool answered = !m_op->earlierText.isEmpty() || m_commands.block().hasText();
     m_op->state.unanswered = true;
     if (command.traits.costs) {
         finish(TradeStatusEnum::STOPPED, QStringLiteral("no clear answer"), true);
     } else {
         finish(TradeStatusEnum::FAILED,
-               m_commands.block().hasText() ? QStringLiteral("no reply") : QStringLiteral("timeout"),
+               answered ? QStringLiteral("no reply") : QStringLiteral("timeout"),
                true);
     }
 }
@@ -669,9 +688,14 @@ void CommandRunner::nextStep()
 
 void CommandRunner::onClockRanOut(const ListedCommand &command)
 {
-    if (quiet() && isStep(command)) {
+    if (!isStep(command)) {
+        return;
+    }
+    if (quiet()) {
         quitPager();
         finish(TradeStatusEnum::FAILED, QStringLiteral("timeout"), true);
+    } else {
+        finishUnclear(command);
     }
 }
 
@@ -700,7 +724,7 @@ bool CommandRunner::onPager(const PagerLine &pager)
 {
     const ListedCommand *const oldest = m_commands.oldestSent();
     const bool owned = m_op.has_value() && m_op->replying
-                       && (quiet() ? pager.hidden : oldest != nullptr && isStep(*oldest));
+                       && (quiet() ? pager.hidden : oldest == nullptr || isStep(*oldest));
     if (!owned) {
         return false;
     }
@@ -734,6 +758,12 @@ void CommandRunner::onPrompt()
         } else {
             finish(TradeStatusEnum::FAILED, QStringLiteral("no reply"), true);
         }
+    }
+    if (m_op.has_value() && !quiet() && m_op->replying) {
+        m_op->earlierText = (m_op->earlierText
+                             + m_commands.block().allText(MAX_TEXT_LINES, MAX_TEXT_CHARS))
+                                .mid(0, MAX_TEXT_LINES);
+        m_op->linesAtPager = 0;
     }
     maybeSetViewer();
 }

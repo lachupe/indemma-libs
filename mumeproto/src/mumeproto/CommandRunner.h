@@ -119,6 +119,7 @@ private:
         bool truncated = false;
         int replyLines = 0;
         QStringList stepText;
+        QStringList earlierText;
 
         int lastPercent = -1;
         int pages = 0;
@@ -162,6 +163,7 @@ public:
 
 private:
     void onCommandLeft(const ListedCommand &command) final;
+    void onEmptyLineLeft() final;
     void onCommandChanged(const ListedCommand &command) final;
     void onClockRanOut(const ListedCommand &command) final;
     void onEnding(const QString &reason) final;
@@ -177,6 +179,8 @@ private:
     void quitPager();
     void finish(TradeStatusEnum status, const QString &reason, bool withText);
     void finishUnclear(const ListedCommand &command);
+    NODISCARD bool keeperAnswered(const ListedCommand &command) const;
+    void onForeignLine();
     void publishState();
     void refuse(const QString &id, const QString &action, const QString &reason);
     void onPractised();

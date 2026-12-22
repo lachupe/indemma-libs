@@ -27,6 +27,9 @@ const QString g_busy = QStringLiteral("busy");
 const QString g_noAnswer = QStringLiteral("no answer");
 const QString g_passedOver = QStringLiteral("passed over");
 const QString g_neverLeft = QStringLiteral("never left");
+const QString g_unknownAnswer = QStringLiteral("unknown answer");
+const QString g_fitsTwo = QStringLiteral("fits two commands");
+const QString g_listFull = QStringLiteral("list full");
 
 NODISCARD int64_t steadyNowMs()
 {
@@ -116,6 +119,7 @@ GmcpMessage makeCommandState(const ListedCommand &command, const int64_t nowMs)
         operation["step"] = request.step;
         operation["steps"] = request.operation->steps;
         operation["done"] = request.operation->done;
+        operation["refused"] = request.operation->refused;
         operation["unclear"] = request.operation->unclear;
         obj["operation"] = operation;
     }
@@ -135,16 +139,18 @@ CommandList::CommandList(GameObserver &observer,
                          SendFn send,
                          PublishFn publish,
                          NowFn now,
-                         const mumeproto::HostTimerFactory &pacing)
+                         const mumeproto::HostTimerFactory &pacing,
+                         SendingFn sending)
     : m_observer{observer}
     , m_send{std::move(send)}
     , m_publish{std::move(publish)}
     , m_now{std::move(now)}
+    , m_sending{std::move(sending)}
 {
     if (pacing) {
         m_pacing = pacing([this]() {
             expire();
-            if (m_commands.empty()) {
+            if (m_commands.empty() && m_leaving.empty()) {
                 m_pacingActive = false;
                 m_pacing->stop();
             }
@@ -190,6 +196,12 @@ CommandList::CommandList(GameObserver &observer,
     m_observer.sig2_gameStateChanged.connect(m_lifetime, [this](const GameStateEnum state) {
         onGameState(state);
     });
+    m_observer.sig2_roomPosition.connect(m_lifetime, [this](const RoomPosition &position) {
+        if (position.serverId != m_room || position.moved != CommandEnum::LOOK) {
+            m_retireAskedAt.reset();
+        }
+        m_room = position.serverId;
+    });
 }
 
 CommandList::~CommandList() = default;
@@ -204,12 +216,17 @@ bool CommandList::listing() const
     return m_echo && !m_loginPrompt && isInGame(m_observer.getGameState());
 }
 
-bool CommandList::endsTheGame(const ListedCommand &command) const
+bool CommandList::leftBy(const ListedCommand &command, const GameStateEnum state) const
 {
     const CommandWordsEnum words = command.traits.words;
-    return command.isOwedAnAnswer()
-           && (words == CommandWordsEnum::RENT || words == CommandWordsEnum::QUIT
-               || (words == CommandWordsEnum::RETIRE && m_retireAsked));
+    if (words == CommandWordsEnum::QUIT) {
+        return state == GameStateEnum::QUIT;
+    }
+    if (words == CommandWordsEnum::RETIRE) {
+        return state == GameStateEnum::RENTED && m_retireAskedAt.has_value()
+               && command.sentAt.value_or(command.askedAt) - *m_retireAskedAt < RETIRE_REPEAT_MS;
+    }
+    return words == CommandWordsEnum::RENT && state == GameStateEnum::RENTED;
 }
 
 CommandList::Entry CommandList::find(const QString &id) const
@@ -228,25 +245,35 @@ QString CommandList::freeId(const QString &wanted) const
     return QUuid::createUuid().toString(QUuid::WithoutBraces);
 }
 
-CommandList::Entry CommandList::add(const CommandRequest &request, const QString &reason)
+CommandList::Entry CommandList::makeEntry(const CommandRequest &request) const
 {
-    makeRoom();
     auto entry = std::make_shared<ListedCommand>();
     entry->request = request;
     entry->request.id = freeId(request.id);
     entry->traits = commandTraitsOf(request.text);
     entry->askedAt = now();
     entry->clockFrom = entry->askedAt;
+    return entry;
+}
+
+CommandList::Entry CommandList::add(const CommandRequest &request, const QString &reason)
+{
+    const Entry entry = makeEntry(request);
     m_commands.push_back(entry);
     change(entry, S::WAITING, reason);
     pace();
     return entry;
 }
 
-void CommandList::makeRoom()
+void CommandList::turnAway(const CommandRequest &request, const CommandStateEnum state)
+{
+    change(makeEntry(request), state, g_listFull);
+}
+
+bool CommandList::makeRoom()
 {
     if (m_commands.size() < MAX_COMMANDS) {
-        return;
+        return true;
     }
     auto it = std::find_if(m_commands.begin(), m_commands.end(), [](const Entry &entry) {
         return entry->state != S::WAITING && entry->state != S::SENT;
@@ -257,16 +284,26 @@ void CommandList::makeRoom()
         });
     }
     if (it == m_commands.end()) {
-        return;
+        it = std::find_if(m_commands.begin(), m_commands.end(), [](const Entry &entry) {
+            return entry->reason == g_earlier && entry->request.owner != 0 && !entry->traits.costs;
+        });
+    }
+    if (it == m_commands.end()) {
+        return false;
     }
     const Entry entry = *it;
     m_commands.erase(it);
+    if (entry->state == S::WAITING) {
+        change(entry, S::DROPPED, g_listFull);
+        return true;
+    }
     if (entry->state == S::SENT) {
-        change(entry, S::UNCLEAR, QStringLiteral("list full"));
+        change(entry, S::UNCLEAR, g_listFull);
     }
     if (m_listener != nullptr && !entry->clockOver) {
         m_listener->onClockRanOut(*entry);
     }
+    return true;
 }
 
 void CommandList::submit(const CommandRequest &request)
@@ -274,6 +311,9 @@ void CommandList::submit(const CommandRequest &request)
     if (!listing()) {
         m_send(request.text);
         return;
+    }
+    if (!isSending()) {
+        std::erase_if(m_leaving, [](const Leaving &one) { return one.command == nullptr; });
     }
     int number = 0;
     for (const SentCommand &line : splitSentCommands(request.text, 0)) {
@@ -286,14 +326,27 @@ void CommandList::submit(const CommandRequest &request)
         if (number > 1 && !request.id.isEmpty()) {
             one.id = QStringLiteral("%1#%2").arg(request.id).arg(number);
         }
-        m_leaving.push_back(Leaving{asItLeaves(line.line), add(one, g_leaving), now()});
+        const bool room = makeRoom();
+        if (!room && request.owner != 0) {
+            turnAway(one, S::DROPPED);
+            return;
+        }
+        m_leaving.push_back(
+            Leaving{asItLeaves(line.line), room ? add(one, g_leaving) : nullptr, now()});
+        if (!room) {
+            turnAway(one, S::UNCLEAR);
+        }
     }
     m_send(request.text);
 }
 
 void CommandList::hold(const CommandRequest &request)
 {
-    std::ignore = add(request, g_earlier);
+    if (makeRoom()) {
+        std::ignore = add(request, g_earlier);
+    } else {
+        turnAway(request, S::DROPPED);
+    }
 }
 
 void CommandList::release(const uint64_t owner, const int step)
@@ -380,10 +433,13 @@ std::optional<GmcpMessage> CommandList::stateOf(const QString &id) const
 
 bool CommandList::settled() const
 {
-    if (m_pagerOpen || !m_leaving.empty()) {
+    const int64_t at = now();
+    if (m_pagerOpen || isSending()
+        || std::any_of(m_leaving.begin(), m_leaving.end(), [at](const Leaving &one) {
+               return at - one.since < STEP_TIMEOUT_MS;
+           })) {
         return false;
     }
-    const int64_t at = now();
     if (!m_seenActivity || at - m_lastActivityAt >= STEP_TIMEOUT_MS) {
         return true;
     }
@@ -399,6 +455,7 @@ void CommandList::change(const Entry &entry,
     if (CommandOperation *const operation = command.request.operation.get()) {
         operation->unclear += (state == S::UNCLEAR ? 1 : 0) - (command.state == S::UNCLEAR ? 1 : 0);
         operation->done += state == S::DONE ? 1 : 0;
+        operation->refused += state == S::REFUSED ? 1 : 0;
     }
     command.state = state;
     command.reason = reason;
@@ -410,14 +467,22 @@ void CommandList::change(const Entry &entry,
     }
 }
 
-void CommandList::takeAnswer(ListedCommand &command) const
+void CommandList::addWords(ListedCommand &command) const
 {
-    command.answer.clear();
     const QStringList lines = answerLines(command.traits, m_block);
-    command.answerCut = lines.size() > MAX_ANSWER_LINES;
+    command.answerCut = command.answerCut || lines.size() > MAX_ANSWER_LINES;
     for (const QString &line : lines.mid(0, MAX_ANSWER_LINES)) {
         command.answer << line.left(MAX_ANSWER_CHARS);
     }
+    while (command.answer.size() > MAX_ANSWER_LINES) {
+        command.answer.removeFirst();
+        command.answerCut = true;
+    }
+}
+
+void CommandList::takeAnswer(ListedCommand &command) const
+{
+    addWords(command);
     command.answeredAt = now();
 }
 
@@ -449,7 +514,9 @@ QString CommandList::leave(const QString &line)
         m_leaving.erase(m_leaving.begin(), matched + 1);
         for (const Leaving &one : overtaken) {
             if (one.command != nullptr) {
-                change(one.command, S::DROPPED, g_neverLeft);
+                change(one.command,
+                       one.mayHaveLeft ? S::UNCLEAR : S::DROPPED,
+                       one.mayHaveLeft ? g_noAnswer : g_neverLeft);
             }
         }
     }
@@ -460,7 +527,13 @@ QString CommandList::leave(const QString &line)
         }
         return {};
     }
-    if (pagerAnswer || line.trimmed().isEmpty() || !listing()) {
+    if (pagerAnswer || !listing()) {
+        return {};
+    }
+    if (line.trimmed().isEmpty()) {
+        if (m_listener != nullptr) {
+            m_listener->onEmptyLineLeft();
+        }
         return {};
     }
     const bool nobodyListens = std::none_of(m_commands.begin(),
@@ -470,6 +543,17 @@ QString CommandList::leave(const QString &line)
         m_block = AnswerBlock{};
     }
     if (entry == nullptr) {
+        const auto unmatched = std::find_if(m_leaving.begin(),
+                                            m_leaving.end(),
+                                            [](const Leaving &one) {
+                                                return one.command != nullptr && !one.mayHaveLeft;
+                                            });
+        if (unmatched != m_leaving.end()) {
+            unmatched->mayHaveLeft = true;
+        }
+        if (!makeRoom()) {
+            return {};
+        }
         CommandRequest request;
         request.text = line;
         request.sender = QStringLiteral("other");
@@ -549,8 +633,6 @@ void CommandList::onPrompt()
     m_atPrompt = true;
     m_judging = true;
     judge();
-    m_judging = false;
-    m_block = AnswerBlock{};
     for (const Entry &entry : std::vector<Entry>{m_commands}) {
         if (entry->state == S::SENT && entry->reason == g_busy) {
             change(entry, S::SENT, {});
@@ -559,43 +641,93 @@ void CommandList::onPrompt()
     if (m_listener != nullptr) {
         m_listener->onPrompt();
     }
+    m_judging = false;
+    m_block = AnswerBlock{};
 }
 
 void CommandList::judge()
 {
-    const ListedCommand *const oldest = oldestSent();
     std::vector<Entry> open;
     std::copy_if(m_commands.begin(),
                  m_commands.end(),
                  std::back_inserter(open),
                  [](const Entry &entry) { return entry->isOpen(); });
-    std::stable_partition(open.begin(), open.end(), [](const Entry &entry) {
-        return entry->isOwedAnAnswer();
-    });
+    if (!judgeWords(open) && !m_block.beginsEmpty()) {
+        judgeInTurn(open);
+    }
+}
 
+bool CommandList::judgeWords(const std::vector<Entry> &open)
+{
+    struct NODISCARD Fitting final
+    {
+        Entry entry;
+        AnswerFit fit;
+    };
+    const ListedCommand *const oldest = oldestSent();
+    const auto waitsAndCosts = [](const Entry &entry) {
+        return entry->isListening() && entry->traits.costs;
+    };
+    std::vector<Fitting> fitting;
+    std::vector<Entry> heard;
     for (const Entry &entry : open) {
         const AnswerFit fit = answerFit(entry->request.text,
                                         entry->traits,
                                         m_block,
-                                        entry.get() == oldest);
-        if (fit.fit == AnswerFitEnum::NONE) {
-            continue;
-        }
+                                        entry.get() == oldest || waitsAndCosts(entry));
         if (fit.fit == AnswerFitEnum::HEARD) {
-            return;
+            addWords(*entry);
+            heard.push_back(entry);
+        } else if (fit.fit != AnswerFitEnum::NONE) {
+            fitting.push_back(Fitting{entry, fit});
         }
-        if (entry->traits.words == CommandWordsEnum::RETIRE) {
-            m_retireAsked = true;
-        }
-        passOver(entry);
-        takeAnswer(*entry);
-        change(entry, fit.fit == AnswerFitEnum::DONE ? S::DONE : S::REFUSED, fit.reason, G::WORDS);
-        return;
+    }
+    if (fitting.empty()) {
+        return !heard.empty();
+    }
+    if (std::any_of(fitting.begin(), fitting.end(), [](const Fitting &one) {
+            return one.entry->traits.words == CommandWordsEnum::RETIRE;
+        })) {
+        m_retireAskedAt = now();
     }
 
-    if (m_block.beginsEmpty()) {
-        return;
+    const auto first = std::find_if(fitting.begin(),
+                                    fitting.end(),
+                                    [&waitsAndCosts](const Fitting &one) {
+                                        return one.entry->isOwedAnAnswer()
+                                               || waitsAndCosts(one.entry);
+                                    });
+    Fitting taker = first == fitting.end() ? fitting.front() : *first;
+    if (first != fitting.end() && waitsAndCosts(taker.entry) && first + 1 != fitting.end()) {
+        auto newer = std::find_if(first + 1, fitting.end(), [](const Fitting &one) {
+            return one.entry->state == S::SENT;
+        });
+        if (newer == fitting.end()) {
+            newer = std::find_if(first + 1, fitting.end(), [](const Fitting &one) {
+                return one.entry->reason != g_fitsTwo;
+            });
+        }
+        if (newer == fitting.end()) {
+            return true;
+        }
+        taker = *newer;
+        if (taker.entry->traits.costs) {
+            takeAnswer(*taker.entry);
+            change(taker.entry, S::UNCLEAR, g_fitsTwo);
+            return true;
+        }
     }
+    passOver(taker.entry, heard);
+    takeAnswer(*taker.entry);
+    change(taker.entry,
+           taker.fit.fit == AnswerFitEnum::DONE ? S::DONE : S::REFUSED,
+           taker.fit.reason,
+           G::WORDS);
+    return true;
+}
+
+void CommandList::judgeInTurn(const std::vector<Entry> &open)
+{
     for (const Entry &entry : open) {
         if (entry->state != S::SENT) {
             continue;
@@ -605,7 +737,7 @@ void CommandList::judge()
             if (settledByOrder(entry->traits, m_block)) {
                 change(entry, S::DONE, {}, G::ORDER);
             } else {
-                change(entry, S::UNCLEAR, QStringLiteral("unknown answer"));
+                change(entry, S::UNCLEAR, g_unknownAnswer);
             }
             return;
         }
@@ -613,15 +745,22 @@ void CommandList::judge()
             return;
         }
     }
+    const auto last = std::find_if(open.rbegin(), open.rend(), [](const Entry &entry) {
+        return entry->isListening() && entry->reason == g_unknownAnswer && !entry->clockOver;
+    });
+    if (last != open.rend() && m_block.hasText() && takesInTurn((*last)->traits, m_block)) {
+        takeAnswer(**last);
+        change(*last, S::UNCLEAR, g_unknownAnswer);
+    }
 }
 
-void CommandList::passOver(const Entry &answered)
+void CommandList::passOver(const Entry &answered, const std::vector<Entry> &heard)
 {
     for (const Entry &entry : std::vector<Entry>{m_commands}) {
         if (entry == answered) {
             return;
         }
-        if (entry->state == S::SENT) {
+        if (entry->state == S::SENT && std::find(heard.begin(), heard.end(), entry) == heard.end()) {
             change(entry, S::UNCLEAR, g_passedOver);
         }
     }
@@ -633,7 +772,16 @@ void CommandList::end(const QString &reason)
     if (m_listener != nullptr) {
         m_listener->onEnding(reason);
     }
-    m_leaving.clear();
+    const bool sending = isSending();
+    for (Leaving &one : m_leaving) {
+        if (const Entry entry = std::exchange(one.command, nullptr);
+            entry != nullptr && (sending || one.mayHaveLeft)) {
+            change(entry, S::UNCLEAR, reason);
+        }
+    }
+    if (!sending) {
+        m_leaving.clear();
+    }
     for (const Entry &entry : std::vector<Entry>{m_commands}) {
         entry->ended = true;
         if (entry->state == S::WAITING) {
@@ -651,10 +799,13 @@ void CommandList::onGameState(const GameStateEnum state)
         m_loginPrompt = false;
         return;
     }
-    const auto left = [this](const bool sent) {
-        return std::find_if(m_commands.begin(), m_commands.end(), [this, sent](const Entry &entry) {
-            return endsTheGame(*entry) && (entry->state == S::SENT) == sent;
-        });
+    const auto left = [this, state](const bool sent) {
+        return std::find_if(m_commands.begin(),
+                            m_commands.end(),
+                            [this, state, sent](const Entry &entry) {
+                                return entry->isOpen() && (entry->state == S::SENT) == sent
+                                       && leftBy(*entry, state);
+                            });
     };
     auto it = left(true);
     if (it == m_commands.end()) {
@@ -665,7 +816,7 @@ void CommandList::onGameState(const GameStateEnum state)
         takeAnswer(*entry);
         change(entry, S::DONE, {}, G::STATE);
     }
-    m_retireAsked = false;
+    m_retireAskedAt.reset();
     end(QStringLiteral("left the game"));
 }
 
@@ -675,7 +826,8 @@ void CommandList::resetConnection()
     m_block = AnswerBlock{};
     m_echo = true;
     m_loginPrompt = false;
-    m_retireAsked = false;
+    m_retireAskedAt.reset();
+    m_room = INVALID_SERVER_ROOMID;
     m_pagerOpen = false;
     m_pagerOwned = false;
     m_pagerSince.reset();
@@ -694,11 +846,13 @@ void CommandList::pace()
 void CommandList::expire()
 {
     const int64_t at = now();
-    while (!m_leaving.empty() && at - m_leaving.front().since >= STEP_TIMEOUT_MS) {
-        const Entry entry = m_leaving.front().command;
+    while (!m_leaving.empty() && at - m_leaving.front().since >= STEP_TIMEOUT_MS && !isSending()) {
+        const Leaving one = m_leaving.front();
         m_leaving.pop_front();
-        if (entry != nullptr) {
-            change(entry, S::DROPPED, g_neverLeft);
+        if (one.command != nullptr) {
+            change(one.command,
+                   one.mayHaveLeft ? S::UNCLEAR : S::DROPPED,
+                   one.mayHaveLeft ? g_noAnswer : g_neverLeft);
         }
     }
     const bool playerReads = m_pagerOpen && !m_pagerOwned;

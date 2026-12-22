@@ -50,6 +50,11 @@ private Q_SLOTS:
     static void stepTakenBackTest();
     static void hiddenReadInTheListTest();
     static void hiddenReadWithoutItsEndTest();
+    static void strayLineInASeriesTest();
+    static void refusalInASeriesTest();
+    static void earlierWordsInTheEndTest();
+    static void pagerAfterAStrayLineTest();
+    static void emptyLineInAHiddenReadTest();
     static void buyBehindTypedLineTest();
     static void buyBehindTwoTypedLinesTest();
     static void earlierAnswerIsNotTheStepsTest();

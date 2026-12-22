@@ -82,6 +82,22 @@ public:
         take();
         return toMud;
     }
+    void stall(const std::string &id, const std::string &text, const int64_t ms)
+    {
+        m_core.sendFromFrontend("MMapper.Input.Command",
+                                R"({"id":")" + id + R"(","text":")" + text + R"("})");
+        for (int64_t passed = 0; passed < ms; passed += 250) {
+            m_now += 250;
+            m_core.tick(m_now);
+        }
+        take();
+    }
+    std::string bytes() { return m_core.takeToMud(); }
+    void lose()
+    {
+        m_core.disconnected();
+        take();
+    }
     std::string input(const std::string &id, const std::string &text)
     {
         return request("MMapper.Input.Command",
@@ -188,8 +204,8 @@ void buyTest()
     check(game.is("b#1", "sent"), "a player's tell does not answer it");
     game.feed("You can't carry that many items.\r\n" + PROMPT);
     check(game.is("b#1", "unclear") && game.says("b#1", "You can't carry that many items."),
-          "an unknown refusal ends it at once with MUME's words: " + game.last("b#1"));
-    check(game.count("MMapper.Trade.Operation", "no clear answer") == 1, "and its operation");
+          "an unknown refusal makes it unclear at once with MUME's words: " + game.last("b#1"));
+    check(game.count("MMapper.Trade.Operation", "no clear answer") == 0, "its operation listens");
     check(game.count("MMapper.Trade.Operation", R"("status":"failed")") == 0, "never as failed");
 }
 
@@ -261,6 +277,59 @@ void subscriptionTest()
     check(game.says("s#2", "taken back"), "a waiting step can be taken back");
 }
 
+void stalledConnectionTest()
+{
+    Game game;
+    game.enter();
+    game.stall("b", "buy 3", 7000);
+    check(game.count(STATE, R"("state":"dropped")") == 0, "a stalled line is never dropped");
+    check(game.is("b", "sent") && game.says("b", R"("mayHaveHappened":true)"),
+          "it counts as sent before the host takes it: " + game.last("b"));
+    check(game.bytes() == "buy 3\r\n", "then its bytes go out, once");
+    check(game.bytes().empty(), "and not again");
+    game.stall("c", "buy 4", 250);
+    std::ignore = game.request("MMapper.Trade.Request",
+                               R"({"id":"s","action":"shop.sell","items":["helm","coif"]})");
+    game.lose();
+    check(game.is("c", "unclear") && game.is("s#1", "unclear"), "a lost link: sent is unclear");
+    check(game.is("s#2", "dropped"), "and what the core still held is dropped");
+    check(game.bytes().empty(), "nothing is sent after that");
+}
+
+void oddLettersTest()
+{
+    Game game;
+    game.enter();
+    for (const std::string line : {"say \xc5\x82", "say \xe2\x80\x94", "say \xf0\x9f\x90\x89"}) {
+        std::ignore = game.input("o" + line, line);
+        check(game.is("o" + line, "sent"), "a line with odd letters is found again");
+    }
+    check(game.count(STATE, R"("sender":"other")") == 0, "and is not taken for another one");
+}
+
+void retireTest()
+{
+    Game game;
+    game.enter();
+    std::ignore = game.request("MMapper.Trade.Request", R"({"id":"r","action":"inn.retire"})");
+    game.feed("If you retire now, you will not be able to unretire for 7 days. If you really "
+              "want to retire, please repeat that request.\r\n"
+              + PROMPT);
+    check(game.says("r#1", "asks to repeat"), "the keeper asks: " + game.last("r#1"));
+    game.feed("Barliman stores your stuff in the safe, and helps you to your retirement home.\r\n"
+              "Account> \xff\xf9");
+    check(game.is("r#2", "done") && game.says("r#2", R"("ground":"state")"),
+          "the second one is done by the state: " + game.last("r#2"));
+    check(game.count("MMapper.Trade.Operation", R"("status":"done")") == 1, "and its dialog");
+
+    Game death;
+    death.enter();
+    std::ignore = death.input("r", "rent");
+    death.feed("You are dead! Sorry...\r\nAccount> \xff\xf9");
+    check(death.is("r", "unclear") && death.says("r", "left the game"),
+          "a death is no rent: " + death.last("r"));
+}
+
 } // namespace
 
 int main()
@@ -272,6 +341,9 @@ int main()
     itemTest();
     passwordTest();
     subscriptionTest();
+    stalledConnectionTest();
+    oddLettersTest();
+    retireTest();
     std::printf("%d of %d checks failed\n", g_failures, g_checks);
     return g_failures == 0 ? 0 : 1;
 }

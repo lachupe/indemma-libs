@@ -49,4 +49,11 @@ private Q_SLOTS:
     static void answerLimitsTest();
     static void memoryTest();
     static void floodTest();
+    static void answerThatFitsTwoTest();
+    static void offerAfterRentTest();
+    static void heardWordsStayTest();
+    static void rentOrDeathTest();
+    static void fullOfWaitingLinesTest();
+    static void settledAfterPagerAnswerTest();
+    static void lineOnItsWayTest();
 };

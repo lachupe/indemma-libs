@@ -39,7 +39,9 @@ struct NODISCARD Channel final
             [this](const GmcpMessage &msg) {
                 states.push_back(QJsonDocument::fromJson(msg.getJson()->toQByteArray()).object());
             },
-            [this]() { return clock; });
+            [this]() { return clock; },
+            mumeproto::HostTimerFactory{},
+            [this]() { return !pending.isEmpty(); });
         observer.observeConnected();
         observer.observeGameState(GameStateEnum::PLAYING);
     }
@@ -73,6 +75,27 @@ struct NODISCARD Channel final
         ShopDeal one;
         one.kind = kind;
         observer.observeShopDeal(one);
+    }
+    void offer(const bool asksToRepeat = false)
+    {
+        InnOffer one;
+        one.retireAsksRepeat = asksToRepeat;
+        line("The innkeeper tells you 'It will cost you 12 gold coins per day.'", M::KEEPER);
+        observer.observeInnOffer(one);
+        prompt();
+    }
+    void refuse()
+    {
+        line("There is no such thing here.");
+        deal(ShopDealKindEnum::MISS);
+        prompt();
+    }
+    void room(const uint32_t id, const CommandEnum moved)
+    {
+        RoomPosition position;
+        position.serverId = ServerRoomId{id};
+        position.moved = moved;
+        observer.observeRoomPosition(position);
     }
     void wait(const int64_t ms)
     {
@@ -420,7 +443,7 @@ void TestCommandList::readingWordsTest()
     mume.line("a sable pouch");
     mume.prompt();
     QCOMPARE(mume.state("i"), QStringLiteral("done: words"));
-    QCOMPARE(mume.answer("i"), QStringLiteral("You are carrying:|a sable pouch"));
+    QCOMPARE(mume.answer("i"), QStringLiteral("Some rain falls.|You are carrying:|a sable pouch"));
 
     Channel list;
     list.send("list", "l");
@@ -469,6 +492,7 @@ void TestCommandList::keeperMoneyTest()
     mume.line("An armourer tells you 'I can't mend that.'", M::KEEPER);
     mume.prompt();
     QCOMPARE(mume.state("m"), QStringLiteral("unclear: unknown answer"));
+    mume.wait(CommandList::STEP_TIMEOUT_MS);
     mume.send("mend helm", "n");
     mume.line("An armourer tells you 'That will be two silver, please.'", M::KEEPER);
     mume.prompt();
@@ -479,7 +503,10 @@ void TestCommandList::keeperMoneyTest()
     QCOMPARE(mume.state("v"), QStringLiteral("sent"));
     mume.line("An armourer tells you 'I'd give you two silver for that.'", M::KEEPER);
     mume.prompt();
-    QCOMPARE(mume.state("v"), QStringLiteral("done: words"));
+    QCOMPARE(mume.state("v"), QStringLiteral("done: quote: words"));
+    mume.send("offer", "o");
+    mume.offer();
+    QCOMPARE(mume.state("o"), QStringLiteral("done: quote: words"));
 }
 
 void TestCommandList::rentEndsByLeavingTest()
@@ -530,7 +557,7 @@ void TestCommandList::hiddenTypingTest()
     mume.submit("look", "l");
     mume.observer.observeToggledEchoMode(false);
     QCOMPARE(mume.state("c"), QStringLiteral("unclear: echo changed"));
-    QCOMPARE(mume.state("l"), QStringLiteral("dropped: echo changed"));
+    QCOMPARE(mume.state("l"), QStringLiteral("unclear: echo changed"));
     const size_t before = mume.states.size();
     mume.pending.clear();
     mume.submit("open sesame", "secret");
@@ -573,13 +600,32 @@ void TestCommandList::linkLostTest()
     mume.submit("buy 4", "w");
     mume.observer.observeDisconnected();
     QCOMPARE(mume.state("s"), QStringLiteral("unclear: disconnected"));
-    QCOMPARE(mume.state("w"), QStringLiteral("dropped: disconnected"));
+    QCOMPARE(mume.state("w"), QStringLiteral("unclear: disconnected"));
+    QCOMPARE(mume.last("w")["mayHaveHappened"].toBool(), true);
     mume.pending.clear();
     mume.observer.observeConnected();
     mume.observer.observeGameState(GameStateEnum::PLAYING);
     mume.deal(ShopDealKindEnum::BUY);
     mume.prompt();
     QCOMPARE(mume.state("s"), QStringLiteral("unclear: disconnected"));
+
+    Channel two;
+    two.send("buy 3", "s");
+    two.submit("buy 4", "lost");
+    two.pending.clear();
+    CommandRequest step;
+    step.text = QStringLiteral("sell helm");
+    step.id = QStringLiteral("held");
+    step.owner = 7;
+    step.step = 2;
+    two.list->hold(step);
+    two.observer.observeDisconnected();
+    QCOMPARE(two.state("s"), QStringLiteral("unclear: disconnected"));
+    QCOMPARE(two.state("lost"), QStringLiteral("dropped: disconnected"));
+    QCOMPARE(two.state("held"), QStringLiteral("dropped: disconnected"));
+    QCOMPARE(two.last("held")["mayHaveHappened"].toBool(), false);
+    two.list->release(7, 2);
+    QCOMPARE(two.sent, (QStringList{"buy 3", "buy 4"}));
 }
 
 void TestCommandList::pagerTest()
@@ -747,6 +793,204 @@ void TestCommandList::floodTest()
     QCOMPARE(mume.list->states().size(), CommandList::MAX_COMMANDS);
     QCOMPARE(mume.state("0"), QStringLiteral("unclear: list full"));
     QCOMPARE(mume.sent.size(), static_cast<qsizetype>(CommandList::MAX_COMMANDS + 10));
+}
+
+void TestCommandList::answerThatFitsTwoTest()
+{
+    const auto buyThatIsUnclear = [](Channel &mume) {
+        mume.send("buy 1", "a");
+        mume.line("A bell rings somewhere.");
+        mume.prompt();
+        QCOMPARE(mume.state("a"), QStringLiteral("unclear: unknown answer"));
+    };
+
+    Channel twice;
+    buyThatIsUnclear(twice);
+    twice.send("buy 2", "b");
+    twice.line("You now have a helmet.");
+    twice.deal(ShopDealKindEnum::BUY);
+    twice.prompt();
+    QCOMPARE(twice.state("a"), QStringLiteral("unclear: unknown answer"));
+    QCOMPARE(twice.state("b"), QStringLiteral("unclear: fits two commands"));
+    QCOMPARE(twice.answer("b"), QStringLiteral("You now have a helmet."));
+    twice.refuse();
+    QCOMPARE(twice.state("a"), QStringLiteral("unclear: unknown answer"));
+    QCOMPARE(twice.state("b"), QStringLiteral("unclear: fits two commands"));
+
+    Channel value;
+    buyThatIsUnclear(value);
+    value.send("value helm", "v");
+    value.refuse();
+    QCOMPARE(value.state("a"), QStringLiteral("unclear: unknown answer"));
+    QCOMPARE(value.state("v"), QStringLiteral("refused: no such thing: words"));
+
+    Channel sell;
+    buyThatIsUnclear(sell);
+    sell.send("sell helm", "s");
+    sell.refuse();
+    QCOMPARE(sell.state("a"), QStringLiteral("unclear: unknown answer"));
+    QCOMPARE(sell.state("s"), QStringLiteral("unclear: fits two commands"));
+    QCOMPARE(sell.answer("s"), QStringLiteral("There is no such thing here."));
+
+    Channel late;
+    late.send("buy 1", "a");
+    late.wait(CommandList::STEP_TIMEOUT_MS);
+    late.send("sell helm", "s");
+    late.refuse();
+    QCOMPARE(late.state("a"), QStringLiteral("unclear: no answer"));
+    QCOMPARE(late.state("s"), QStringLiteral("unclear: fits two commands"));
+
+    Channel alone;
+    buyThatIsUnclear(alone);
+    alone.send("sell helm", "s");
+    alone.line("You now have a helmet.");
+    alone.deal(ShopDealKindEnum::BUY);
+    alone.prompt();
+    QCOMPARE(alone.state("a"), QStringLiteral("done: words"));
+    QCOMPARE(alone.answer("a"), QStringLiteral("A bell rings somewhere.|You now have a helmet."));
+}
+
+void TestCommandList::offerAfterRentTest()
+{
+    Channel mume;
+    mume.send("rent", "r");
+    mume.offer();
+    QCOMPARE(mume.state("r"), QStringLiteral("sent"));
+    mume.send("offer", "o");
+    mume.offer();
+    QCOMPARE(mume.state("o"), QStringLiteral("done: quote: words"));
+    QCOMPARE(mume.state("r"), QStringLiteral("sent"));
+    mume.observer.observeGameState(GameStateEnum::RENTED);
+    QCOMPARE(mume.state("r"), QStringLiteral("done: state"));
+}
+
+void TestCommandList::heardWordsStayTest()
+{
+    Channel rent;
+    rent.send("rent", "r");
+    rent.offer();
+    rent.wait(CommandList::STEP_TIMEOUT_MS);
+    QCOMPARE(rent.state("r"), QStringLiteral("unclear: no answer"));
+    QCOMPARE(rent.answer("r"),
+             QStringLiteral("The innkeeper tells you 'It will cost you 12 gold coins per day.'"));
+
+    Channel buy;
+    buy.send("buy 3", "b");
+    buy.line("A bell rings.");
+    buy.prompt();
+    buy.line("You can't carry that many items.");
+    buy.prompt();
+    QCOMPARE(buy.state("b"), QStringLiteral("unclear: unknown answer"));
+    QCOMPARE(buy.answer("b"), QStringLiteral("A bell rings.|You can't carry that many items."));
+    for (int i = 0; i < 2 * CommandList::MAX_ANSWER_LINES; ++i) {
+        buy.line("More.");
+        buy.prompt();
+    }
+    QCOMPARE(buy.last("b")["answer"].toArray().size(), CommandList::MAX_ANSWER_LINES);
+    QCOMPARE(buy.last("b")["answerCut"].toBool(), true);
+}
+
+void TestCommandList::rentOrDeathTest()
+{
+    Channel death;
+    death.send("rent", "r");
+    death.observer.observeGameState(GameStateEnum::MENU);
+    QCOMPARE(death.state("r"), QStringLiteral("unclear: left the game"));
+    Channel quit;
+    quit.send("quit", "q");
+    quit.observer.observeGameState(GameStateEnum::MENU);
+    QCOMPARE(quit.state("q"), QStringLiteral("unclear: left the game"));
+
+    const auto retire = [](const int64_t pause, const bool walks) {
+        Channel mume;
+        mume.room(7, CommandEnum::LOOK);
+        mume.send("rent retire", "a");
+        mume.offer(true);
+        mume.room(7, CommandEnum::LOOK);
+        mume.wait(pause);
+        if (walks) {
+            mume.room(8, CommandEnum::NORTH);
+        }
+        mume.send("rent retire", "b");
+        mume.observer.observeGameState(GameStateEnum::RENTED);
+        return mume.state("b");
+    };
+    QCOMPARE(retire(CommandList::RETIRE_REPEAT_MS - 1, false), QStringLiteral("done: state"));
+    QCOMPARE(retire(CommandList::RETIRE_REPEAT_MS, false), QStringLiteral("unclear: left the game"));
+    QCOMPARE(retire(1000, true), QStringLiteral("unclear: left the game"));
+}
+
+void TestCommandList::fullOfWaitingLinesTest()
+{
+    Channel mume;
+    CommandRequest step;
+    step.owner = 7;
+    step.text = QStringLiteral("value helm");
+    step.id = QStringLiteral("cheap");
+    step.step = 1;
+    mume.list->hold(step);
+    step.text = QStringLiteral("sell helm");
+    for (size_t i = 1; i < CommandList::MAX_COMMANDS; ++i) {
+        ++step.step;
+        step.id = QStringLiteral("s%1").arg(i);
+        mume.list->hold(step);
+    }
+    QCOMPARE(mume.list->states().size(), CommandList::MAX_COMMANDS);
+    mume.submit("buy 1", "typed");
+    QCOMPARE(mume.state("cheap"), QStringLiteral("dropped: list full"));
+    QCOMPARE(mume.state("typed"), QStringLiteral("waiting: leaving"));
+    step.id = QStringLiteral("core");
+    mume.list->hold(step);
+    QCOMPARE(mume.state("core"), QStringLiteral("dropped: list full"));
+    mume.list->submit(step);
+    QCOMPARE(mume.sent, QStringList{"buy 1"});
+    mume.submit("buy 2", "more");
+    QCOMPARE(mume.sent, (QStringList{"buy 1", "buy 2"}));
+    QCOMPARE(mume.state("more"), QStringLiteral("unclear: list full"));
+    QCOMPARE(mume.state("typed"), QStringLiteral("waiting: leaving"));
+    QCOMPARE(mume.list->states().size(), CommandList::MAX_COMMANDS);
+    mume.flush();
+    QCOMPARE(mume.state("typed"), QStringLiteral("sent"));
+}
+
+void TestCommandList::settledAfterPagerAnswerTest()
+{
+    Channel mume;
+    mume.prompt();
+    mume.list->answerPager(QStringLiteral("q"));
+    QVERIFY(!mume.list->settled());
+    mume.pending.clear();
+    mume.clock += CommandList::STEP_TIMEOUT_MS;
+    QVERIFY(mume.list->settled());
+}
+
+void TestCommandList::lineOnItsWayTest()
+{
+    Channel mume;
+    mume.submit("buy 3", "b");
+    mume.wait(7000);
+    QCOMPARE(mume.state("b"), QStringLiteral("waiting: leaving"));
+    mume.flush();
+    QCOMPARE(mume.state("b"), QStringLiteral("sent"));
+    mume.wait(7000);
+    QCOMPARE(mume.state("b"), QStringLiteral("unclear: no answer"));
+    QCOMPARE(mume.last("b")["mayHaveHappened"].toBool(), true);
+
+    Channel hidden;
+    hidden.submit("buy 3", "b");
+    hidden.observer.observeToggledEchoMode(false);
+    QCOMPARE(hidden.state("b"), QStringLiteral("unclear: echo changed"));
+    hidden.observer.observeToggledEchoMode(true);
+    const size_t told = hidden.states.size();
+    hidden.flush();
+    QCOMPARE(hidden.states.size(), told);
+
+    Channel rewritten;
+    rewritten.submit("buy odd", "b");
+    rewritten.pending.clear();
+    rewritten.observer.observeSentToMud(QStringLiteral("buy ?dd\n"));
+    rewritten.wait(CommandList::STEP_TIMEOUT_MS);
+    QCOMPARE(rewritten.state("b"), QStringLiteral("unclear: no answer"));
 }
 
 QTEST_MAIN(TestCommandList)
