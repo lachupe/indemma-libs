@@ -34,12 +34,9 @@ public:
         m_tracker.receiveCommand(SentCommand{line});
         return true;
     }
-    NODISCARD MudChunk beginChunk(const bool goAhead,
-                                  const bool backspace,
-                                  const QString &plain,
-                                  const QuietTrafficEnum traffic = QuietTrafficEnum::REPLY)
+    NODISCARD MudChunk beginChunk(const bool goAhead, const bool backspace, const QString &plain)
     {
-        MudChunk chunk = m_frame.begin(goAhead, backspace, plain, traffic);
+        MudChunk chunk = m_frame.begin(goAhead, backspace, plain);
         m_chunk = chunk.kind;
         if (chunk.pager.has_value()) {
             m_tracker.receivePager(*chunk.pager);
@@ -64,10 +61,17 @@ public:
         m_tracker.reset();
         m_frame.reset();
     }
-    void receiveQuietCommand(const QuietCommandEnum what) { m_frame.receiveQuietCommand(what); }
-    NODISCARD bool quietOpen() const { return m_frame.quietOpen(); }
-    NODISCARD bool captureQuietLine(const QString &plain)
+    void receiveQuietCommand(const QuietCommandEnum what, const QString &line = {})
     {
-        return m_frame.captureQuietLine(plain);
+        m_frame.receiveQuietCommand(what, line);
+    }
+    NODISCARD bool quietOpen() const { return m_frame.quietOpen(); }
+    void hold(const QString &plain, const QuietTrafficEnum traffic, QuietCapture::Release release)
+    {
+        m_frame.hold(plain, traffic, std::move(release));
+    }
+    void hold(const MudChunk &chunk, const QuietTrafficEnum traffic, QuietCapture::Release release)
+    {
+        m_frame.hold(chunk, traffic, std::move(release));
     }
 };

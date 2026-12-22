@@ -276,6 +276,7 @@ void Proxy::allocMudSocket()
         void virt_onConnected() final
         {
             qDebug() << "mud socket connected";
+            getProxy().allocMudTelnetFilter();
             // It's a historical accident that GameObserver is first. It should probably be last.
             getGameObserver().observeConnected();
             getUserTelnet().onConnected();
@@ -289,6 +290,7 @@ void Proxy::allocMudSocket()
 
         void virt_onSocketError(const QString &msg) final
         {
+            getMudTelnet().onDisconnected();
             getMudParser().onReset();
             getProxy().onMudError(msg);
         }
@@ -376,6 +378,11 @@ void Proxy::allocUserTelnet()
         {
             // forwarded (to mud)
             getMudTelnet().onRelayTermType(bytes);
+        }
+        void virt_onRelayNewEnvironFromUserToMud(const TelnetNewEnvironBytes &bytes) final
+        {
+            // forwarded (to mud)
+            getMudTelnet().onRelayNewEnviron(bytes);
         }
     };
 
@@ -487,6 +494,12 @@ void Proxy::allocMudTelnet()
             getUserTelnet().onSendMSSPToUser(bytes);
         }
 
+        void virt_onRelayNewEnvironFromMudToUser(const TelnetNewEnvironBytes &bytes) final
+        {
+            // forwarded (to user)
+            getUserTelnet().onRelayNewEnvironRequest(bytes);
+        }
+
         void virt_onTryCharLogin() final
         {
             const auto &account = getConfig().account;
@@ -507,12 +520,16 @@ void Proxy::allocMudTelnet()
     auto &pipe = getPipeline();
     auto &out = pipe.outputs.mud.mudTelnetOutputs = std::make_unique<LocalMudTelnetOutputs>(*this);
     pipe.mud.mudTelnet = std::make_unique<MudTelnet>(deref(out));
+    allocMudTelnetFilter();
+}
 
+void Proxy::allocMudTelnetFilter()
+{
     // Telnet -> LineFilter -> Parser
     //
     // note: backspaces are processed here for "twiddlers" displayed as 1-letter prompts
     // overwritten by backspace to simulate a rotating bar.
-    pipe.mud.mudTelnetFilter
+    getPipeline().mud.mudTelnetFilter
         = std::make_unique<TelnetLineFilter>(TelnetLineFilter::OptionBackspacesEnum::Yes,
                                              [this](const TelnetData &data) {
                                                  getMudParser().slot_parseNewMudInput(data);
@@ -602,10 +619,13 @@ void Proxy::allocParser()
             // The text after a prompt, or a prompt at the end of a line, starts on a line of its
             // own (PromptNewlines; tests/TestProxy.cpp).
             const bool isMissingNewline = m_newlines.isMissingNewline(isPrompt, isTwiddler, s);
+            const bool overwritesPrompt = m_newlines.overwritesPrompt(isPrompt, s, m_lastPrompt);
             if (isMissingNewline) {
                 // add the missing newline.
-                getUserTelnet().onSendToUser(string_consts::S_NEWLINE, false);
-                // Mirror it so that observers see the same stream the user telnet saw.
+                if (!overwritesPrompt) {
+                    getUserTelnet().onSendToUser(string_consts::S_NEWLINE, false);
+                }
+                // Observers have no line to overwrite, so they get the newline in either case.
                 getGameObserver().observeSentToUserTerminal(SendToUserSourceEnum::FromMMapper,
                                                             string_consts::S_NEWLINE,
                                                             false);
@@ -794,6 +814,8 @@ void Proxy::onMudConnected()
 void Proxy::onMudError(const QString &errorStr)
 {
     m_serverState = ServerStateEnum::Error;
+
+    getUserTelnet().onRelayEchoMode(true);
 
     qWarning() << "Mud socket error" << errorStr;
     log(errorStr);

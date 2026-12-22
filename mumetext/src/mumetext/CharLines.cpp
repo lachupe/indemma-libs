@@ -329,6 +329,7 @@ void readSheetInfo(const QString &text, CharScore &sheet)
 
 std::optional<int64_t> parseNumberWords(const QString &words)
 {
+    static constexpr int64_t MAX_SPELLED_NUMBER = 1'000'000'000;
     static const std::array<const char *, 20> units{"zero",    "one",       "two",      "three",
                                                     "four",    "five",      "six",      "seven",
                                                     "eight",   "nine",      "ten",      "eleven",
@@ -336,8 +337,8 @@ std::optional<int64_t> parseNumberWords(const QString &words)
                                                     "sixteen", "seventeen", "eighteen", "nineteen"};
     static const std::array<const char *, 10>
         tens{"", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"};
-    const QStringList parts = words.toLower().split(QRegularExpression{QStringLiteral("[\\s-]+")},
-                                                    Qt::SkipEmptyParts);
+    static const QRegularExpression separator{QStringLiteral("[\\s-]+")};
+    const QStringList parts = words.toLower().split(separator, Qt::SkipEmptyParts);
     if (parts.isEmpty()) {
         return std::nullopt;
     }
@@ -369,7 +370,7 @@ std::optional<int64_t> parseNumberWords(const QString &words)
             current = 0;
             found = true;
         }
-        if (!found) {
+        if (!found || total > MAX_SPELLED_NUMBER || current > MAX_SPELLED_NUMBER) {
             return std::nullopt;
         }
     }
@@ -529,7 +530,32 @@ void CharReplies::append(CharReplies &&other)
 
 CharReplies CharLinesTracker::receiveLine(const QString &line)
 {
-    QString text = line_text::cleaned(line);
+    const QString text = line_text::cleaned(line);
+    CharReplies out;
+    if (!text.isEmpty()) {
+        out = closeEnded();
+    }
+    out.append(readLine(text));
+    return out;
+}
+
+CharReplies CharLinesTracker::closeEnded()
+{
+    CharReplies out;
+    if (m_stat.has_value() && m_statPaging.ended()) {
+        out.append(closeStat());
+    }
+    if (m_languages.has_value() && m_languagesPaging.ended()) {
+        out.append(closeLanguages());
+    }
+    if (m_sheet.has_value() && m_sheetInEffects && m_sheetPaging.ended()) {
+        out.append(closeSheet());
+    }
+    return out;
+}
+
+CharReplies CharLinesTracker::readLine(QString text)
+{
     // A line that begins a sentence of its own is no continuation: "You are a citizen of:
     // GoblinTown" (an old sheet) is followed by its burden line, not by the rest of it.
     static const QRegularExpression beginsSentence{QStringLiteral(
@@ -540,7 +566,7 @@ CharReplies CharLinesTracker::receiveLine(const QString &line)
             // The cut sentence was whole after all, or the reply ended on it: read it as it
             // is, then this line.
             CharReplies out = receiveText(held);
-            out.append(receiveLine(line));
+            out.append(readLine(text));
             return out;
         }
         text = held + QLatin1Char(' ') + text;
@@ -605,35 +631,46 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
             m_languages->rows.push_back(CharLanguage{row.captured(3),
                                                      row.captured(1).toLongLong(),
                                                      row.capturedLength(2) > 0});
+            m_languagesPaging.receiveRow();
             m_lastKind = CharLineKindEnum::INFO;
             return out;
         }
-        out.languages.push_back(std::move(*m_languages));
-        m_languages.reset();
-        if (text.trimmed().isEmpty()) {
+        if (text.isEmpty()) {
+            m_languagesPaging.receiveBlank();
             return out;
         }
+        if (!m_languagesPaging.waiting()) {
+            out.append(closeLanguages());
+        }
     }
-    if (languagesHead.match(text.trimmed()).hasMatch()) {
+    if (languagesHead.match(text).hasMatch()) {
         m_languages.emplace();
+        m_languagesPaging = PagedListing{};
         m_lastKind = CharLineKindEnum::INFO;
         return out;
     }
 
     if (m_stat.has_value()) {
+        if (text.isEmpty()) {
+            if (m_statLines.size() > 1 || m_statHasSecondLine) {
+                m_statPaging.receiveBlank();
+            }
+            return out;
+        }
         if (acceptStat(text)) {
+            m_statPaging.receiveRow();
             m_lastKind = CharLineKindEnum::STAT;
             return out;
         }
-        out.append(closeStat());
+        if (!m_statPaging.waiting()) {
+            out.append(closeStat());
+        }
     }
 
-    // A skill improved by use (the powwow logs: 3,716 "beginning to get the idea", 609 "awareness"): a line of its
-    // own, which is no part of an open sheet and does not count against it.
     static const QRegularExpression improvedBlind{
         QStringLiteral(R"(^Yes! You're beginning to get the idea\.$)")};
     static const QRegularExpression improvedNamed{
-        QStringLiteral(R"(^You feel your (?<s>[a-z' ]+?) improve\.$)")};
+        QStringLiteral(R"(^You feel your (?<s>(?!awareness )[a-z' ]+?) improve\.$)")};
     if (improvedBlind.match(text).hasMatch()) {
         out.improved.push_back(CharImproved{QString{}, text});
         return out;
@@ -653,6 +690,7 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
     if (g_statFirst.match(text).hasMatch()) {
         out.append(closeSheet());
         m_stat.emplace();
+        m_statPaging = PagedListing{};
         m_statLines = QStringList{text};
         m_statSection = StatSectionEnum::HEAD;
         m_statHasSecondLine = false;
@@ -668,16 +706,20 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
         return out;
     }
 
+    if (m_sheet.has_value() && m_sheetPaging.waiting() && !m_sheetLines.isEmpty()
+        && text == m_sheetLines.front()) {
+        m_sheet.reset();
+    }
     if (m_sheet.has_value()) {
         if (text.isEmpty()) {
-            if (m_sheetInEffects) {
-                out.append(closeSheet());
-            } else {
+            if (!m_sheetInEffects && !m_sheetPaging.waiting()) {
                 m_sheetLines.append(text);
             }
+            m_sheetPaging.receiveBlank();
             return out;
         }
         if (readSheetLine(text, out)) {
+            m_sheetPaging.receiveRow();
             m_lastKind = CharLineKindEnum::INFO;
             m_sheetLines.append(text);
             m_sheetStrangers = 0;
@@ -686,8 +728,10 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
             }
             return out;
         }
+        if (m_sheetPaging.waiting()) {
+            return out;
+        }
         if (m_sheetInEffects) {
-            // The list ended without its blank line; what follows is something else.
             out.append(closeSheet());
             return out;
         }
@@ -708,6 +752,7 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
     // published: it states the same thing.)
     m_sheet.emplace();
     m_sheet->reply = QStringLiteral("info");
+    m_sheetPaging = PagedListing{};
     m_sheetLines.clear();
     m_sheetInEffects = false;
     m_sheetAfterScored = false;
@@ -734,14 +779,6 @@ bool CharLinesTracker::acceptStat(const QString &text)
 {
     CharStat &stat = *m_stat;
     if (m_statLines.size() > MAX_REPLY_LINES) {
-        return false;
-    }
-    if (text.isEmpty()) {
-        // Some logs have a blank line between the first two lines; a blank after anything
-        // else ends the reply.
-        if (m_statLines.size() == 1 && !m_statHasSecondLine) {
-            return true;
-        }
         return false;
     }
     if (!m_statHasSecondLine && m_statSection == StatSectionEnum::HEAD
@@ -784,6 +821,7 @@ CharReplies CharLinesTracker::closeStat()
     }
     CharStat stat = std::move(*m_stat);
     m_stat.reset();
+    stat.complete = m_statPaging.complete();
     stat.text = m_statLines.join(QLatin1Char('\n'));
     m_statLines.clear();
     m_statSection = StatSectionEnum::HEAD;
@@ -956,6 +994,8 @@ CharReplies CharLinesTracker::closeSheet()
     }
     CharScore sheet = std::move(*m_sheet);
     m_sheet.reset();
+    sheet.complete = m_sheetPaging.complete();
+    sheet.effectsKnown = sheet.effectsKnown && sheet.complete;
     while (!m_sheetLines.isEmpty() && m_sheetLines.back().isEmpty()) {
         m_sheetLines.removeLast();
     }
@@ -974,6 +1014,27 @@ CharReplies CharLinesTracker::closeSheet()
     return out;
 }
 
+CharReplies CharLinesTracker::closeLanguages()
+{
+    CharReplies out;
+    if (m_languages.has_value()) {
+        m_languages->complete = m_languagesPaging.complete();
+        out.languages.push_back(std::move(*m_languages));
+        m_languages.reset();
+    }
+    return out;
+}
+
+void CharLinesTracker::receivePager(const int percent)
+{
+    m_statPaging.receivePager(percent);
+    m_languagesPaging.receivePager(percent);
+    m_sheetPaging.receivePager(percent);
+    if (!m_sheetLines.isEmpty() && m_sheetLines.back().isEmpty()) {
+        m_sheetLines.removeLast();
+    }
+}
+
 CharReplies CharLinesTracker::receivePrompt()
 {
     CharReplies out;
@@ -981,10 +1042,7 @@ CharReplies CharLinesTracker::receivePrompt()
         out.append(receiveText(std::exchange(m_wrapped, QString{})));
     }
     out.append(closeStat());
-    if (m_languages.has_value()) {
-        out.languages.push_back(std::move(*m_languages));
-        m_languages.reset();
-    }
+    out.append(closeLanguages());
     // At the prompt the sheet is complete: without an effects list it had none. Only a real
     // sheet says so, not a lone "You will swim if necessary." answering `swim`.
     if (m_sheet.has_value()) {

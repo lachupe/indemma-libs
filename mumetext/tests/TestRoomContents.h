@@ -24,6 +24,7 @@ private Q_SLOTS:
     static void accentedCharactersLeftOutTest();
     static void objectsTest();
     static void charactersLeftOutTest();
+    static void nameInsideAWordTest();
     static void terrainLeftOutTest();
     static void unseenRoomTest();
     static void onlyAtPromptTest();
@@ -38,5 +39,8 @@ private Q_SLOTS:
     static void doorRepliesTest();
     static void notFoundTest();
     static void stateRidesAlongTest();
+    static void stateGoesWithTheObjectTest();
     static void expiryTest();
+    static void npcHereTest();
+    static void keeperTellTest();
 };

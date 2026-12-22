@@ -50,13 +50,16 @@ struct NODISCARD TradeObserver final : public ChunkFrameListener
     TestSignal<> sig2_quietEnded;
     TestSignal<> sig2_realPrompt;
     TestSignal<const QString &> sig2_quietLine;
-    TestSignal<QuietCommandEnum> sig2_quietCommand;
+    TestSignal<QuietCommandEnum, const QString &> sig2_quietCommand;
 
     void onPager(const PagerLine &pager) override { sig2_pager.fire(pager); }
     void onQuietEnded() override { sig2_quietEnded.fire(); }
     void onRealPrompt() override { sig2_realPrompt.fire(); }
     void observeQuietLine(const QString &line) { sig2_quietLine.fire(line); }
-    void observeQuietCommand(const QuietCommandEnum what) { sig2_quietCommand.fire(what); }
+    void observeQuietCommand(const QuietCommandEnum what, const QString &line = {})
+    {
+        sig2_quietCommand.fire(what, line);
+    }
 
     /// What MMapper's publishTradeReplies does: each reply, in the order of the packages.
     void publish(const TradeReplies &replies)
@@ -110,12 +113,9 @@ public:
         m_tracker.receiveCommand(SentCommand{line});
         return true;
     }
-    NODISCARD MudChunk beginChunk(const bool goAhead,
-                                  const bool backspace,
-                                  const QString &plain,
-                                  const QuietTrafficEnum traffic = QuietTrafficEnum::REPLY)
+    NODISCARD MudChunk beginChunk(const bool goAhead, const bool backspace, const QString &plain)
     {
-        MudChunk chunk = m_frame.begin(goAhead, backspace, plain, traffic);
+        MudChunk chunk = m_frame.begin(goAhead, backspace, plain);
         m_chunk = chunk.kind;
         if (chunk.pager.has_value()) {
             m_tracker.receivePager(*chunk.pager);
@@ -137,10 +137,17 @@ public:
         m_tracker.reset();
         m_frame.reset();
     }
-    void receiveQuietCommand(const QuietCommandEnum what) { m_frame.receiveQuietCommand(what); }
-    NODISCARD bool quietOpen() const { return m_frame.quietOpen(); }
-    NODISCARD bool captureQuietLine(const QString &plain)
+    void receiveQuietCommand(const QuietCommandEnum what, const QString &line = {})
     {
-        return m_frame.captureQuietLine(plain);
+        m_frame.receiveQuietCommand(what, line);
+    }
+    NODISCARD bool quietOpen() const { return m_frame.quietOpen(); }
+    void hold(const QString &plain, const QuietTrafficEnum traffic, QuietCapture::Release release)
+    {
+        m_frame.hold(plain, traffic, std::move(release));
+    }
+    void hold(const MudChunk &chunk, const QuietTrafficEnum traffic, QuietCapture::Release release)
+    {
+        m_frame.hold(chunk, traffic, std::move(release));
     }
 };

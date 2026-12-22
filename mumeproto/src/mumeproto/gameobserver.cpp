@@ -11,12 +11,14 @@
 void GameObserver::observeConnected()
 {
     m_gameState = GameStateEnum::UNKNOWN;
+    m_echo = true;
     sig2_connected.invoke();
 }
 
 void GameObserver::observeDisconnected()
 {
     m_gameState = GameStateEnum::UNKNOWN;
+    m_echo = true;
     sig2_disconnected.invoke();
 }
 
@@ -34,10 +36,11 @@ void GameObserver::observeSentToMud(const QString &input)
 {
     auto str = input;
     ParserUtils::removeAnsiMarksInPlace(str);
-    // Any command brings a character back from the void (MUME runs it once the character is back).
     if (m_gameState == GameStateEnum::IN_VOID) {
         observeGameState(GameStateEnum::PLAYING);
     }
+    m_leavingIds.clear();
+    sig2_leavingToMud.invoke(str);
     sig2_sentToMudString.invoke(str);
 }
 
@@ -124,6 +127,7 @@ void GameObserver::observeItemEvent(const ItemEvent &event)
 
 void GameObserver::observeToggledEchoMode(const bool echo)
 {
+    m_echo = echo;
     sig2_toggledEchoMode.invoke(echo);
 }
 

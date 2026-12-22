@@ -909,6 +909,10 @@ std::optional<CharFollowers> CharFollowersTracker::readLine(const QString &text,
         match = MatchEnum::CERTAIN;
     }
     CharFollower *known = find(line.name, line.label, match);
+    if (line.kind == L::FOLLOWS && known != nullptr && known->label.isEmpty() && known->here
+        && known->state == S::FOLLOWING) {
+        known = nullptr;
+    }
     bool changed = false;
     switch (line.kind) {
     case L::FOLLOWS:

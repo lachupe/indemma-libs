@@ -162,6 +162,7 @@ private:
     void allocMudSocket();
     void allocUserTelnet();
     void allocMudTelnet();
+    void allocMudTelnetFilter();
     void allocParser();
     void allocMpiFilter();
     void allocMpiFilterToMud();

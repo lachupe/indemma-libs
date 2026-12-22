@@ -188,6 +188,7 @@ GmcpMessage makeSessionState(const bool upstreamConnected,
     QJsonObject obj;
     obj["itemCommands"] = 7;
     obj["trade"] = 1;
+    obj["commandState"] = 1;
     obj["quiet"] = 1;
     obj["hidden"] = 2;
     obj["log"] = 1;

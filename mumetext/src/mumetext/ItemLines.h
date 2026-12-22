@@ -3,6 +3,7 @@
 // Copyright (C) 2026 The MMapper Authors
 
 #include "LineReader.h"
+#include "PagedListing.h"
 #include "support/macros.h"
 
 #include <cstdint>
@@ -77,6 +78,7 @@ struct NODISCARD ItemBlock final
     QString listingMode = QStringLiteral("unknown");
     /// CONTAINER: the reply was "It is closed." rather than a listing.
     bool closed = false;
+    bool complete = true;
     std::vector<ListedItem> items;
     /// The listing as MUME wrote it, header included, one line per line.
     QString text;
@@ -135,14 +137,13 @@ NODISCARD QString equipmentSlot(const QString &label);
 /// The item reply `line` is, or nullopt when it is none of the ones MMapper reads.
 NODISCARD std::optional<ItemEvent> parseItemEvent(const QString &line);
 
+NODISCARD std::optional<bool> itemEventReply(const QString &action, const ItemEvent &event);
+NODISCARD std::optional<bool> itemLineReply(const QString &action, const QString &text);
+
 NODISCARD std::string_view to_string_view(ItemBlockKindEnum kind);
 NODISCARD std::string_view to_string_view(ItemActionEnum action);
 
 /// Gathers the listings of equipment, inventory and containers, line by line.
-///
-/// A header line opens a listing, the lines after it are its items, and a blank line, a line
-/// that cannot be an item, or the prompt closes it. A listing that runs past 4096 lines
-/// without closing is dropped, not published.
 class NODISCARD ItemBlockTracker final : public LineReader
 {
 private:
@@ -151,6 +152,8 @@ private:
         ItemBlock block;
         QStringList lines;
         bool overflow = false;
+        PagedListing paging{};
+        bool told = false;
     };
 
     /// The last container the player looked into, for the "It is closed." that answers it
@@ -167,6 +170,7 @@ private:
     int m_commands = 0;
     /// Whose equipment the reply being read showed, for the peek at their inventory after it.
     QString m_lastOwner;
+    QString m_toldEquipment;
     bool m_lastClaimed = false;
     QString m_lastClaimedOwner = QStringLiteral("you");
 
@@ -175,12 +179,14 @@ public:
     void receiveCommand(const SentCommand &command) override;
     /// Reads one line of MUME's output, colour removed, and returns the listings it completes.
     NODISCARD std::vector<ItemBlock> receiveLine(const QString &line);
-    /// A prompt closes the listing being read.
+    void receivePager(int percent);
     NODISCARD std::vector<ItemBlock> receivePrompt();
-    /// For a new session, or when XML mode goes away.
     NODISCARD ResetSet resetsOn() const override
     {
-        return {ResetReason::DISCONNECTED, ResetReason::ECHO_OFF, ResetReason::XML_LOST};
+        return {ResetReason::DISCONNECTED,
+                ResetReason::LEFT_GAME,
+                ResetReason::ECHO_OFF,
+                ResetReason::XML_LOST};
     }
     void reset() override;
     /// Whether the last line receiveLine() read was a listing's: its header, an item, or the
@@ -194,7 +200,7 @@ public:
 private:
     NODISCARD std::vector<ItemBlock> close();
     NODISCARD bool accept(const QString &text);
-    void open(ItemBlock block, const QString &header);
+    void open(std::vector<ItemBlock> &blocks, ItemBlock block, const QString &header);
 };
 
 /// Conservative observations of outbound item commands. IDs are bridge observations, not
@@ -221,7 +227,10 @@ class NODISCARD ItemCommandTracker final : public LineReader
 public:
     NODISCARD ResetSet resetsOn() const override
     {
-        return {ResetReason::DISCONNECTED, ResetReason::ECHO_OFF, ResetReason::XML_LOST};
+        return {ResetReason::DISCONNECTED,
+                ResetReason::LEFT_GAME,
+                ResetReason::ECHO_OFF,
+                ResetReason::XML_LOST};
     }
     void reset() override;
     /// The player's command, kept for what MUME answers: the observation made of it, if it is

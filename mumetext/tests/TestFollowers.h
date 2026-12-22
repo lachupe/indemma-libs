@@ -25,6 +25,7 @@ private Q_SLOTS:
     static void playersTest();
     static void mountTest();
     static void labelsTest();
+    static void secondOfANameTest();
     static void ownDeathTest();
     static void limitsTest();
     static void resetTest();

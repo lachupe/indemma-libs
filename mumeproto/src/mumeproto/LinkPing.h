@@ -60,6 +60,7 @@ private:
     std::deque<PendingEnum> m_pending;
     /// When our ping in flight was sent; empty while none is.
     std::optional<int64_t> m_sentAtMs;
+    bool m_lostAnswerTaken = false;
     int64_t m_sumMs = 0;
     int64_t m_samples = 0;
 

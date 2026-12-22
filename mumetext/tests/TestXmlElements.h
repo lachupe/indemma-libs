@@ -17,6 +17,7 @@ public:
 private Q_SLOTS:
     static void tagNamesTest();
     static void simpleElementTest();
+    static void manyChildrenTest();
     static void nestedElementTest();
     static void attributesTest();
     static void selfClosingTest();
@@ -31,4 +32,6 @@ private Q_SLOTS:
     static void movementDirectionTest();
     static void moverNameTest();
     static void plainMovementTest();
+    static void speechTest();
+    static void promptEndsSpeechTest();
 };

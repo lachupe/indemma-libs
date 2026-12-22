@@ -12,7 +12,6 @@
 #include <utility>
 
 #include <QRegularExpression>
-#include <QUuid>
 
 namespace {
 
@@ -507,7 +506,7 @@ void ItemBlockTracker::receiveCommand(const SentCommand &sent)
 {
     m_commands = std::min(m_commands + 1, 2);
     m_look.reset();
-    if (m_open.has_value()) {
+    if (m_open.has_value() && !m_open->paging.ended()) {
         m_open->block.target.clear();
         m_open->block.listingMode = QStringLiteral("unknown");
     }
@@ -541,20 +540,19 @@ std::vector<ItemBlock> ItemBlockTracker::receiveLine(const QString &line)
 
     if (m_open.has_value()) {
         if (text.isEmpty()) {
-            return close();
+            m_open->paging.receiveBlank();
+            return blocks;
         }
-        if (m_open->overflow) {
-            m_lastClaimed = true;
-            m_lastClaimedOwner = m_open->block.owner;
-            return blocks; // swallowed until the listing ends
-        }
-        if (accept(text)) {
+        if (m_open->paging.ended()) {
+            blocks = close();
+        } else if (m_open->overflow || accept(text)) {
+            m_open->paging.receiveRow();
             m_lastClaimed = true;
             m_lastClaimedOwner = m_open->block.owner;
             return blocks;
+        } else if (!m_open->paging.waiting()) {
+            blocks = close();
         }
-        // A sentence after a listing ends it, and is read on its own below.
-        blocks = close();
     }
     if (text.isEmpty()) {
         return blocks;
@@ -563,24 +561,24 @@ std::vector<ItemBlock> ItemBlockTracker::receiveLine(const QString &line)
     if (text == QStringLiteral("You are using:")) {
         ItemBlock block;
         block.kind = K::EQUIPMENT;
-        open(std::move(block), text);
+        open(blocks, std::move(block), text);
     } else if (text == QStringLiteral("You are carrying:")) {
         ItemBlock block;
         block.kind = K::INVENTORY;
-        open(std::move(block), text);
+        open(blocks, std::move(block), text);
     } else if (text == QStringLiteral("You attempt to peek at the inventory:")) {
         // After a look at someone: the peek follows their equipment in the same reply.
         ItemBlock block;
         block.kind = K::INVENTORY;
         block.peek = true;
         block.owner = m_lastOwner;
-        open(std::move(block), text);
+        open(blocks, std::move(block), text);
     } else if (const auto using_ = g_using.match(text); using_.hasMatch()) {
         ItemBlock block;
         block.kind = K::EQUIPMENT;
         block.owner = withoutLabel(using_.captured(1));
         m_lastOwner = block.owner;
-        open(std::move(block), text);
+        open(blocks, std::move(block), text);
     } else if (const auto header = g_container.match(text); header.hasMatch()) {
         ItemBlock block;
         block.kind = K::CONTAINER;
@@ -608,7 +606,7 @@ std::vector<ItemBlock> ItemBlockTracker::receiveLine(const QString &line)
             block.listingMode = m_look->listingMode;
         }
         m_look.reset();
-        open(std::move(block), text);
+        open(blocks, std::move(block), text);
     } else if (m_look.has_value() && isClosedReply(text, m_look->word)) {
         // A look into a closed container is answered without a header.
         ItemBlock block;
@@ -623,18 +621,21 @@ std::vector<ItemBlock> ItemBlockTracker::receiveLine(const QString &line)
         blocks.push_back(std::move(block));
         m_lastClaimed = true;
     }
-    // A header opened a listing.
-    if (m_open.has_value()) {
-        m_lastClaimed = true;
-        m_lastClaimedOwner = m_open->block.owner;
-    }
     return blocks;
+}
+
+void ItemBlockTracker::receivePager(const int percent)
+{
+    if (m_open.has_value()) {
+        m_open->paging.receivePager(percent);
+    }
 }
 
 std::vector<ItemBlock> ItemBlockTracker::receivePrompt()
 {
     std::vector<ItemBlock> blocks = close();
     m_lastOwner.clear();
+    m_toldEquipment.clear();
     m_look.reset();
     m_commands = 0;
     return blocks;
@@ -647,12 +648,30 @@ void ItemBlockTracker::reset()
     m_open.reset();
     m_look.reset();
     m_lastOwner.clear();
+    m_toldEquipment.clear();
     m_commands = 0;
 }
 
-void ItemBlockTracker::open(ItemBlock block, const QString &header)
+void ItemBlockTracker::open(std::vector<ItemBlock> &blocks, ItemBlock block, const QString &header)
 {
-    m_open = Open{std::move(block), QStringList{header}, false};
+    bool told = false;
+    if (m_open.has_value() && m_open->paging.waiting() && m_open->lines.front() == header) {
+        m_open->block.items.clear();
+        block = std::move(m_open->block);
+        told = m_open->told;
+    } else if (m_open.has_value() && m_open->paging.waiting() && m_open->block.peek
+               && header == m_toldEquipment) {
+        told = true;
+    } else if (m_open.has_value()) {
+        if (block.peek && m_open->block.kind == K::EQUIPMENT) {
+            m_open->paging.receiveLastRow();
+        }
+        blocks = close();
+    }
+    m_open = Open{std::move(block), QStringList{header}};
+    m_open->told = told;
+    m_lastClaimed = true;
+    m_lastClaimedOwner = m_open->block.owner;
 }
 
 bool ItemBlockTracker::accept(const QString &text)
@@ -689,12 +708,55 @@ std::vector<ItemBlock> ItemBlockTracker::close()
     }
     Open open = std::move(*m_open);
     m_open.reset();
-    if (open.overflow) {
+    if (open.overflow || open.told) {
         return blocks;
+    }
+    open.block.complete = open.paging.complete();
+    if (open.block.kind == K::EQUIPMENT && open.block.complete) {
+        m_toldEquipment = open.lines.front();
     }
     open.block.text = open.lines.join(QLatin1Char('\n'));
     blocks.push_back(std::move(open.block));
     return blocks;
+}
+
+std::optional<bool> itemEventReply(const QString &action, const ItemEvent &event)
+{
+    if (event.action == ItemActionEnum::REFUSED) {
+        return false;
+    }
+    if (action == mumetext::text::toQStringUtf8(to_string_view(event.action))) {
+        return true;
+    }
+    return std::nullopt;
+}
+
+std::optional<bool> itemLineReply(const QString &action, const QString &text)
+{
+    const bool consumed = (action == QStringLiteral("eat")
+                           && text.startsWith(QStringLiteral("You eat ")))
+                          || (action == QStringLiteral("drink")
+                              && text.startsWith(QStringLiteral("You drink ")));
+    const bool butchered = action == QStringLiteral("butcher")
+                           && text.startsWith(QStringLiteral("You produce "));
+    const bool opening = action == QStringLiteral("open") || action == QStringLiteral("close");
+    if (consumed || butchered
+        || (opening
+            && (text == QStringLiteral("Ok.") || text == QStringLiteral("It is already open.")
+                || text == QStringLiteral("It is already closed.")
+                || text == QStringLiteral("It's already open!")
+                || text == QStringLiteral("But it's already open!")
+                || text == QStringLiteral("It's already closed!")
+                || text == QStringLiteral("But it's already closed!")))) {
+        return true;
+    }
+    static const QRegularExpression refusal{QStringLiteral(
+        R"(^(?:It is closed\.|It seems to be locked\.|It's locked\.|You (?:don't|do not) see .+ here\.|You can't find .+\.|No[- ]one by that name here\.?|(?:Get|Put|Wear|Remove|Drop|Give|Open|Close) what\?|You don't have the proper key\.)$)")};
+    if (refusal.match(text).hasMatch() && action != QStringLiteral("look")
+        && action != QStringLiteral("examine")) {
+        return false;
+    }
+    return std::nullopt;
 }
 
 void ItemCommandTracker::receiveCommand(const SentCommand &sent)
@@ -719,11 +781,6 @@ std::vector<ItemCommandObservation> ItemCommandTracker::takeReady()
 
 std::optional<ItemCommandObservation> ItemCommandTracker::accept(const SentCommand &sent)
 {
-    // Every command counts, including movement and commands we cannot interpret. Never let
-    // a manual command's generic failure be mistaken for a frontend operation's reply.
-    if (m_commands == 0) {
-        m_started = sent.nowMs;
-    }
     m_commands = std::min(m_commands + 1, 2);
     const QString trimmed = sent.line.trimmed();
     if (trimmed.contains(QLatin1Char('\n')) || trimmed.contains(QLatin1Char('\r'))) {
@@ -749,13 +806,14 @@ std::optional<ItemCommandObservation> ItemCommandTracker::accept(const SentComma
                             QStringLiteral("lock"),      QStringLiteral("unlock"),
                             QStringLiteral("pour"),      QStringLiteral("empty"),
                             QStringLiteral("recite"),    QStringLiteral("whet")};
-    if (!verbs.contains(verb) || m_pending.size() >= 64) {
+    if (sent.id.isEmpty() || !verbs.contains(verb) || m_pending.size() >= 64) {
         return std::nullopt;
     }
     ItemCommandObservation observation;
-    observation.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    observation.id = sent.id;
     observation.command = command;
     observation.action = verb;
+    m_started = sent.nowMs;
     m_pending.push_back(observation);
     return observation;
 }
@@ -767,13 +825,13 @@ void ItemCommandTracker::receiveEvent(const ItemEvent &event)
     }
     auto &pending = m_pending.front();
     if (pending.replies.size() >= 4096) {
-        m_commands = 2; // bounded evidence cannot prove the whole result
+        m_commands = 2;
         return;
     }
     if (event.action == ItemActionEnum::REFUSED) {
         ++pending.refusals;
         pending.replies.push_back(event);
-    } else if (pending.action == mumetext::text::toQStringUtf8(to_string_view(event.action))) {
+    } else if (itemEventReply(pending.action, event).has_value()) {
         ++pending.successes;
         pending.replies.push_back(event);
     }
@@ -805,7 +863,6 @@ void ItemCommandTracker::receiveLine(const QString &line)
     if (text.isEmpty()) {
         return;
     }
-    // Keep bounded diagnostic text even for unknown wording; it cannot prove success.
     for (auto &pending : m_pending) {
         if (pending.text.size() < 32) {
             pending.text.push_back(text.left(1024));
@@ -815,31 +872,8 @@ void ItemCommandTracker::receiveLine(const QString &line)
         return;
     }
     auto &pending = m_pending.front();
-    // Only direct first-person result evidence counts; starting a delayed task is not success.
-    const bool consumed = (pending.action == QStringLiteral("eat")
-                           && text.startsWith(QStringLiteral("You eat ")))
-                          || (pending.action == QStringLiteral("drink")
-                              && text.startsWith(QStringLiteral("You drink ")));
-    const bool butchered = pending.action == QStringLiteral("butcher")
-                           && text.startsWith(QStringLiteral("You produce "));
-    if (consumed || butchered) {
-        ++pending.successes;
-        return;
-    }
-    const bool opening = pending.action == QStringLiteral("open")
-                         || pending.action == QStringLiteral("close");
-    if (opening
-        && (text == QStringLiteral("Ok.") || text == QStringLiteral("It is already open.")
-            || text == QStringLiteral("It is already closed."))) {
-        ++pending.successes;
-        return;
-    }
-    static const QRegularExpression refusal{QStringLiteral(
-        R"(^(?:It is closed\.|It seems to be locked\.|It's locked\.|You (?:don't|do not) see .+ here\.|You can't find .+\.|No[- ]one by that name here\.?|(?:Get|Put|Wear|Remove|Drop|Give|Open|Close) what\?|You don't have the proper key\.)$)")};
-    // A closed look is a state observation, not a failed item mutation.
-    if (refusal.match(text).hasMatch() && pending.action != QStringLiteral("look")
-        && pending.action != QStringLiteral("examine")) {
-        ++pending.refusals;
+    if (const std::optional<bool> landed = itemLineReply(pending.action, text)) {
+        ++(landed.value() ? pending.successes : pending.refusals);
     }
 }
 
@@ -861,7 +895,6 @@ void ItemCommandTracker::receiveBlock(const ItemBlock &block)
 
 void ItemCommandTracker::receiveRoom(const bool)
 {
-    // An unseen room is still a completed observation; its snapshot retains seen=false.
     if (m_commands == 1 && m_pending.size() == 1
         && (m_pending.front().command.compare(QStringLiteral("look"), Qt::CaseInsensitive) == 0
             || m_pending.front().command.compare(QStringLiteral("examine"), Qt::CaseInsensitive)
@@ -876,7 +909,6 @@ std::vector<ItemCommandObservation> ItemCommandTracker::expire(const int64_t now
         return {};
     }
     auto result = finish(false);
-    // Late replies remain unassignable until a real prompt drains the old command window.
     m_commands = 2;
     for (auto &entry : result) {
         entry.text.push_back(

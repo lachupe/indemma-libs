@@ -3,6 +3,8 @@
 
 #include "CoreTimer.h"
 
+#include "RAII.h"
+
 #include <algorithm>
 #include <utility>
 #include <vector>
@@ -94,6 +96,7 @@ struct NODISCARD CoreTimerSchedule final
             return; // The pass under way picks up whatever became due.
         }
         running = true;
+        const RAIICallback stopRunning{[this]() { running = false; }};
         ++pass;
         for (int guard = 0; guard < 100000; ++guard) {
             CoreTimer *bestTimer = nullptr;
@@ -146,7 +149,6 @@ struct NODISCARD CoreTimerSchedule final
                 }
             }
         }
-        running = false;
     }
 };
 

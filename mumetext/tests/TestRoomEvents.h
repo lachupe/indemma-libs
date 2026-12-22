@@ -23,4 +23,5 @@ private Q_SLOTS:
     static void mushroomJoinsContentsTest();
     static void watchRoomTest();
     static void watchRoomEndTest();
+    static void watchRoomEndAnyCaseTest();
 };

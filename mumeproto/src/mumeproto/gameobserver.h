@@ -17,6 +17,7 @@
 #include "mumetext/CharRefused.h"
 #include "mumetext/CombatLines.h"
 #include "mumetext/CommGroup.h"
+#include "mumetext/CommandWords.h"
 #include "mumetext/ContainerLines.h"
 #include "mumetext/ExitLooks.h"
 #include "mumetext/GameStateLines.h"
@@ -37,6 +38,7 @@
 #include <vector>
 
 #include <QString>
+#include <QStringList>
 
 /// A part of a terminal chunk's text: `length` characters from `start`.
 struct NODISCARD TerminalSpan final
@@ -93,8 +95,10 @@ public:
     Signal2<> sig2_connected;
     Signal2<> sig2_disconnected;
 
-    Signal2<QString> sig2_sentToMudString;  // removes ANSI
-    Signal2<QString> sig2_sentToUserString; // removes ANSI
+    Signal2<QString> sig2_leavingToMud;
+    Signal2<QString> sig2_sentToMudString;
+    Signal2<QString> sig2_sentToUserString;
+    Signal2<MudLine> sig2_mudLine;
 
     // Same stream as sig2_sentToUserString, but with ANSI and framing metadata intact.
     Signal2<TerminalOutput> sig2_sentToUserTerminal;
@@ -202,14 +206,7 @@ public:
     /// A real prompt (a GA chunk that is not the pager), emitted after every reader of that
     /// prompt has published what it completed.
     Signal2<> sig2_realPrompt;
-    /// The quiet command (MMapper.Input.Quiet), from the runner to the parser: its command has
-    /// reached MUME, another line has gone out since, or the request is over. See QuietCapture.
-    Signal2<QuietCommandEnum> sig2_quietCommand;
-    /// And from the parser to the runner: a line of that command's reply, colour removed, which
-    /// was kept out of the terminal (or shown as well, where it could not be told whose it
-    /// is); and the real prompt that ended the reply, emitted after every reader of that prompt
-    /// has published and before sig2_realPrompt. A hidden line is in no sig2_sentToUser*
-    /// signal.
+    Signal2<QuietCommandEnum, QString> sig2_quietCommand;
     Signal2<QString> sig2_quietLine;
     Signal2<> sig2_quietEnded;
     /// Something that was, or for some frontends is, kept out of the terminal. See TerminalHidden.
@@ -247,6 +244,8 @@ private:
     PromptFogEnum m_fog = PromptFogEnum::NO_FOG;
     GameStateEnum m_gameState = GameStateEnum::UNKNOWN;
     bool m_viewerClaimed = false;
+    bool m_echo = true;
+    QStringList m_leavingIds;
     /// What the parser said of the chunk it is about to send to the user: its text, to know the
     /// chunk by, and the parts of it that are a room's description. See observeTerminalSpans().
     struct NODISCARD PendingSpans final
@@ -325,8 +324,14 @@ public:
     void observeCharTrophies(const CharTrophies &trophies) { sig2_charTrophies.invoke(trophies); }
     void observePager(const PagerLine &pager) { sig2_pager.invoke(pager); }
     void observeRealPrompt() { sig2_realPrompt.invoke(); }
-    void observeQuietCommand(const QuietCommandEnum what) { sig2_quietCommand.invoke(what); }
+    void observeQuietCommand(const QuietCommandEnum what, const QString &line = {})
+    {
+        sig2_quietCommand.invoke(what, line);
+    }
     void observeQuietLine(const QString &plain) { sig2_quietLine.invoke(plain); }
+    void observeMudLine(const MudLine &line) { sig2_mudLine.invoke(line); }
+    void setLeavingIds(const QStringList &ids) { m_leavingIds = ids; }
+    NODISCARD const QStringList &leavingIds() const { return m_leavingIds; }
     void observeQuietEnded() { sig2_quietEnded.invoke(); }
     void observeTerminalHidden(const TerminalHidden &hidden) { sig2_terminalHidden.invoke(hidden); }
     void observeLineFacts(const LineFacts &facts) { sig2_lineFacts.invoke(facts); }
@@ -357,4 +362,5 @@ public:
     NODISCARD PromptFogEnum getFog() const { return m_fog; }
     NODISCARD GameStateEnum getGameState() const { return m_gameState; }
     NODISCARD bool isViewerClaimed() const { return m_viewerClaimed; }
+    NODISCARD bool isEchoOn() const { return m_echo; }
 };

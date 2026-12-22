@@ -222,7 +222,7 @@ void testTwinsAndIdConsistency()
     check(!anyNumbered && r.room == twin1, "seeing, no id: numbered rooms are out, the exits pick the twin");
 }
 
-void testPrespamAndRefusal()
+void testFlee()
 {
     VectorMap map;
     const RoomIndex a = addRoom(map, "A", "road", 1);
@@ -232,17 +232,10 @@ void testPrespamAndRefusal()
     link(map, b, Dir::East, c);
     Sync sync{map};
     sync.onRoom(lit(map, a, Move::None));
-    for (int i = 0; i < 3; ++i) {
-        sync.onStepSent(Dir::East);
-    }
     sync.onRoom(dark(map, b, Move::East));
-    sync.onRefused(); // the second e: a closed door
-    check(sync.stepsSentAhead() == 1, "e e e, one refused: one step left ahead");
     sync.onRoom(dark(map, c, Move::East));
-    check(sync.stepsSentAhead() == 0 && sync.result().room == c, "two moves, not three");
-    sync.onStepSent(Dir::North);
+    check(sync.result().room == c, "two moves");
     sync.onRoom(dark(map, b, Move::West));
-    check(sync.stepsSentAhead() == 0, "MUME moved another way (flee): the queue is cleared");
     check(sync.result().room == b, "the flee is followed by MUME's direction");
 }
 
@@ -309,6 +302,30 @@ void testExitsAndCap()
     inMaze.onRoom(lit(maze, m0, Move::None));
     check(inMaze.onRoom(dark(maze, m1, Move::North)).how == How::Searching,
           "a random exit is never followed");
+}
+
+void testManyThenFew()
+{
+    VectorMap map;
+    for (int i = 0; i < 60; ++i) {
+        addRoom(map, "Forest", "forest", std::nullopt);
+    }
+    const RoomIndex glade = addRoom(map, "Glade", "forest", std::nullopt);
+    addRoom(map, "Glade", "forest", std::nullopt);
+    link(map, 17, Dir::East, glade, false);
+    Sync sync{map};
+    Observation forest;
+    forest.name = "Forest";
+    forest.terrain = "forest";
+    forest.move = Move::Unknown;
+    check(sync.onRoom(forest).how == How::Searching && sync.result().candidates.empty(),
+          "60 alike: searching, none shown");
+    Observation next;
+    next.name = "Glade";
+    next.terrain = "forest";
+    next.move = Move::East;
+    check(sync.onRoom(next).how == How::Tracked && sync.result().room == glade,
+          "the step that only one of the 60 allows finds the room");
 }
 
 /// Generated walks: a grid with few names and terrains (many look-alikes), some rooms without an
@@ -417,7 +434,8 @@ int main()
     testDarkWalk();
     testBranchingExit();
     testTwinsAndIdConsistency();
-    testPrespamAndRefusal();
+    testFlee();
+    testManyThenFew();
     testRecovery();
     testExitsAndCap();
     testStripIdWalks();

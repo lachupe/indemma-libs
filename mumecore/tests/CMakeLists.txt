@@ -73,6 +73,8 @@ add_test(NAME TestParser COMMAND TestParser)
 set(proxy_SRCS
     ../src/proxy/GmcpUtils.cpp
     ../src/proxy/GmcpUtils.h
+    ../src/proxy/NewEnviron.cpp
+    ../src/proxy/NewEnviron.h
     ../src/proxy/telnetfilter.cpp
     ../src/proxy/telnetfilter.h
      )
@@ -170,6 +172,39 @@ set_target_properties(
   COMPILE_FLAGS "${WARNING_FLAGS}"
 )
 add_test(NAME TestMumeCore COMMAND TestMumeCore)
+
+add_executable(TestSpeech TestSpeech.cpp CoreGame.h)
+target_link_libraries(TestSpeech mumecore)
+set_target_properties(
+  TestSpeech PROPERTIES
+  CXX_STANDARD 20
+  CXX_STANDARD_REQUIRED ON
+  CXX_EXTENSIONS OFF
+  COMPILE_FLAGS "${WARNING_FLAGS}"
+)
+add_test(NAME TestSpeech COMMAND TestSpeech)
+
+add_executable(TestCommandFlow TestCommandFlow.cpp)
+target_link_libraries(TestCommandFlow mumecore)
+set_target_properties(
+  TestCommandFlow PROPERTIES
+  CXX_STANDARD 20
+  CXX_STANDARD_REQUIRED ON
+  CXX_EXTENSIONS OFF
+  COMPILE_FLAGS "${WARNING_FLAGS}"
+)
+add_test(NAME TestCommandFlow COMMAND TestCommandFlow)
+
+add_executable(TestPager TestPager.cpp CoreGame.h)
+target_link_libraries(TestPager mumecore)
+set_target_properties(
+  TestPager PROPERTIES
+  CXX_STANDARD 20
+  CXX_STANDARD_REQUIRED ON
+  CXX_EXTENSIONS OFF
+  COMPILE_FLAGS "${WARNING_FLAGS}"
+)
+add_test(NAME TestPager COMMAND TestPager)
 
 
 # What MUME (or anything posing as it) sends must never stop the core (Indemma FIX.823, ADR 0223):

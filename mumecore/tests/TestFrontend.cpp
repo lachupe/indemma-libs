@@ -52,6 +52,13 @@
 
 namespace {
 
+NODISCARD SentCommand identified(SentCommand command)
+{
+    static int number = 0;
+    command.id = QStringLiteral("line-%1").arg(++number);
+    return command;
+}
+
 NODISCARD GmcpMessage parse(const char *const raw)
 {
     return GmcpMessage::fromRawBytes(QByteArray{raw});
@@ -546,6 +553,7 @@ void TestFrontend::sessionStateTest()
     // Trade operations are offered, and MUME's viewer setting is not known until MMapper or
     // the player sets it.
     QCOMPARE(payloadOf(connected)["trade"].toInt(), 1);
+    QCOMPARE(payloadOf(connected)["commandState"].toInt(), 1);
     // And the quiet command, MMapper.Input.Quiet.
     QCOMPARE(payloadOf(connected)["quiet"].toInt(), 1);
     // And MMapper.Terminal.Filter with MMapper.Terminal.Hidden.
@@ -642,6 +650,11 @@ void TestFrontend::gameStateTest()
     QVERIFY(line("Takhr the orkish warden stores your stuff in the safe, and helps you into your "
                  "chamber.")
             == GameStateEnum::RENTED);
+    QVERIFY(line("Takhr the orkish warden stores your stuff in the safe, and helps you to your "
+                 "retirement home.")
+            == GameStateEnum::RENTED);
+    QVERIFY(line("You store your equipment in a hidden crack.") == GameStateEnum::RENTED);
+    QVERIFY(!line("Erienal helps Estel into his private retirement home.").has_value());
     QVERIFY(line("You finish building your camp and crawl into your tent to rest.")
             == GameStateEnum::RENTED);
     QVERIFY(line("Goodbye, friend.. Come back soon!") == GameStateEnum::QUIT);
@@ -2733,6 +2746,13 @@ void TestFrontend::charNeedsTest()
     QVERIFY(needs.receive(*parseNeedLine(QStringLiteral("You are full."))));
     QVERIFY(needs.receive(*parseNeedLine(QStringLiteral("You eat a large biscuit."))) == false);
     QVERIFY(!parseNeedLine(QStringLiteral("You are hungrier than ever.")).has_value());
+    for (const char *const line : {"You are not thirsty anymore.",
+                                   "You do not feel thirsty anymore.",
+                                   "You feel less thirsty.",
+                                   "You do not feel hungry anymore."}) {
+        const auto need = parseNeedLine(QString::fromLatin1(line));
+        QVERIFY2(need.has_value() && !need->on, line);
+    }
     QVERIFY(!parseNeedLine(QStringLiteral("Tipp eats a biscuit.")).has_value());
     needs.reset();
     QVERIFY(!needs.known());
@@ -3457,7 +3477,7 @@ void TestFrontend::itemObservationMetadataTest()
     QVERIFY(object["selector"].isNull());
     QCOMPARE(object["targetEvidence"].toString(), QStringLiteral("display-order-unverified"));
     ItemCommandTracker tracker;
-    const auto pending = tracker.accept(QStringLiteral("get helmet"));
+    const auto pending = tracker.accept(identified(QStringLiteral("get helmet")));
     QVERIFY(pending.has_value());
     const auto start = payloadOf(frontend_messages::makeCharCommand(*pending));
     QCOMPARE(start["status"].toString(), QStringLiteral("pending"));

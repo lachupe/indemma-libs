@@ -3,6 +3,8 @@
 
 #include "LineEngine.h"
 
+#include "mumetext/support/Text.h"
+
 #include <algorithm>
 
 namespace mumeproto {
@@ -141,6 +143,7 @@ LineFate LineEngine::run(const LineInput &input, const bool count) const
     } else {
         LogLine logLine;
         logLine.plain = input.plain;
+        mumetext::text::foldTypographyInPlace(logLine.plain);
         logLine.tags = input.tags;
         logLine.about = input.about;
         const LogResult ranked = m_shipped.classify(logLine, input.context);
@@ -149,7 +152,8 @@ LineFate LineEngine::run(const LineInput &input, const bool count) const
         if (ranked.rule != nullptr) {
             fate.kindId = kindIdOf(*ranked.rule);
             shippedDecision.ruleId = ranked.rule->id;
-            shippedDecision.source = ranked.rule->text.isEmpty() ? ranked.rule->id : ranked.rule->text;
+            shippedDecision.source = ranked.rule->text.isEmpty() ? ranked.rule->id
+                                                                 : ranked.rule->text;
         } else {
             shippedDecision.ruleId = QStringLiteral("default");
         }
@@ -183,7 +187,10 @@ LineFate LineEngine::run(const LineInput &input, const bool count) const
     for (size_t i = 0; i < m_rules.size(); ++i) {
         const FateRuleSpec &candidate = m_rules[i].spec;
         if (candidate.kind == FateRuleKindEnum::REACTION && candidate.off && candidate.enabled
-            && !candidate.kindId.isEmpty() && candidate.kindId == fate.kindId) {
+            && !candidate.kindId.isEmpty() && candidate.kindId == fate.kindId
+            && m_rules[i].error.isEmpty()
+            && (candidate.pattern.isEmpty()
+                || m_rules[i].pattern.captures(fate.cleaned, &spans).has_value())) {
             reactionsFrom = i;
         }
     }

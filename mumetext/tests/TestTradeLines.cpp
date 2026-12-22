@@ -89,11 +89,6 @@ NODISCARD XmlElement element(const XmlTagEnum tag, const char *const text)
     return e;
 }
 
-/// The terminal, as MumeXmlParser::parse() feeds it and the readers: beginChunk with what the
-/// markup says of the line, the chunk sent to the user unless it is hidden, a captured line
-/// reported, the line readers, the prompt readers, endChunk. A line is given with its newline,
-/// as the parser has it; `shown` is what the user was sent, `captured` what the quiet command's
-/// reply is, `events` what was published, each in order.
 struct NODISCARD Terminal final
 {
     TradeObserver observer;
@@ -119,24 +114,18 @@ struct NODISCARD Terminal final
                                          [this]() { events.append(QStringLiteral("ended")); });
         observer.sig2_realPrompt.connect(lifetime,
                                          [this]() { events.append(QStringLiteral("prompt")); });
-        observer.sig2_quietLine.connect(lifetime,
-                                        [this](const QString &line) { captured.append(line); });
-        // What MumeXmlParser does with the runner's word.
-        observer.sig2_quietCommand.connect(lifetime, [this](const QuietCommandEnum what) {
-            readers.receiveQuietCommand(what);
-        });
+        observer.sig2_quietCommand.connect(lifetime,
+                                           [this](const QuietCommandEnum what, const QString &line) {
+                                               readers.receiveQuietCommand(what, line);
+                                           });
     }
 
-    /// True when the chunk was hidden.
     bool chunk(const bool goAhead,
                const QString &text,
                const QuietTrafficEnum traffic = QuietTrafficEnum::REPLY)
     {
-        const MudChunk c = readers.beginChunk(goAhead, false, text, traffic);
-        if (c.captured) {
-            observer.observeQuietLine(c.plain);
-        }
-        if (!c.hidden) {
+        const MudChunk c = readers.beginChunk(goAhead, false, text);
+        if (!c.hidden && !c.held) {
             shown.append(text);
         }
         if (c.kind == MudChunkKindEnum::LINE) {
@@ -145,22 +134,30 @@ struct NODISCARD Terminal final
         if (c.kind == MudChunkKindEnum::PROMPT) {
             readers.receivePrompt();
         }
+        if (c.held) {
+            readers.hold(c, traffic, [this, text, plain = c.plain](const bool answer) {
+                (answer ? captured : shown).append(answer ? plain : text);
+            });
+        }
         readers.endChunk();
         return c.hidden;
     }
-    bool line(const char *const text, const QuietTrafficEnum traffic = QuietTrafficEnum::REPLY)
+    void line(const char *const text, const QuietTrafficEnum traffic = QuietTrafficEnum::REPLY)
     {
-        return chunk(false, QString::fromUtf8(text) + QStringLiteral("\n"), traffic);
+        std::ignore = chunk(false, QString::fromUtf8(text) + QStringLiteral("\n"), traffic);
     }
     bool prompt() { return chunk(true, QString::fromUtf8(MUME_PROMPT)); }
     bool pager(const char *const text) { return chunk(true, QString::fromUtf8(text)); }
     void lines(const std::initializer_list<const char *> all)
     {
         for (const char *const one : all) {
-            std::ignore = line(one);
+            line(one);
         }
     }
-    void begin() { observer.observeQuietCommand(QuietCommandEnum::BEGIN); }
+    void begin(const char *const command)
+    {
+        observer.observeQuietCommand(QuietCommandEnum::BEGIN, QString::fromUtf8(command));
+    }
 };
 
 // elvenrunes 2021-04-01_Battle-Coach-I_Ryaln.txt:3441-3453, as in charSkillsTest.
@@ -287,6 +284,8 @@ void TestTradeLines::moneyTest()
     QVERIFY(!copper("4 gold and a helm").has_value());
     QVERIFY(!copper("gold").has_value());
     QVERIFY(!copper("").has_value());
+    QVERIFY(!copper("9000000000000000000 gold").has_value());
+    QCOMPARE(copper("4000000 gold 5 copper"), std::optional<int64_t>{8000000005});
 
     const std::optional<Money> said = findMoney(
         QStringLiteral("That'll be two gold and 11 silver, please."));
@@ -300,8 +299,21 @@ void TestTradeLines::moneyTest()
              QStringLiteral("4 gold 17 silver"));
     QVERIFY(
         !findMoney(QStringLiteral("lol i cant retire because i dont have enough gold")).has_value());
+    QCOMPARE(findMoney(QStringLiteral("one two three four, five gold"))->text,
+             QStringLiteral("five gold"));
     QVERIFY(!findMoney(QStringLiteral("I will not store a silver rod, marked with glyphs."))
                  .has_value());
+}
+
+void TestTradeLines::longTellTest()
+{
+    const QString tell = QStringLiteral("one ").repeated(8000) + QStringLiteral("orcs");
+    QElapsedTimer timer;
+    timer.start();
+    QVERIFY(!findMoney(tell).has_value());
+    const qint64 ms = timer.elapsed();
+    qInfo() << "8000 number words:" << ms << "ms";
+    QVERIFY2(ms < 1000, qPrintable(QStringLiteral("%1 ms").arg(ms)));
 }
 
 void TestTradeLines::shopListTest()
@@ -558,7 +570,21 @@ void TestTradeLines::shopListPagedTest()
     QVERIFY(repeated.lists[0].complete);
     QCOMPARE(repeated.lists[0].rows.size(), size_t{2});
 
-    // A pager after the list had ended belongs to whatever came next, not to the list.
+    const TradeReplies again = feed(
+        {"You can buy:",
+         "",
+         " 470. forty-one blood-encrusted helms (flawless, new) up to 4 gold 17 silver.",
+         PAGER,
+         " 513. fourteen great helms (flawless, new) up to 8 gold 15 silver.",
+         PAGER_ONE_PAGE,
+         " 513. fourteen great helms (flawless, new) up to 8 gold 15 silver.",
+         PAGER_ONE_PAGE,
+         " 636. thirty-two reinforced leather helms (flawless, new) up to 4 silver 41 copper.",
+         "",
+         PROMPT});
+    QCOMPARE(again.lists.size(), size_t{1});
+    QVERIFY(!again.lists[0].complete);
+
     const TradeReplies after = feed(
         {"You can buy:",
          "",
@@ -566,8 +592,37 @@ void TestTradeLines::shopListPagedTest()
          "",
          PAGER,
          PROMPT});
-    QVERIFY(!after.lists[0].paged);
-    QVERIFY(after.lists[0].complete);
+    QCOMPARE(after.lists.size(), size_t{1});
+    QVERIFY(after.lists[0].paged);
+    QVERIFY(!after.lists[0].complete);
+
+    const TradeReplies blank = feed(
+        {"You can buy:",
+         "",
+         " 470. forty-one blood-encrusted helms (flawless, new) up to 4 gold 17 silver.",
+         "",
+         PAGER,
+         " 513. fourteen great helms (flawless, new) up to 8 gold 15 silver.",
+         "",
+         PROMPT});
+    QCOMPARE(blank.lists.size(), size_t{1});
+    QVERIFY(blank.lists[0].paged);
+    QVERIFY(blank.lists[0].complete);
+    QCOMPARE(blank.lists[0].rows.size(), size_t{2});
+
+    const TradeReplies ended = feed(
+        {"You can buy:",
+         "",
+         " 470. forty-one blood-encrusted helms (flawless, new) up to 4 gold 17 silver.",
+         "",
+         "Kilthan leaves south.",
+         " 513. fourteen great helms (flawless, new) up to 8 gold 15 silver.",
+         PAGER,
+         PROMPT});
+    QCOMPARE(ended.lists.size(), size_t{1});
+    QVERIFY(!ended.lists[0].paged);
+    QVERIFY(ended.lists[0].complete);
+    QCOMPARE(ended.lists[0].rows.size(), size_t{1});
 }
 
 void TestTradeLines::shopDealTest()
@@ -813,6 +868,22 @@ void TestTradeLines::guildTeacherPagedTest()
     QVERIFY(quit.teachers[0].paged);
     QVERIFY(!quit.teachers[0].complete);
     QVERIFY(quit.teachers[0].rows.empty());
+
+    const TradeReplies blank = feed(
+        {"You have eleven practice sessions left.",
+         "Erestor can teach you the spells below.",
+         "",
+         "Spell         Sessions  Knowledge  Difficulty  Advice",
+         "Block door        8/11        91%  Normal      Hard to improve",
+         "",
+         PAGER,
+         "Detect magic      1/ 8        51%  Easy        Easy to improve",
+         "",
+         PROMPT});
+    QCOMPARE(blank.teachers.size(), size_t{1});
+    QCOMPARE(blank.teachers[0].teacher, QStringLiteral("Erestor"));
+    QCOMPARE(blank.teachers[0].rows.size(), size_t{2});
+    QVERIFY(blank.teachers[0].complete);
 }
 
 void TestTradeLines::practisedTest()
@@ -1104,9 +1175,10 @@ void TestTradeLines::charSkillsBoxRuleTest()
     // box-drawing characters).
     TradeLinesTracker shop;
     shop.receiveCommand(QStringLiteral("list"));
-    for (const char *const line : {"You can buy:",
-                                   "",
-                                   " 470. forty-one blood-encrusted helms (flawless, new) up to 4 gold 17 silver."}) {
+    for (const char *const line :
+         {"You can buy:",
+          "",
+          " 470. forty-one blood-encrusted helms (flawless, new) up to 4 gold 17 silver."}) {
         std::ignore = shop.receiveLine(QString::fromUtf8(line));
     }
     std::ignore = shop.receiveLine(QString(5, QChar(0x2500)));
@@ -1159,6 +1231,23 @@ void TestTradeLines::charSkillsPagedTest()
     QCOMPARE(told.skills.size(), size_t{1});
     QCOMPARE(told.skills[0].rows.size(), size_t{2});
     QVERIFY(told.skills[0].complete);
+
+    const TradeReplies blank = feed(
+        {"You have 1 practice session left.",
+         "Skill / Spell       Knowledge  Difficulty  Class    Mana  Casting time",
+         "----------------------------------------------------------------------",
+         "Climb               Good       Very easy   None",
+         "Rescue              Fair       Easy        Warrior",
+         "",
+         PAGER,
+         "Two-handed weapons *Average    Normal      Warrior",
+         "",
+         PROMPT});
+    QCOMPARE(blank.skills.size(), size_t{1});
+    QCOMPARE(blank.skills[0].rows.size(), size_t{3});
+    QCOMPARE(blank.skills[0].sessionsLeft, std::optional<int64_t>{1});
+    QVERIFY(blank.skills[0].paged);
+    QVERIFY(blank.skills[0].complete);
 }
 
 void TestTradeLines::innOfferTest()
@@ -1330,6 +1419,20 @@ void TestTradeLines::trophiesPagedTest()
          PROMPT});
     QVERIFY(done.trophies[0].paged);
     QVERIFY(done.trophies[0].complete);
+
+    const TradeReplies blank = feed(
+        {"*** TROPHY *** (Number Killed, Knowledge, Mobile)",
+         "",
+         "   1,  1%,  #Tuunbaq                  |   1,  0%,  #Thelxinoë                |",
+         "",
+         PAGER,
+         "   1,  1%,  #Oclash                   |   1,  0%,  #Scab                     |",
+         "",
+         "Total kills: 4 (4 distinct).",
+         PROMPT});
+    QCOMPARE(blank.trophies.size(), size_t{1});
+    QCOMPARE(blank.trophies[0].rows.size(), size_t{4});
+    QVERIFY(blank.trophies[0].complete);
 }
 
 void TestTradeLines::readersOrderTest()
@@ -1583,6 +1686,10 @@ void TestTradeLines::quietTrafficTest()
     // magic, the weather, an achievement.
     const char *const tell = "Gandalf tells you 'are you there?'";
     QCOMPARE(of(tell, {element(XmlTagEnum::TELL, tell)}), QuietTrafficEnum::OTHER);
+    QCOMPARE(of("A young ranger tells you 'hi'",
+                {element(XmlTagEnum::TELL,
+                         "\x1b[32mA \x1b[1myoung ranger\x1b[0;32m tells you 'hi'\x1b[0m")}),
+             QuietTrafficEnum::OTHER);
     QCOMPARE(of("A black wolf arrives from the north.",
                 {element(XmlTagEnum::MOVE_IN, "A black wolf arrives from the north.")}),
              QuietTrafficEnum::OTHER);
@@ -1616,10 +1723,10 @@ void TestTradeLines::quietTrafficTest()
                 {element(XmlTagEnum::TELL, "Gandalf tells you 'x'")}),
              QuietTrafficEnum::UNSURE);
     QCOMPARE(of("You are thirsty.", {element(XmlTagEnum::STATUS, "You are thirsty.")}),
-             QuietTrafficEnum::UNSURE);
+             QuietTrafficEnum::REPLY);
     QCOMPARE(of("Something new.", {element(XmlTagEnum::UNKNOWN, "Something new.")}),
-             QuietTrafficEnum::UNSURE);
-    QCOMPARE(of("In a status block", none, {XmlTagEnum::STATUS}), QuietTrafficEnum::UNSURE);
+             QuietTrafficEnum::REPLY);
+    QCOMPARE(of("In a status block", none, {XmlTagEnum::STATUS}), QuietTrafficEnum::REPLY);
     QCOMPARE(of("text", {element(XmlTagEnum::PROMPT, "o W>")}), QuietTrafficEnum::REPLY);
 
     XmlElement playerChar = element(XmlTagEnum::CHARACTER, "Woden the Wandering Wizard");
@@ -1641,146 +1748,133 @@ void TestTradeLines::quietTrafficTest()
 
 void TestTradeLines::quietCaptureTest()
 {
-    const auto line = [](QuietCapture &q,
-                         const char *const text,
-                         const QuietTrafficEnum traffic = QuietTrafficEnum::REPLY) {
-        return q.receiveLine(QString::fromUtf8(text), traffic);
-    };
-
-    // Closed, it has no say.
     QuietCapture q;
-    QVERIFY(!q.isOpen());
-    QVERIFY(!line(q, "You have 0 practice sessions left.").hidden);
-    QVERIFY(!q.receivePager().hidden);
+    QStringList shown;
+    QStringList captured;
+    const auto line = [&](const char *const text,
+                          const QuietTrafficEnum traffic = QuietTrafficEnum::REPLY) {
+        const QString plain = QString::fromUtf8(text);
+        q.hold(plain + QStringLiteral("\n"), traffic, [&, plain](const bool answer) {
+            (answer ? captured : shown).append(plain);
+        });
+    };
+    const auto begin = [&](const char *const command) {
+        shown.clear();
+        captured.clear();
+        q.receiveCommand(QuietCommandEnum::BEGIN, QString::fromUtf8(command));
+    };
+    PagerLine half;
+    half.percent = 50;
+
+    line("You have 0 practice sessions left.");
+    QCOMPARE(shown.size(), qsizetype{1});
+    QVERIFY(!q.receivePager(half).hidden);
     QVERIFY(!q.receivePrompt().ended);
 
-    // Open: a prompt before any line of the reply is somebody else's; then the reply, hidden
-    // and captured; its prompt hidden, and the window closed.
-    q.receiveCommand(QuietCommandEnum::BEGIN);
+    begin("stat");
     QVERIFY(q.isOpen());
     QuietCapture::Verdict v = q.receivePrompt();
     QVERIFY(!v.hidden && !v.ended);
-    v = line(q, "");
-    QVERIFY(v.hidden && v.captured);
+    line("");
+    line("You are hungry.");
+    line("");
+    QVERIFY(shown.isEmpty());
     v = q.receivePrompt();
-    QVERIFY(!v.hidden && !v.ended); // A blank line is no reply.
-    v = line(q, "OB: 131%, DB: 24%.");
-    QVERIFY(v.hidden && v.captured);
+    QVERIFY(!v.hidden && !v.ended);
+    QCOMPARE(shown, list({"", "You are hungry.", ""}));
+    line("OB: 131%, DB: 24%, PB: 26%, Armour: 57%. Wimpy: 0. Mood: brave.");
     v = q.receivePrompt();
     QVERIFY(v.hidden && v.ended);
     QVERIFY(!q.isOpen());
+    QCOMPARE(captured.size(), qsizetype{1});
 
-    // Other traffic is shown and not captured, and after it the reply's prompt is shown too.
-    q.receiveCommand(QuietCommandEnum::BEGIN);
-    v = line(q, "Gandalf tells you 'hi'", QuietTrafficEnum::OTHER);
-    QVERIFY(!v.hidden && !v.captured);
+    begin("examine woden");
+    line("Gandalf tells you 'hi'", QuietTrafficEnum::OTHER);
+    QCOMPARE(shown, list({"Gandalf tells you 'hi'"}));
     v = q.receivePrompt();
-    QVERIFY(!v.hidden && !v.ended); // That traffic's own prompt: the window stays open.
-    v = line(q, "OB: 131%, DB: 24%.");
-    QVERIFY(v.hidden && v.captured);
-    v = line(q, "A black wolf arrives from the north.", QuietTrafficEnum::OTHER);
-    QVERIFY(!v.hidden && !v.captured);
-    v = q.receivePrompt();
-    QVERIFY(!v.hidden && v.ended);
-
-    // What cannot be told is shown and captured, and counts as the reply.
-    q.receiveCommand(QuietCommandEnum::BEGIN);
-    v = line(q, "You are thirsty.", QuietTrafficEnum::UNSURE);
-    QVERIFY(!v.hidden && v.captured);
+    QVERIFY(!v.hidden && !v.ended);
+    line("Woden is in an excellent condition.");
+    line("A wolf arrives from the north.", QuietTrafficEnum::OTHER);
+    QCOMPARE(shown.size(), qsizetype{1});
     v = q.receivePrompt();
     QVERIFY(!v.hidden && v.ended);
+    QCOMPARE(shown.back(), QStringLiteral("A wolf arrives from the north."));
+    QCOMPARE(captured, list({"Woden is in an excellent condition."}));
 
-    // The pager is hidden once the reply has begun, and not before.
-    q.receiveCommand(QuietCommandEnum::BEGIN);
-    QVERIFY(!q.receivePager().hidden);
+    begin("examine woden");
+    line("");
+    line("The lamp-lighter snuffs a lit street-lamp.");
+    line("");
+    v = q.receivePrompt();
+    QVERIFY(!v.hidden && !v.ended);
+    QVERIFY(captured.isEmpty());
+    line("Woden is using:");
+    line("<wielded>            an engraved broadsword (flawless)");
+    v = q.receivePrompt();
+    QVERIFY(v.hidden && v.ended);
+    QCOMPARE(captured.size(), qsizetype{2});
+
+    begin("prac");
+    QVERIFY(!q.receivePager(half).hidden);
     QVERIFY(!q.receivePrompt().ended);
-    std::ignore = line(q, "Bandage  Average  Easy  None");
-    QVERIFY(q.receivePager().hidden);
-    QVERIFY(q.receivePrompt().hidden);
 
-    // Another line has gone to MUME: the next real prompt closes the window even with no
-    // line of the reply, and is shown.
-    q.receiveCommand(QuietCommandEnum::BEGIN);
-    q.receiveCommand(QuietCommandEnum::FOREIGN);
+    begin("prac");
+    q.receiveCommand(QuietCommandEnum::FOREIGN, {});
+    v = q.receivePrompt();
+    QVERIFY(!v.hidden && !v.ended);
+    line("Nobody here by that name.");
     v = q.receivePrompt();
     QVERIFY(!v.hidden && v.ended);
-    QVERIFY(!q.isOpen());
-    // FOREIGN with no window open opens none.
-    q.receiveCommand(QuietCommandEnum::FOREIGN);
-    QVERIFY(!q.isOpen());
-
-    q.receiveCommand(QuietCommandEnum::BEGIN);
-    std::ignore = line(q, "Bandage  Average  Easy  None");
-    q.receiveCommand(QuietCommandEnum::END);
-    QVERIFY(!q.isOpen());
-    QVERIFY(!line(q, "Wilderness  Very good  Normal  None").hidden);
-    QVERIFY(!q.receivePager().hidden);
-    QVERIFY(!q.receivePrompt().hidden);
-
-    q.receiveCommand(QuietCommandEnum::BEGIN);
-    XmlElement examinedPlayer = element(XmlTagEnum::CHARACTER, "Woden the Wandering Wizard");
-    examinedPlayer.children.push_back(element(XmlTagEnum::PLAYER, "Woden the Wandering Wizard"));
-    const QString condLine = QStringLiteral("Woden the Wandering Wizard is in an excellent condition.");
-    v = q.receiveLine(condLine, quietTrafficOf(false, false, condLine, {examinedPlayer}, {}));
-    QVERIFY(v.hidden && v.captured);
-    XmlElement usingPlayer = element(XmlTagEnum::CHARACTER, "Woden");
-    usingPlayer.children.push_back(element(XmlTagEnum::PLAYER, "Woden"));
-    const QString usingLine = QStringLiteral("Woden is using:");
-    v = q.receiveLine(usingLine, quietTrafficOf(false, false, usingLine, {usingPlayer}, {}));
-    QVERIFY(v.hidden && v.captured);
-    const QString gearLine = QStringLiteral("<wielded>            an engraved broadsword (flawless)");
-    v = q.receiveLine(gearLine,
-                      quietTrafficOf(false,
-                                     false,
-                                     gearLine,
-                                     {element(XmlTagEnum::OBJECT, "engraved broadsword")},
-                                     {}));
-    QVERIFY(v.hidden && v.captured);
-    v = q.receivePrompt();
-    QVERIFY(v.hidden && v.ended);
+    QCOMPARE(shown, list({"Nobody here by that name."}));
+    q.receiveCommand(QuietCommandEnum::FOREIGN, {});
     QVERIFY(!q.isOpen());
 
-    q.receiveCommand(QuietCommandEnum::BEGIN);
-    v = q.receiveLine(condLine, quietTrafficOf(false, false, condLine, {examinedPlayer}, {}));
-    QVERIFY(v.hidden && v.captured);
-    const QString sayLine = QStringLiteral("Woden says 'hello'");
-    v = q.receiveLine(sayLine,
-                      quietTrafficOf(false,
-                                     false,
-                                     sayLine,
-                                     {element(XmlTagEnum::SAY, "Woden says 'hello'")},
-                                     {}));
-    QVERIFY(!v.hidden && !v.captured);
-    const QString hitLine = QStringLiteral("A wolf hits Woden's arm.");
-    v = q.receiveLine(hitLine,
-                      quietTrafficOf(false,
-                                     true,
-                                     hitLine,
-                                     {element(XmlTagEnum::HIT, "A wolf hits Woden's arm.")},
-                                     {}));
-    QVERIFY(!v.hidden && !v.captured);
-    const QString magicLine = QStringLiteral("Woden glows with a soft light.");
-    v = q.receiveLine(magicLine,
-                      quietTrafficOf(false,
-                                     false,
-                                     magicLine,
-                                     {element(XmlTagEnum::MAGIC, "Woden glows with a soft light.")},
-                                     {}));
-    QVERIFY(!v.hidden && !v.captured);
-    const QString moveLine = QStringLiteral("Woden leaves south.");
-    v = q.receiveLine(moveLine,
-                      quietTrafficOf(false,
-                                     false,
-                                     moveLine,
-                                     {element(XmlTagEnum::MOVE_OUT, "Woden leaves south.")},
-                                     {}));
-    QVERIFY(!v.hidden && !v.captured);
-    const QString roomLine = QStringLiteral("Lodging Foyer");
-    v = q.receiveLine(roomLine, quietTrafficOf(true, false, roomLine, {}, {}));
-    QVERIFY(!v.hidden && !v.captured);
-    v = q.receivePrompt();
-    QVERIFY(!v.hidden && v.ended);
+    begin("examine woden");
+    line("Woden is in an excellent condition.");
+    QVERIFY(shown.isEmpty());
+    q.receiveCommand(QuietCommandEnum::END, {});
     QVERIFY(!q.isOpen());
+    QCOMPARE(shown, list({"Woden is in an excellent condition."}));
+    QVERIFY(captured.isEmpty());
+}
+
+void TestTradeLines::quietAnswerTest()
+{
+    QCOMPARE(quietAnswerOf("prac"), QuietAnswerEnum::GUILD);
+    QCOMPARE(quietAnswerOf("stat"), QuietAnswerEnum::STAT);
+    QCOMPARE(quietAnswerOf("score"), QuietAnswerEnum::SCORE);
+    QCOMPARE(quietAnswerOf("info"), QuietAnswerEnum::INFO);
+    QCOMPARE(quietAnswerOf("info MMXP %l"), QuietAnswerEnum::FORMAT);
+    QCOMPARE(quietAnswerOf("info MMAB %l"), QuietAnswerEnum::FORMAT);
+    QCOMPARE(quietAnswerOf("info %n"), QuietAnswerEnum::TEXT);
+    QCOMPARE(quietAnswerOf("change language"), QuietAnswerEnum::INFO);
+    QCOMPARE(quietAnswerOf("inventory"), QuietAnswerEnum::ITEMS);
+    QCOMPARE(quietAnswerOf("equipment"), QuietAnswerEnum::ITEMS);
+    QCOMPARE(quietAnswerOf("list"), QuietAnswerEnum::SHOP);
+    QCOMPARE(quietAnswerOf("trophy"), QuietAnswerEnum::TROPHIES);
+    for (const char *const text :
+         {"examine woden", "look woden", "exits", "show armour", "time", "who"}) {
+        QCOMPARE(quietAnswerOf(QString::fromUtf8(text)), QuietAnswerEnum::TEXT);
+    }
+
+    const auto wholeAnswer = [](const char *const command,
+                                const std::initializer_list<const char *> answer) {
+        Terminal t;
+        t.begin(command);
+        t.lines({"", "The lamp-lighter snuffs a lit street-lamp.", ""});
+        const bool spamPromptShown = !t.prompt();
+        t.lines(answer);
+        const bool answerPromptHidden = t.prompt();
+        return spamPromptShown && answerPromptHidden && t.shown.size() == 4
+               && t.captured.size() == static_cast<qsizetype>(answer.size());
+    };
+    QVERIFY(wholeAnswer("prac", g_ryaln));
+    QVERIFY(wholeAnswer("stat", g_stat));
+    QVERIFY(wholeAnswer("inventory", {"You are carrying:", "a lantern", "a water skin", ""}));
+    QVERIFY(wholeAnswer("equipment",
+                        {"You are using:", "<wielded>            an engraved broadsword", ""}));
+    QVERIFY(wholeAnswer("examine woden", {"Woden is in an excellent condition.", ""}));
+    QVERIFY(wholeAnswer("time", {"It is 5 pm, on the 3rd of Halimath.", ""}));
 }
 
 void TestTradeLines::quietReadersTest()
@@ -1801,7 +1895,7 @@ void TestTradeLines::quietReadersTest()
     // end is told after their packages and before the prompt's own signal.
     {
         Terminal quiet;
-        quiet.begin();
+        quiet.begin("prac");
         QVERIFY(quiet.readers.quietOpen());
         quiet.lines(g_ryaln);
         QVERIFY(quiet.prompt());
@@ -1822,7 +1916,7 @@ void TestTradeLines::quietReadersTest()
     // Any command: `stat`, which the trade readers make nothing of.
     {
         Terminal stat;
-        stat.begin();
+        stat.begin("stat");
         stat.lines(g_stat);
         QVERIFY(stat.prompt());
         QVERIFY(stat.shown.isEmpty());
@@ -1834,7 +1928,7 @@ void TestTradeLines::quietReadersTest()
     // and published as hidden, which is what tells the runner it is its own to answer.
     {
         Terminal paged;
-        paged.begin();
+        paged.begin("prac");
         paged.lines({"You have 1 practice session left.",
                      "Skill / Spell          Knowledge  Difficulty  Class       Mana  Casting time",
                      "Climb                  Good       Very easy   None       ",
@@ -1854,14 +1948,15 @@ void TestTradeLines::quietReadersTest()
     // Without a GA the pager comes glued to the next line: hidden with it.
     {
         Terminal glued;
-        glued.begin();
+        glued.begin("prac");
         glued.lines({"You have 1 practice session left.",
                      "Skill / Spell          Knowledge  Difficulty  Class       Mana  Casting time",
                      "Climb                  Good       Very easy   None       "});
-        QVERIFY(glued.chunk(false,
-                            QString::fromUtf8(PAGER_ONE_PAGE)
-                                + QStringLiteral("Pick                   Poor       Normal      "
-                                                 "Thief      \n")));
+        std::ignore = glued.chunk(false,
+                                  QString::fromUtf8(PAGER_ONE_PAGE)
+                                      + QStringLiteral(
+                                          "Pick                   Poor       Normal      "
+                                          "Thief      \n"));
         glued.lines({""});
         QVERIFY(glued.prompt());
         QVERIFY(glued.shown.isEmpty());
@@ -1872,37 +1967,44 @@ void TestTradeLines::quietReadersTest()
     // the pager too, since nobody would answer one that is hidden.
     {
         Terminal over;
-        over.begin();
+        over.begin("prac");
         over.lines({"You have 1 practice session left."});
         over.observer.observeQuietCommand(QuietCommandEnum::END);
         QVERIFY(!over.readers.quietOpen());
-        QVERIFY(!over.line("Skill / Spell          Knowledge  Difficulty  Class"));
+        over.line("Skill / Spell          Knowledge  Difficulty  Class");
         QVERIFY(!over.pager(PAGER));
         QVERIFY(!over.prompt());
-        QCOMPARE(over.shown.size(), qsizetype{3});
+        QCOMPARE(over.shown.size(), qsizetype{4});
         QCOMPARE(over.events, list({"pager:50:0", "prompt"}));
     }
 
-    // A line no terminal is ever sent and that never becomes a chunk (the MMXP line, when the
-    // quiet command was `info MMXP ...`): the reply all the same, so its prompt ends it.
     {
         Terminal level;
+        level.begin("info MMXP %l");
+        level.lines({"", "You are hungry.", ""});
+        QVERIFY(!level.prompt());
+        QCOMPARE(level.shown.size(), qsizetype{4});
         const QString line = QStringLiteral("MMXP 56 45370716 1029284 271013 0\n");
-        QVERIFY(!level.readers.captureQuietLine(line));
-        level.begin();
-        QVERIFY(level.readers.captureQuietLine(line));
+        bool answered = false;
+        level.readers.hold(line, QuietTrafficEnum::REPLY, [&](const bool answer) {
+            answered = answer;
+        });
+        QVERIFY(!answered);
+        level.line("");
         QVERIFY(level.prompt());
-        QVERIFY(level.shown.isEmpty());
-        QCOMPARE(level.events, list({"ended", "prompt"}));
+        QVERIFY(answered);
+        QCOMPARE(level.shown.size(), qsizetype{4});
+        QCOMPARE(level.events, list({"prompt", "ended", "prompt"}));
     }
 
     // A reset (a new connection, echo off, XML mode gone) ends it.
     {
         Terminal gone;
-        gone.begin();
+        gone.begin("prac");
         gone.readers.reset();
         QVERIFY(!gone.readers.quietOpen());
-        QVERIFY(!gone.line("You have 1 practice session left."));
+        gone.line("You have 1 practice session left.");
+        QCOMPARE(gone.shown.size(), qsizetype{1});
     }
 }
 
@@ -1913,76 +2015,73 @@ void TestTradeLines::quietReadersForeignTest()
     // Other traffic before the reply, with its own prompt: shown, and the window waits on.
     {
         Terminal before;
-        before.begin();
-        QVERIFY(before.line(""));
-        QVERIFY(!before.line(tell, QuietTrafficEnum::OTHER));
+        before.begin("prac");
+        before.line("");
+        before.line(tell, QuietTrafficEnum::OTHER);
         QVERIFY(!before.prompt());
         QVERIFY(before.readers.quietOpen());
         before.lines(g_ryaln);
         QVERIFY(before.prompt());
-        QCOMPARE(before.shown, list({"Gandalf tells you 'are you there?'\n", MUME_PROMPT}));
-        QCOMPARE(before.captured.size(), qsizetype{9});
+        QCOMPARE(before.shown, list({"\n", "Gandalf tells you 'are you there?'\n", MUME_PROMPT}));
+        QCOMPARE(before.captured.size(), qsizetype{8});
         QCOMPARE(before.events, list({"prompt", "skills:5:1", "ended", "prompt"}));
     }
 
-    // A tell and an arrival while the reply waits at the pager: shown, and then the prompt
-    // that ends the reply is shown as well, so that the terminal is not left without one. The
-    // blank line MUME puts before them is plain, and hidden; the pager MUME repeats is the
-    // reply's own; and the table still comes whole.
     {
         Terminal mid;
-        mid.begin();
+        mid.begin("prac");
         mid.lines({"You have 1 practice session left.",
                    "Skill / Spell          Knowledge  Difficulty  Class       Mana  Casting time",
                    "Climb                  Good       Very easy   None       "});
         QVERIFY(mid.pager(PAGER_ONE_PAGE));
-        QVERIFY(mid.line(""));
-        QVERIFY(!mid.line(tell, QuietTrafficEnum::OTHER));
-        QVERIFY(!mid.line("A black wolf arrives from the north.", QuietTrafficEnum::OTHER));
+        mid.line("");
+        mid.line(tell, QuietTrafficEnum::OTHER);
+        mid.line("A black wolf arrives from the north.", QuietTrafficEnum::OTHER);
         QVERIFY(mid.pager(PAGER_ONE_PAGE));
-        QVERIFY(mid.line("Pick                   Poor       Normal      Thief      "));
-        QVERIFY(mid.line(""));
+        mid.line("Pick                   Poor       Normal      Thief      ");
+        mid.line("");
         QVERIFY(!mid.prompt());
         QCOMPARE(mid.shown,
-                 list({"Gandalf tells you 'are you there?'\n",
+                 list({"\n",
+                       "Gandalf tells you 'are you there?'\n",
                        "A black wolf arrives from the north.\n",
                        MUME_PROMPT}));
-        QCOMPARE(mid.captured.size(), qsizetype{6});
+        QCOMPARE(mid.captured.size(), qsizetype{5});
         QCOMPARE(mid.events, list({"pager:73:1", "pager:73:1", "skills:2:1", "ended", "prompt"}));
         QVERIFY(!mid.readers.quietOpen());
     }
 
-    // A line that cannot be told: shown and captured, and its prompt shown.
     {
         Terminal unsure;
-        unsure.begin();
+        unsure.begin("stat");
         unsure.lines(g_stat);
-        QVERIFY(!unsure.line("You are thirsty.", QuietTrafficEnum::UNSURE));
+        unsure.line("You are thirsty.", QuietTrafficEnum::UNSURE);
         QVERIFY(!unsure.prompt());
-        QCOMPARE(unsure.shown, list({"You are thirsty.\n", MUME_PROMPT}));
-        QCOMPARE(unsure.captured.size(), qsizetype{4});
+        QCOMPARE(unsure.shown, list({"\n", "You are thirsty.\n", MUME_PROMPT}));
+        QCOMPARE(unsure.captured.size(), qsizetype{2});
     }
 
     // A pager while the window still waits for its reply cuts somebody else's reply: shown,
     // not marked, and the prompt after it shown.
     {
         Terminal other;
-        other.begin();
-        QVERIFY(!other.line("*** TROPHY *** (Kills, Knowledge, Name)", QuietTrafficEnum::OTHER));
+        other.begin("prac");
+        other.line("*** TROPHY *** (Kills, Knowledge, Name)", QuietTrafficEnum::OTHER);
         QVERIFY(!other.pager(PAGER));
         QCOMPARE(other.events, list({"pager:50:0"}));
     }
 
-    // Another line went to MUME after the command: the next real prompt closes the window,
-    // reply or not, so that line's reply is never in it.
     {
         Terminal foreign;
-        foreign.begin();
+        foreign.begin("prac");
         foreign.observer.observeQuietCommand(QuietCommandEnum::FOREIGN);
         QVERIFY(!foreign.prompt());
+        QVERIFY(foreign.readers.quietOpen());
+        foreign.line("You are carrying:");
+        QVERIFY(!foreign.prompt());
         QVERIFY(!foreign.readers.quietOpen());
-        QVERIFY(!foreign.line("You are carrying:"));
-        QCOMPARE(foreign.events, list({"ended", "prompt"}));
+        QCOMPARE(foreign.shown, list({MUME_PROMPT, "You are carrying:\n", MUME_PROMPT}));
+        QCOMPARE(foreign.events, list({"prompt", "ended", "prompt"}));
     }
 }
 

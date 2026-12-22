@@ -20,6 +20,7 @@
 
 using frontend_json::maybeBool;
 using frontend_json::orNull;
+using frontend_json::putCutShort;
 using frontend_json::putNumber;
 using frontend_json::putRoomRef;
 using frontend_json::putText;
@@ -180,6 +181,7 @@ GmcpMessage makeContainerEvent(const ContainerEvent &event)
         obj["index"] = event.index;
     }
     obj["text"] = event.text;
+    putCutShort(obj, event.complete);
     return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_ROOM_CONTAINER, toGmcpJson(obj)};
 }
 

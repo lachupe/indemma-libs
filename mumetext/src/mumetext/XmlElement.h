@@ -130,6 +130,8 @@ struct NODISCARD XmlElement final
     QString verb;
 };
 
+NODISCARD QString plainTextOf(const XmlElement &element);
+
 NODISCARD XmlTagEnum toXmlTag(std::string_view name);
 NODISCARD std::string_view to_string_view(XmlTagEnum tag);
 NODISCARD XmlCategoryEnum toXmlCategory(XmlTagEnum tag);

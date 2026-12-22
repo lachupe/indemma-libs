@@ -271,6 +271,23 @@ void TestLineEngine::reactionOffTest()
     QVERIFY(!fate.mark.has_value());
 }
 
+void TestLineEngine::reactionOffOnlyWhereItMatchesTest()
+{
+    LineEngine engine = shipped();
+    auto system = reaction("sys", "comm.tell");
+    system.sound = QStringLiteral("chime");
+    auto off = reaction("off", "comm.tell", FateLayerEnum::CORE);
+    off.off = true;
+    off.pattern = QStringLiteral("^Kili tells you");
+    std::ignore = engine.setRules({system, off});
+    QVERIFY(engine.evaluate(tell("Kili tells you 'hi'")).sound.isEmpty());
+    QCOMPARE(engine.evaluate(tell("Bombur tells you 'hi'")).sound, QStringLiteral("chime"));
+
+    off.pattern = QStringLiteral("$1 and $1");
+    std::ignore = engine.setRules({system, off});
+    QCOMPARE(engine.evaluate(tell("Kili tells you 'hi'")).sound, QStringLiteral("chime"));
+}
+
 void TestLineEngine::reactionFieldsTest()
 {
     LineEngine engine = shipped();

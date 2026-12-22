@@ -113,8 +113,6 @@ private:
     TradeLinesTracker m_tradeLines;
     /// What the chunk frame reports, passed on to the GameObserver.
     ObserverChunkListener m_chunkListener;
-    /// What each chunk of MUME's output is (a line, the pager, the real prompt, a twiddler),
-    /// the pager, and the quiet command's window. See ChunkFrame.
     ChunkFrame m_chunkFrame;
     /// Every line reader above and below, in one list: the player's commands go to each, and a
     /// ResetReason resets each that declares it.
@@ -158,6 +156,9 @@ private:
     void receiveSent(const QString &text);
     /// Resets every reader that declares `reason`, in one place.
     void resetReaders(ResetReason reason);
+    void forgetMarkup();
+    void forgetRoom();
+    void sendRoomExits(const std::string &text);
     /// Tells the GameObserver of the item commands that began or ended.
     void publishItemCommands();
     NODISCARD QString characters(QString &ch);
@@ -171,6 +172,7 @@ private:
     void parseGmcpRoomInfo(const JsonObj &obj);
     /// Which room the room display is of, for keeping container state per room.
     NODISCARD QString roomKey() const;
+    void readSpeech(const QString &plain, XmlTagEnum tag, bool keeper);
     void publishContainerEvents(const std::vector<ContainerEvent> &events);
     void publishItemBlocks(const std::vector<ItemBlock> &blocks);
     void publishCharReplies(const CharReplies &replies);

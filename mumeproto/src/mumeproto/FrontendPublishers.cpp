@@ -129,8 +129,8 @@ void FrontendPublishers::registerPublishers()
         m_target.publish(makeCharStat(stat));
         // `stat`'s list sets the tracked effects right: after the reply it came in.
         // Both, then one message: the wounds come in the same reply.
-        const bool affectsChanged = m_charAffects.receiveStat(stat.affects);
-        const bool woundsChanged = m_charAffects.receiveWounds(stat.wounds);
+        const bool affectsChanged = m_charAffects.receiveStat(stat.affects, stat.complete);
+        const bool woundsChanged = stat.complete && m_charAffects.receiveWounds(stat.wounds);
         if (affectsChanged || woundsChanged) {
             publishCharAffects();
         }
@@ -275,10 +275,7 @@ void FrontendPublishers::registerSessionHandlers()
         }
     });
 
-    o.sig2_toggledEchoMode.connect(m_lifetime, [this](const bool echo) {
-        m_echo = echo;
-        m_target.publishSessionState();
-    });
+    o.sig2_toggledEchoMode.connect(m_lifetime, [this](bool) { m_target.publishSessionState(); });
 
     // State: the login prompt MUME waits at, in MMapper.Session.State's `login`, so that it
     // comes with `game` and `echo` in one message and is replayed with them. Sent at every

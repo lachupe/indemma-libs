@@ -3,7 +3,7 @@
 // Copyright (C) 2026 The MMapper Authors
 
 // The core's position sync (FEAT.414): mumesync over a map the host gives as a file, fed by the
-// room displays (RoomPosition) and MUME's refused moves, read out as MMapper.Map.Position's
+// room displays (RoomPosition), read out as MMapper.Map.Position's
 // `sync` field. The core has no map of its own; without a loaded map nothing here runs and
 // MMapper.Map.Position is as before.
 //
@@ -42,10 +42,6 @@ public:
 
     /// A room display; nullopt without a map. Otherwise `sync`: how, room, candidates, steps.
     NODISCARD std::optional<QJsonObject> onPosition(const RoomPosition &position);
-    /// MUME refused a move.
-    void onRefused();
-    /// A direction sent ahead.
-    void onStepSent(mumesync::Dir dir);
     /// The connection ended, the character died or left: nothing is known.
     void reset();
 

@@ -52,6 +52,7 @@ if(INDEMMA_LIBS_TESTS)
     endfunction()
     set(T ${CMAKE_CURRENT_LIST_DIR}/tests)
     mumeproto_test(TestClock ${T}/TestClock.cpp ${T}/TestClock.h)
+    mumeproto_test(TestCommandList ${T}/TestCommandList.cpp ${T}/TestCommandList.h)
     mumeproto_test(TestTradeMessages ${T}/TestTradeMessages.cpp ${T}/TestTradeMessages.h)
     # The golden frames of every builder, with a GUI-host and a core-host case where the host fills
     # a package differently (MM_UPDATE_GOLDEN=1 rewrites them).
@@ -71,6 +72,7 @@ if(INDEMMA_LIBS_TESTS)
                    ${MUMEPROTO_HOST_DIR}/parser/ObserverAdapters.h)
     target_compile_definitions(TestLogRules PRIVATE
         MMAPPER_LOG_RULES_JSON="${CMAKE_CURRENT_LIST_DIR}/resources/log/rules.json")
+    mumeproto_test(TestWildcardPattern ${T}/TestWildcardPattern.cpp ${T}/TestWildcardPattern.h)
     # The line engine: one answer per line (level, mark, zone, sound, actions) from the shipped Log rules and the
     # player's layered rules (FEAT.456).
     mumeproto_test(TestLineEngine ${T}/TestLineEngine.cpp ${T}/TestLineEngine.h)

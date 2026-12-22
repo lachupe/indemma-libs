@@ -2366,7 +2366,7 @@ void TestCombatLines::spellWordsTest()
         {"pzar", "heal"},
         {"eabratizgg", "darkness"},
         {"qfzahz yaae", "create food"},
-        {"qpurr hajqp", "black breath"},
+        {"qpurr hajqp", "chill touch"},
         {"safhar", "portal"},
     };
     for (const auto &row : table) {
@@ -2550,6 +2550,21 @@ void TestCombatLines::afterEffectTest()
     other.detail = QStringLiteral("strength");
     other.text = QStringLiteral("You feel less hasty.");
     QVERIFY(!afterEffectOf(other).has_value());
+}
+
+void TestCombatLines::smotheredTest()
+{
+    CharAffectsTracker tracker;
+    QVERIFY(tracker.receiveEvent(
+        parsed("Your lungs seem to burst as a wight squeezes the air out of them."), 100));
+    QCOMPARE(tracker.affects().size(), size_t{1});
+    QCOMPARE(tracker.affects().front().name, QStringLiteral("smother"));
+    QVERIFY(
+        !tracker.receiveEvent(parsed(
+                                  "As a wight reaches towards him, Bob chokes and shivers in pain."),
+                              150));
+    QVERIFY(tracker.receiveEvent(parsed("The grip on your lungs recedes."), 200));
+    QVERIFY(tracker.affects().empty());
 }
 
 void TestCombatLines::healStrengthTest()

@@ -3,14 +3,12 @@
 
 #include "mumeproto/CommandRunner.h"
 
-#include "global/parserutils.h"
 #include "mumeproto/FrontendSubscriptions.h"
 #include "mumeproto/TradeMessages.h"
 #include "mumeproto/gameobserver.h"
 
 #include <algorithm>
-#include <cassert>
-#include <chrono>
+#include <cmath>
 #include <utility>
 
 #include <QJsonArray>
@@ -19,13 +17,6 @@
 
 namespace {
 
-NODISCARD int64_t steadyNowMs()
-{
-    using namespace std::chrono;
-    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
-}
-
-/// A line as it went to MUME, without the newline the input path adds.
 NODISCARD QString chompLine(QString line)
 {
     while (!line.isEmpty()
@@ -35,8 +26,6 @@ NODISCARD QString chompLine(QString line)
     return line;
 }
 
-/// A frontend's argument that can go into one command line: not empty, short, and without a
-/// newline or another control character that would end the line or start another.
 NODISCARD std::optional<QString> argumentOf(const QJsonValue &value)
 {
     if (!value.isString()) {
@@ -54,7 +43,6 @@ NODISCARD std::optional<QString> argumentOf(const QJsonValue &value)
     return text;
 }
 
-/// A whole number in [lo, hi], whether the JSON has it as an integer or a double.
 NODISCARD std::optional<int64_t> integerOf(const QJsonValue &value,
                                            const int64_t lo,
                                            const int64_t hi)
@@ -63,11 +51,10 @@ NODISCARD std::optional<int64_t> integerOf(const QJsonValue &value,
         return std::nullopt;
     }
     const double d = value.toDouble();
-    const auto n = static_cast<int64_t>(d);
-    if (static_cast<double>(n) != d || n < lo || n > hi) {
+    if (!(d >= static_cast<double>(lo) && d <= static_cast<double>(hi)) || d != std::floor(d)) {
         return std::nullopt;
     }
-    return n;
+    return static_cast<int64_t>(d);
 }
 
 } // namespace
@@ -101,6 +88,7 @@ GmcpMessage makeTradeOperation(const TradeOperationState &state)
     obj["steps"] = state.steps;
     obj["reason"] = state.reason;
     obj["text"] = QJsonArray::fromStringList(state.text);
+    obj["unanswered"] = state.unanswered;
     const QByteArray json = QJsonDocument{obj}.toJson(QJsonDocument::Compact);
     return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_TRADE_OPERATION,
                        GmcpJson{QString::fromUtf8(json)}};
@@ -132,43 +120,12 @@ GmcpMessage makeQuietHidden(const QuietReplyState &state)
                        GmcpJson{QString::fromUtf8(json)}};
 }
 
-CommandRunner::CommandRunner(GameObserver &observer,
-                             SendFn send,
-                             PublishFn publish,
-                             NowFn now,
-                             const mumeproto::HostTimerFactory &pacing)
+CommandRunner::CommandRunner(GameObserver &observer, CommandList &commands, PublishFn publish)
     : m_observer{observer}
-    , m_send{std::move(send)}
+    , m_commands{commands}
     , m_publish{std::move(publish)}
-    , m_now{std::move(now)}
 {
-    if (pacing) {
-        m_pacing = pacing([this]() {
-            expire();
-            if (!busy()) {
-                m_pacingActive = false;
-                m_pacing->stop();
-            }
-        });
-    }
-    // Every line on its way to MUME, whoever sent it: the runner's own are matched against what
-    // it submitted, and anything else is foreign.
-    m_observer.sig2_sentToMudString.connect(m_lifetime,
-                                            [this](const QString &line) { onSentToMud(line); });
-    m_observer.sig2_sentToUserTerminal.connect(m_lifetime, [this](const TerminalOutput &out) {
-        if (out.source != SendToUserSourceEnum::FromMud) {
-            return;
-        }
-        // MUME is saying something; a real prompt is reported after its chunk (onPrompt).
-        m_atPrompt = false;
-        m_lastActivityAt = this->now(); // `now` here is the constructor's argument
-        m_seenActivity = true;
-        // What the terminal was shown is no part of a quiet command's reply.
-        if (!out.goAhead && !quiet()) {
-            onLine(out.text);
-        }
-    });
-    // The quiet command's reply, from the parser, which kept it from the terminal.
+    m_commands.setListener(this);
     m_observer.sig2_quietLine.connect(m_lifetime, [this](const QString &line) {
         if (quiet() && m_op->replying) {
             onQuietLine(line);
@@ -179,82 +136,30 @@ CommandRunner::CommandRunner(GameObserver &observer,
             m_op->ended = true;
         }
     });
-    m_observer.sig2_pager.connect(m_lifetime, [this](const PagerLine &pager) { onPager(pager); });
-    m_observer.sig2_realPrompt.connect(m_lifetime, [this]() { onPrompt(); });
-
-    // The readers' packages, kept for the step whose reply is being read.
-    m_observer.sig2_shopList.connect(m_lifetime, [this](const ShopList &list) {
-        if (m_op.has_value() && m_op->replying) {
-            m_op->list = list;
-        }
-    });
-    m_observer.sig2_shopDeal.connect(m_lifetime, [this](const ShopDeal &deal) {
-        if (m_op.has_value() && m_op->replying) {
-            m_op->deal = deal;
-        }
-    });
     m_observer.sig2_guildTeacher.connect(m_lifetime, [this](const GuildTeacher &teacher) {
         if (teacher.sessionsLeft.has_value()) {
             m_lastSessionsLeft = teacher.sessionsLeft;
-        }
-        if (m_op.has_value() && m_op->replying) {
-            m_op->teacher = teacher;
-        }
-    });
-    m_observer.sig2_guildPractised.connect(m_lifetime, [this](const GuildPractised &practised) {
-        if (m_op.has_value() && m_op->replying) {
-            m_op->practised = practised;
         }
     });
     m_observer.sig2_charSkills.connect(m_lifetime, [this](const CharSkills &skills) {
         if (skills.sessionsLeft.has_value()) {
             m_lastSessionsLeft = skills.sessionsLeft;
         }
-        if (m_op.has_value() && m_op->replying) {
-            m_op->skills = true;
-        }
     });
-    m_observer.sig2_innOffer.connect(m_lifetime, [this](const InnOffer &offer) {
-        if (m_op.has_value() && m_op->replying) {
-            m_op->offer = offer;
-        }
-    });
-    m_observer.sig2_charTrophies.connect(m_lifetime, [this](const CharTrophies &) {
-        if (m_op.has_value() && m_op->replying) {
-            m_op->trophies = true;
-        }
-    });
-
-    m_observer.sig2_connected.connect(m_lifetime, [this]() {
-        abort(QStringLiteral("disconnected"));
-        resetConnection();
-    });
-    m_observer.sig2_disconnected.connect(m_lifetime, [this]() {
-        abort(QStringLiteral("disconnected"));
-        resetConnection();
-    });
-    m_observer.sig2_toggledEchoMode.connect(m_lifetime, [this](const bool echo) {
-        m_echo = echo;
-        // Lines sent while MUME echoes nothing are not reported, so what was in flight can no
-        // longer be matched.
-        m_sent.clear();
-        abort(QStringLiteral("echo changed"));
-    });
+    const auto resetConnection = [this]() {
+        m_lastSessionsLeft.reset();
+        m_viewerClaim.reset();
+        m_pretypeSent = false;
+        m_pretypeSetByPlayer = false;
+    };
+    m_observer.sig2_connected.connect(m_lifetime, resetConnection);
+    m_observer.sig2_disconnected.connect(m_lifetime, resetConnection);
     m_observer.sig2_gameStateChanged.connect(m_lifetime, [this](const GameStateEnum state) {
         if (!isInGame(state)) {
-            // A new login sets the viewer again, unless the player set it in this connection.
+            m_lastSessionsLeft.reset();
             m_viewerClaim.newLogin();
-        }
-        if (!m_op.has_value()) {
-            return;
-        }
-        // The rent that inn.rent, and the second step of inn.retire, are for.
-        const bool wanted = m_op->replying && state != GameStateEnum::PLAYING
-                            && (m_op->kind == KindEnum::INN_RENT
-                                || (m_op->kind == KindEnum::INN_RETIRE && m_op->state.step == 2));
-        if (wanted) {
-            finish(TradeStatusEnum::DONE, QString{}, false);
-        } else {
+            m_pretypeSent = false;
+        } else if (state != GameStateEnum::PLAYING) {
             abort(QStringLiteral("left the game"));
         }
     });
@@ -262,15 +167,10 @@ CommandRunner::CommandRunner(GameObserver &observer,
 
 CommandRunner::~CommandRunner()
 {
+    m_commands.setListener(nullptr);
     if (quiet() && m_op->replying) {
-        // Nobody is left to answer a pager the parser would hide.
         m_observer.observeQuietCommand(QuietCommandEnum::END);
     }
-}
-
-int64_t CommandRunner::now() const
-{
-    return m_now ? m_now() : steadyNowMs();
 }
 
 void CommandRunner::setDriving(const bool driving)
@@ -280,21 +180,8 @@ void CommandRunner::setDriving(const bool driving)
     }
     m_driving = driving;
     if (!driving) {
-        abort(QStringLiteral("session released"));
-        // Whatever was submitted through the old session will never be reported.
-        m_sent.clear();
+        m_commands.end(QStringLiteral("session released"));
     }
-}
-
-void CommandRunner::resetConnection()
-{
-    m_sent.clear();
-    m_pagerOpen = false;
-    m_pagerOwned = false;
-    m_atPrompt = false;
-    m_owed = 0;
-    m_lastSessionsLeft.reset();
-    m_viewerClaim.reset();
 }
 
 void CommandRunner::refuse(const QString &id, const QString &action, const QString &reason)
@@ -307,27 +194,7 @@ void CommandRunner::refuse(const QString &id, const QString &action, const QStri
     m_publish(makeTradeOperation(state));
 }
 
-void CommandRunner::pace()
-{
-    if (m_pacing != nullptr && busy() && !m_pacingActive) {
-        m_pacingActive = true;
-        m_pacing->start(PACING_MS);
-    }
-}
-
 void CommandRunner::request(const QJsonObject &payload, const Context &context)
-{
-    requestOperation(payload, context);
-    pace();
-}
-
-void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &context)
-{
-    requestQuietCommand(payload, context);
-    pace();
-}
-
-void CommandRunner::requestOperation(const QJsonObject &payload, const Context &context)
 {
     const QString id = payload.value("id").toString();
     const QString action = payload.value("action").toString();
@@ -350,7 +217,6 @@ void CommandRunner::requestOperation(const QJsonObject &payload, const Context &
             return refuse(id, action, invalid);
         }
     } else if (action == QStringLiteral("shop.pieces")) {
-        // The pieces of a stack: `list <number>` (a reply of the list's kind, with `pieces`).
         op.kind = KindEnum::SHOP_LIST;
         const auto number = integerOf(payload.value("number"), 1, 999999);
         if (!number.has_value()) {
@@ -419,7 +285,6 @@ void CommandRunner::requestOperation(const QJsonObject &payload, const Context &
         op.commands << QStringLiteral("trop");
     } else if (action == QStringLiteral("shop.value") || action == QStringLiteral("shop.mend")
                || action == QStringLiteral("shop.resize")) {
-        // Indemma FIX.351, FEAT.188: one item, its reply matched to this request.
         const auto item = argumentOf(payload.value("item"));
         if (!item.has_value()) {
             return refuse(id, action, invalid);
@@ -431,15 +296,12 @@ void CommandRunner::requestOperation(const QJsonObject &payload, const Context &
         op.commands << verb + QLatin1Char(' ') + *item;
         op.item = *item;
     } else {
-        // shop.show waits for a live session to show its reply; anything else is not an
-        // action at all.
         return refuse(id, action, QStringLiteral("unsupported"));
     }
 
     if (!context.connected) {
         return refuse(id, action, QStringLiteral("not connected"));
     }
-    // In the void a command would bring the character back: only the player's own may.
     if (context.game == GameStateEnum::IN_VOID) {
         return refuse(id, action, QStringLiteral("in the void"));
     }
@@ -449,23 +311,20 @@ void CommandRunner::requestOperation(const QJsonObject &payload, const Context &
     if (!context.driving || !m_driving) {
         return refuse(id, action, QStringLiteral("observing"));
     }
-    if (!context.echo || !m_echo) {
+    if (!context.echo || !m_commands.echo()) {
         return refuse(id, action, QStringLiteral("echo off"));
     }
     if (m_op.has_value()) {
         return refuse(id, action, QStringLiteral("busy"));
     }
-    if (m_pagerOpen) {
-        // The player's own reply is at a pager: whatever the runner sent would answer it.
+    if (m_commands.pagerOpen()) {
         return refuse(id, action, QStringLiteral("pager open"));
     }
 
-    op.serial = ++m_serial;
-    m_op.emplace(std::move(op));
-    startStep();
+    start(std::move(op));
 }
 
-void CommandRunner::requestQuietCommand(const QJsonObject &payload, const Context &context)
+void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &context)
 {
     QuietReplyState refused;
     refused.id = payload.value("id").toString();
@@ -475,9 +334,6 @@ void CommandRunner::requestQuietCommand(const QJsonObject &payload, const Contex
         m_publish(makeQuietReply(refused));
     };
 
-    // A string no longer than a trade request's argument; and then one of the commands that
-    // only read, alone on its line. A command the player never sees must not act, whatever a
-    // frontend asks: anything else is refused whole, and nothing of it is sent.
     const QJsonValue textValue = payload.value("text");
     const QString text = textValue.toString().trimmed();
     refused.text = text.left(MAX_ARGUMENT_CHARS);
@@ -499,19 +355,16 @@ void CommandRunner::requestQuietCommand(const QJsonObject &payload, const Contex
     if (!context.driving || !m_driving) {
         return refuse("observing");
     }
-    if (!context.echo || !m_echo) {
+    if (!context.echo || !m_commands.echo()) {
         return refuse("echo off");
     }
     if (m_op.has_value()) {
         return refuse("busy");
     }
-    if (m_pagerOpen) {
-        // The player's own reply is at a pager: the command would answer it.
+    if (m_commands.pagerOpen()) {
         return refuse("pager open");
     }
-    // Never waits: a fight may start meanwhile, and the line would go out between its rounds.
-    // The frontend asks again when it is quiet.
-    if (!idle()) {
+    if (!m_commands.settled()) {
         return refuse("not idle");
     }
 
@@ -519,62 +372,69 @@ void CommandRunner::requestQuietCommand(const QJsonObject &payload, const Contex
     op.kind = KindEnum::QUIET;
     op.state.id = refused.id;
     op.state.action = text;
+    op.state.step = 1;
     op.commands << text;
-    op.deadline = now() + QUIET_TIMEOUT_MS;
     op.serial = ++m_serial;
     m_op.emplace(std::move(op));
-    submit(m_op->commands.front(), SentEnum::STEP);
+    m_commands.submit(stepRequest(1));
 }
 
-bool CommandRunner::idle() const
+void CommandRunner::start(Operation op)
 {
-    if (m_pagerOpen) {
-        return false;
+    op.serial = ++m_serial;
+    op.tally = std::make_shared<CommandOperation>();
+    op.tally->id = op.state.id;
+    op.tally->action = op.state.action;
+    op.tally->steps = op.state.steps;
+    const uint64_t serial = op.serial;
+    m_op.emplace(std::move(op));
+    startStep();
+    for (int step = 2; m_op.has_value() && m_op->serial == serial && step <= m_op->state.steps;
+         ++step) {
+        m_commands.hold(stepRequest(step));
     }
-    const int64_t at = now();
-    // Nothing sent and nothing said for a while: whatever was owed is not coming.
-    if (!m_seenActivity || at - m_lastActivityAt >= QUIET_IDLE_MS) {
-        return true;
-    }
-    // Every line sent has had its prompt, and the last thing MUME sent was one.
-    return m_atPrompt && m_owed == 0 && at - m_lastSentAt >= QUIET_SETTLE_MS;
 }
 
-void CommandRunner::submit(const QString &line, const SentEnum kind)
+CommandRequest CommandRunner::stepRequest(const int step) const
 {
-    m_sent.push_back(Sent{line, kind, m_op.has_value() ? m_op->serial : 0});
-    m_send(line);
+    const Operation &op = *m_op;
+    CommandRequest request;
+    const auto index = static_cast<qsizetype>(step - 1);
+    request.text = index < op.commands.size() ? op.commands.at(index) : op.commands.back();
+    request.owner = op.serial;
+    request.step = step;
+    if (op.kind == KindEnum::QUIET) {
+        request.id = op.state.id;
+        request.sender = QStringLiteral("read");
+        return request;
+    }
+    request.id = QStringLiteral("%1#%2").arg(op.state.id).arg(step);
+    request.sender = QStringLiteral("dialog");
+    request.source = op.state.action.section(QLatin1Char('.'), 0, 0);
+    request.operation = op.tally;
+    return request;
 }
 
 void CommandRunner::startStep()
 {
-    assert(m_op.has_value());
     Operation &op = *m_op;
     ++op.state.step;
     op.replying = false;
-    op.deadline = now() + STEP_TIMEOUT_MS;
     op.stepText.clear();
-    op.stepLines = 0;
+    op.earlierText.clear();
     op.lastPercent = -1;
     op.pages = 0;
-    op.linesSincePager = 0;
+    op.linesAtPager = 0;
     op.pageHeight = 0;
-    op.list.reset();
-    op.deal.reset();
-    op.teacher.reset();
-    op.practised.reset();
-    op.skills = false;
-    op.offer.reset();
-    op.trophies = false;
-
-    const auto index = static_cast<qsizetype>(op.state.step - 1);
-    const QString command = (index < op.commands.size()) ? op.commands.at(index)
-                                                         : op.commands.back();
     op.state.status = TradeStatusEnum::RUNNING;
     op.state.reason.clear();
     op.state.text.clear();
     publishState();
-    submit(command, SentEnum::STEP);
+    if (op.untilLimit || op.state.step == 1) {
+        m_commands.submit(stepRequest(op.state.step));
+    } else {
+        m_commands.release(op.serial, op.state.step);
+    }
 }
 
 void CommandRunner::publishState()
@@ -592,16 +452,8 @@ void CommandRunner::finish(const TradeStatusEnum status, const QString &reason, 
     Operation op = std::move(*m_op);
     m_op.reset();
     if (op.kind == KindEnum::QUIET) {
-        // Over: the parser hides nothing more. Told before the reply goes out, so that whoever
-        // hears the reply finds the terminal as it will stay.
         if (op.replying) {
             m_observer.observeQuietCommand(QuietCommandEnum::END);
-        } else {
-            // Submitted and never seen going to MUME (a mapper command, a line MMapper
-            // rewrote): it must not stand in the way of matching what is sent later.
-            std::erase_if(m_sent, [&op](const Sent &sent) {
-                return sent.kind == SentEnum::STEP && sent.serial == op.serial;
-            });
         }
         QuietReplyState reply;
         reply.id = op.state.id;
@@ -614,22 +466,25 @@ void CommandRunner::finish(const TradeStatusEnum status, const QString &reason, 
         }
         reply.paged = op.pages > 0;
         reply.complete = status == TradeStatusEnum::DONE && !op.truncated;
-        // What was kept from the terminal is said once, for whoever lists such things, before
-        // the reply that carries it.
         if (!reply.lines.isEmpty()) {
             m_publish(makeQuietHidden(reply));
         }
         m_publish(makeQuietReply(reply));
         return;
     }
+    m_commands.dropHeld(op.serial, QStringLiteral("cancelled"));
+    if (op.replying) {
+        const QStringList earlier = op.state.unanswered ? op.earlierText : QStringList{};
+        op.stepText = (earlier + m_commands.block().allText(MAX_TEXT_LINES, MAX_TEXT_CHARS))
+                          .mid(0, MAX_TEXT_LINES);
+    }
     const bool reply = op.kind == KindEnum::SHOP_VALUE || op.kind == KindEnum::SHOP_MEND
                        || op.kind == KindEnum::SHOP_RESIZE;
     if (reply && status == TradeStatusEnum::DONE) {
-        // The keeper's words, matched to this request by its id, before the operation is done.
         ShopDeal deal = readKeeperReply(op.kind == KindEnum::SHOP_VALUE  ? ShopDealKindEnum::VALUE
                                         : op.kind == KindEnum::SHOP_MEND ? ShopDealKindEnum::MEND
                                                                          : ShopDealKindEnum::RESIZE,
-                                        op.stepText);
+                                        m_commands.block().withoutSpeech());
         deal.item = op.item;
         deal.request = op.state.id;
         m_publish(frontend_messages::makeShopDeal(deal));
@@ -642,132 +497,222 @@ void CommandRunner::finish(const TradeStatusEnum status, const QString &reason, 
 
 void CommandRunner::abort(const QString &reason)
 {
+    if (m_op.has_value()) {
+        m_op->state.unanswered = true;
+    }
     finish(TradeStatusEnum::STOPPED, reason, true);
 }
 
 void CommandRunner::cancel(const QString &id)
 {
     if (!m_op.has_value() || m_op->state.id != id || m_op->kind == KindEnum::QUIET) {
-        return; // Not running: its last status has already gone out.
+        return;
     }
-    if (m_pagerOpen && m_pagerOwned) {
-        submit(QStringLiteral("q"), SentEnum::QUIT);
-    }
+    quitPager();
+    m_op->state.unanswered = true;
     finish(TradeStatusEnum::CANCELLED, QStringLiteral("cancelled"), false);
 }
 
-void CommandRunner::beforePlayerLine(const QString & /*line*/)
+void CommandRunner::quitPager()
 {
-    if (!m_op.has_value()) {
+    if (m_commands.pagerOwned()) {
+        m_commands.answerPager(QStringLiteral("q"));
+    }
+}
+
+void CommandRunner::beforePlayerLine()
+{
+    if (!m_op.has_value() || (quiet() && !m_commands.pagerOwned())) {
         return;
     }
-    // The player's line always goes, and at once; a pager the runner holds would take it as its
-    // answer, so it is quit first.
-    if (m_pagerOpen && m_pagerOwned) {
-        submit(QStringLiteral("q"), SentEnum::QUIT);
-    } else if (m_op->kind == KindEnum::QUIET) {
-        // MUME answers in order: the player's reply comes after the quiet command's prompt,
-        // It goes on.
-        return;
-    }
+    quitPager();
     abort(QStringLiteral("player input"));
 }
 
-void CommandRunner::expire()
+bool CommandRunner::isStep(const ListedCommand &command) const
 {
-    if (!m_op.has_value() || now() < m_op->deadline) {
-        return;
-    }
-    if (m_pagerOpen && m_pagerOwned) {
-        submit(QStringLiteral("q"), SentEnum::QUIT);
-    }
-    finish(TradeStatusEnum::FAILED, QStringLiteral("timeout"), true);
+    return m_op.has_value() && command.request.owner == m_op->serial
+           && command.request.step == m_op->state.step;
 }
 
-void CommandRunner::onSentToMud(const QString &raw)
+void CommandRunner::noteSettings(const QString &line)
 {
-    const QString line = chompLine(raw);
-    // Whoever sent it, the first line after a pager is its answer, and has no prompt of its
-    // own; every other line has one to come.
-    if (!m_pagerOpen) {
-        ++m_owed;
-    }
-    m_pagerOpen = false;
-    m_pagerOwned = false;
-    m_atPrompt = false;
-    m_lastSentAt = now();
-    m_lastActivityAt = m_lastSentAt;
-    m_seenActivity = true;
+    m_viewerClaim.notePlayerLine(line);
+    static const QRegularExpression setsPretype{QStringLiteral(
+                                                    R"(^\s*cha\w*\s+pr\w*\s+(?:pre\w*|all)\b)"),
+                                                QRegularExpression::CaseInsensitiveOption};
+    m_pretypeSetByPlayer = m_pretypeSetByPlayer || setsPretype.match(line).hasMatch();
+}
 
-    if (!m_sent.empty() && m_sent.front().line == line) {
-        const Sent sent = m_sent.front();
-        m_sent.pop_front();
-        if (sent.kind == SentEnum::STEP && m_op.has_value() && m_op->serial == sent.serial) {
-            // The step's command has reached MUME: what comes back now is its reply.
-            m_op->replying = true;
-            m_op->deadline = now() + STEP_TIMEOUT_MS;
-            if (m_op->kind == KindEnum::QUIET) {
-                m_op->deadline = now() + QUIET_TIMEOUT_MS;
-                if (m_op->raced) {
-                    // Another reply comes first, and it is not this command's: nothing is
-                    // hidden, and MUME's answer to the command is shown like any other.
-                    m_op->replying = false;
-                    finish(TradeStatusEnum::FAILED, QStringLiteral("overlapping command"), false);
-                    return;
-                }
-                // From here on the parser keeps the reply from the terminal.
-                m_observer.observeQuietCommand(QuietCommandEnum::BEGIN);
-            }
+void CommandRunner::onCommandLeft(const ListedCommand &command)
+{
+    if (isStep(command)) {
+        m_op->replying = true;
+        if (!quiet()) {
+            return;
         }
+        if (m_op->raced) {
+            m_op->replying = false;
+            finish(TradeStatusEnum::FAILED, QStringLiteral("overlapping command"), false);
+            return;
+        }
+        m_observer.observeQuietCommand(QuietCommandEnum::BEGIN, command.request.text);
         return;
     }
+    if (command.request.owner != 0) {
+        return;
+    }
+    noteSettings(command.request.text);
+    onForeignLine();
+}
 
-    // Foreign: the player's, an alias's, a frontend's quiet refresh.
-    m_viewerClaim.notePlayerLine(line);
+void CommandRunner::onEmptyLineLeft()
+{
+    onForeignLine();
+}
+
+void CommandRunner::onForeignLine()
+{
     if (!m_op.has_value()) {
         return;
     }
-    if (m_op->kind != KindEnum::QUIET) {
+    if (!quiet()) {
         abort(QStringLiteral("overlapping command"));
     } else if (m_op->replying) {
-        // Its reply follows the quiet command's prompt: the window must not outlast that.
         m_observer.observeQuietCommand(QuietCommandEnum::FOREIGN);
     } else {
         m_op->raced = true;
     }
 }
 
-void CommandRunner::onLine(const QString &chunk)
+void CommandRunner::onCommandChanged(const ListedCommand &command)
 {
-    if (!m_op.has_value() || !m_op->replying) {
+    if (command.request.owner == 0 && command.reason == QStringLiteral("answered the pager")) {
+        noteSettings(command.request.text);
+    }
+    if (!m_op.has_value() || command.request.owner != m_op->serial) {
         return;
     }
-    QString plain = chunk;
-    ParserUtils::removeAnsiMarksInPlace(plain);
-    QStringList lines = plain.split(QLatin1Char('\n'));
-    // A chunk ends in its newline, which leaves an empty piece after it.
-    if (lines.size() > 1 && lines.back().isEmpty()) {
-        lines.removeLast();
-    }
-    for (const QString &line : lines) {
-        ++m_op->stepLines;
-        ++m_op->linesSincePager;
-        if (m_op->stepText.size() < MAX_TEXT_LINES) {
-            m_op->stepText << chompLine(line).left(MAX_TEXT_CHARS);
+    if (command.state == CommandStateEnum::DROPPED) {
+        if (isStep(command) && command.reason == QStringLiteral("never left")) {
+            finish(TradeStatusEnum::FAILED, QStringLiteral("timeout"), true);
+        } else if (isStep(command) && command.reason == QStringLiteral("list full")) {
+            finish(TradeStatusEnum::FAILED, command.reason, true);
+        } else {
+            abort(command.reason);
         }
+        return;
     }
+    if (quiet() || !isStep(command)) {
+        return;
+    }
+    switch (command.state) {
+    case CommandStateEnum::DONE:
+        if (command.ground == CommandGroundEnum::STATE) {
+            finish(TradeStatusEnum::DONE, QString{}, false);
+        } else if (m_op->kind == KindEnum::GUILD_PRACTISE) {
+            onPractised();
+        } else {
+            nextStep();
+        }
+        break;
+    case CommandStateEnum::REFUSED:
+        if (m_op->kind == KindEnum::INN_RETIRE && m_op->state.step == 1) {
+            nextStep();
+        } else if (m_op->state.step == 1) {
+            finish(TradeStatusEnum::REFUSED, command.reason, true);
+        } else if (m_op->untilLimit) {
+            finish(TradeStatusEnum::DONE, QStringLiteral("limit reached"), false);
+        } else {
+            finish(TradeStatusEnum::STOPPED, command.reason, true);
+        }
+        break;
+    case CommandStateEnum::UNCLEAR:
+        if (keeperAnswered(command)) {
+            finish(TradeStatusEnum::DONE, QString{}, true);
+        }
+        break;
+    case CommandStateEnum::WAITING:
+    case CommandStateEnum::SENT:
+    case CommandStateEnum::DROPPED:
+        break;
+    }
+}
+
+bool CommandRunner::keeperAnswered(const ListedCommand &command) const
+{
+    return command.reason == QStringLiteral("unknown answer")
+           && (m_op->kind == KindEnum::SHOP_MEND || m_op->kind == KindEnum::SHOP_RESIZE)
+           && !readKeeperReply(ShopDealKindEnum::MEND, m_commands.block().withoutSpeech())
+                   .keeper.isEmpty();
+}
+
+void CommandRunner::finishUnclear(const ListedCommand &command)
+{
+    quitPager();
+    const bool answered = !m_op->earlierText.isEmpty() || m_commands.block().hasText();
+    m_op->state.unanswered = true;
+    if (command.traits.costs) {
+        finish(TradeStatusEnum::STOPPED, QStringLiteral("no clear answer"), true);
+    } else {
+        finish(TradeStatusEnum::FAILED,
+               answered ? QStringLiteral("no reply") : QStringLiteral("timeout"),
+               true);
+    }
+}
+
+void CommandRunner::onPractised()
+{
+    const GuildPractised practised = m_commands.block().practised.value_or(GuildPractised{});
+    const bool most = practised.used.has_value() && practised.most.has_value()
+                      && *practised.used >= *practised.most;
+    const bool last = m_op->sessionsLeft.has_value() && *m_op->sessionsLeft - 1 <= 0;
+    if (most || last) {
+        finish(TradeStatusEnum::DONE, QStringLiteral("limit reached"), false);
+        return;
+    }
+    if (m_op->sessionsLeft.has_value()) {
+        --*m_op->sessionsLeft;
+    }
+    nextStep();
+}
+
+void CommandRunner::nextStep()
+{
+    const int steps = m_op->untilLimit ? MAX_PRACTISE : m_op->state.steps;
+    if (m_op->state.step < steps) {
+        startStep();
+    } else {
+        finish(TradeStatusEnum::DONE, QString{}, false);
+    }
+}
+
+void CommandRunner::onClockRanOut(const ListedCommand &command)
+{
+    if (!isStep(command)) {
+        return;
+    }
+    if (quiet()) {
+        quitPager();
+        finish(TradeStatusEnum::FAILED, QStringLiteral("timeout"), true);
+    } else {
+        finishUnclear(command);
+    }
+}
+
+void CommandRunner::onEnding(const QString &reason)
+{
+    abort(reason);
 }
 
 void CommandRunner::onQuietLine(const QString &raw)
 {
     Operation &op = *m_op;
     const QString line = chompLine(raw);
-    ++op.stepLines;
-    ++op.linesSincePager;
     if (!line.trimmed().isEmpty()) {
         ++op.replyLines;
     } else if (op.replyLines == 0) {
-        return; // The spacing before the reply, or before whatever else MUME said.
+        return;
     }
     if (op.stepText.size() < MAX_QUIET_LINES) {
         op.stepText << line;
@@ -776,224 +721,74 @@ void CommandRunner::onQuietLine(const QString &raw)
     }
 }
 
-void CommandRunner::onPager(const PagerLine &pager)
+bool CommandRunner::onPager(const PagerLine &pager)
 {
-    m_pagerOpen = true;
-    m_atPrompt = false;
-    // A quiet command owns the pager the parser hid and no other: one the player sees is in a
-    // reply of the player's.
-    m_pagerOwned = m_op.has_value() && m_op->replying
-                   && (m_op->kind != KindEnum::QUIET || pager.hidden);
-    if (!m_pagerOwned) {
-        return; // The player's reply: the player's pager.
+    const ListedCommand *const oldest = m_commands.oldestSent();
+    const bool owned = m_op.has_value() && m_op->replying
+                       && (quiet() ? pager.hidden : oldest == nullptr || isStep(*oldest));
+    if (!owned) {
+        return false;
     }
     Operation &op = *m_op;
+    const size_t lines = m_commands.block().lines.size();
     if (op.pages == 0 && op.lastPercent < 0) {
-        op.pageHeight = op.stepLines;
+        op.pageHeight = lines;
     }
-    // MUME shows the pager again, with the same percentage, after other output: that one was
-    // answered already. A new percentage, or a whole page of lines since, is a new page.
-    const bool fullPage = op.pageHeight >= 5 && op.linesSincePager >= op.pageHeight - 1;
-    const bool newPage = pager.percent != op.lastPercent || fullPage;
-    if (!newPage) {
-        return;
+    const bool fullPage = op.pageHeight >= 5 && lines - op.linesAtPager >= op.pageHeight - 1;
+    if (pager.percent == op.lastPercent && !fullPage) {
+        return true;
     }
     if (op.pages >= MAX_PAGES) {
-        submit(QStringLiteral("q"), SentEnum::QUIT);
+        m_commands.answerPager(QStringLiteral("q"));
         abort(QStringLiteral("too many pages"));
-        return;
+        return true;
     }
     ++op.pages;
     op.lastPercent = pager.percent;
-    op.linesSincePager = 0;
-    op.deadline = now() + (op.kind == KindEnum::QUIET ? QUIET_TIMEOUT_MS : STEP_TIMEOUT_MS);
-    submit(QString{}, SentEnum::PAGER);
-}
-
-CommandRunner::Outcome CommandRunner::judge() const
-{
-    const Operation &op = *m_op;
-    const auto dealRefusal = [](const ShopDeal &deal) -> QString {
-        switch (deal.kind) {
-        case ShopDealKindEnum::MISS:
-            return QStringLiteral("no such thing");
-        case ShopDealKindEnum::CLOSED:
-            return QStringLiteral("closed");
-        case ShopDealKindEnum::REFUSED:
-        case ShopDealKindEnum::VALUE:
-        case ShopDealKindEnum::BUY:
-        case ShopDealKindEnum::SELL:
-        case ShopDealKindEnum::MEND:
-        case ShopDealKindEnum::RESIZE:
-            break;
-        }
-        return QStringLiteral("refused");
-    };
-
-    switch (op.kind) {
-    case KindEnum::SHOP_LIST:
-        if (op.list.has_value()) {
-            return {OutcomeEnum::DONE, {}};
-        }
-        if (op.deal.has_value()) {
-            // "There is no such thing for sale." answers a list as well: nothing matched.
-            if (op.deal->kind == ShopDealKindEnum::MISS) {
-                return {OutcomeEnum::DONE, {}};
-            }
-            return {OutcomeEnum::REFUSED, dealRefusal(*op.deal)};
-        }
-        break;
-    case KindEnum::SHOP_BUY:
-    case KindEnum::SHOP_SELL:
-        if (op.deal.has_value()) {
-            const auto wanted = (op.kind == KindEnum::SHOP_BUY) ? ShopDealKindEnum::BUY
-                                                                : ShopDealKindEnum::SELL;
-            if (op.deal->kind == wanted) {
-                return {OutcomeEnum::NEXT, {}};
-            }
-            return {OutcomeEnum::REFUSED, dealRefusal(*op.deal)};
-        }
-        break;
-    case KindEnum::GUILD_LIST:
-        if (op.practised.has_value() && !op.practised->refused.isEmpty()) {
-            return {OutcomeEnum::REFUSED, QStringLiteral("refused")};
-        }
-        if (op.teacher.has_value() || op.skills) {
-            return {OutcomeEnum::DONE, {}};
-        }
-        break;
-    case KindEnum::GUILD_PRACTISE:
-        if (op.practised.has_value()) {
-            if (!op.practised->refused.isEmpty()) {
-                return {OutcomeEnum::REFUSED, QStringLiteral("refused")};
-            }
-            const auto &p = *op.practised;
-            if (p.used.has_value() && p.most.has_value() && *p.used >= *p.most) {
-                return {OutcomeEnum::DONE, QStringLiteral("limit reached")};
-            }
-            if (op.sessionsLeft.has_value() && *op.sessionsLeft - 1 <= 0) {
-                return {OutcomeEnum::DONE, QStringLiteral("limit reached")};
-            }
-            return {OutcomeEnum::NEXT, {}};
-        }
-        break;
-    case KindEnum::INN_OFFER:
-        if (op.offer.has_value()) {
-            return {OutcomeEnum::DONE, {}};
-        }
-        break;
-    case KindEnum::INN_RENT:
-        // Done when the character leaves the game (sig2_gameStateChanged); a reply without it
-        // is a rent that did not happen.
-        if (op.stepLines > 0) {
-            return {OutcomeEnum::FAILED, QStringLiteral("not rented")};
-        }
-        break;
-    case KindEnum::INN_RETIRE:
-        if (op.state.step == 1) {
-            if (op.offer.has_value() && op.offer->retireAsksRepeat) {
-                return {OutcomeEnum::NEXT, {}};
-            }
-        } else if (op.stepLines > 0) {
-            return {OutcomeEnum::FAILED, QStringLiteral("not rented")};
-        }
-        break;
-    case KindEnum::CHAR_TROPHIES:
-        if (op.trophies) {
-            return {OutcomeEnum::DONE, {}};
-        }
-        break;
-    case KindEnum::SHOP_VALUE:
-    case KindEnum::SHOP_MEND:
-    case KindEnum::SHOP_RESIZE:
-        // The keeper closed or has no such thing: refused. Any other reply is the answer, its
-        // words as said; whether a mend or resize happened is for the purse and inventory to show.
-        if (op.deal.has_value()
-            && (op.deal->kind == ShopDealKindEnum::CLOSED
-                || op.deal->kind == ShopDealKindEnum::MISS)) {
-            return {OutcomeEnum::REFUSED, dealRefusal(*op.deal)};
-        }
-        if (op.stepLines > 0) {
-            return {OutcomeEnum::DONE, {}};
-        }
-        break;
-    case KindEnum::QUIET:
-        // Judged by the parser's window alone: the prompt that closed it ends the reply, and
-        // every prompt before that is of something else.
-        if (!op.ended) {
-            return {OutcomeEnum::WAIT, {}};
-        }
-        if (op.replyLines > 0) {
-            return {OutcomeEnum::DONE, {}};
-        }
-        return {OutcomeEnum::FAILED, QStringLiteral("no reply")};
-    }
-
-    // No recognised reply. A prompt before any line of the reply was already on its way when
-    // the command went; the step waits for the next one.
-    if (op.stepLines == 0) {
-        return {OutcomeEnum::WAIT, {}};
-    }
-    return {OutcomeEnum::FAILED, QStringLiteral("no reply")};
+    op.linesAtPager = lines;
+    m_commands.restartClock(op.serial, op.state.step);
+    m_commands.answerPager(QString{});
+    return true;
 }
 
 void CommandRunner::onPrompt()
 {
-    m_pagerOpen = false;
-    m_pagerOwned = false;
-    m_atPrompt = true;
-    if (m_owed > 0) {
-        --m_owed;
-    }
-
-    if (m_op.has_value() && m_op->replying) {
-        const Outcome outcome = judge();
-        Operation &op = *m_op;
-        switch (outcome.kind) {
-        case OutcomeEnum::WAIT:
-            break;
-        case OutcomeEnum::NEXT: {
-            if (op.sessionsLeft.has_value()) {
-                --*op.sessionsLeft;
-            }
-            const bool more = op.untilLimit ? op.state.step < MAX_PRACTISE
-                                            : op.state.step < op.state.steps;
-            if (more) {
-                startStep();
-            } else {
-                finish(TradeStatusEnum::DONE, QString{}, false);
-            }
-            break;
-        }
-        case OutcomeEnum::DONE:
-            finish(TradeStatusEnum::DONE, outcome.reason, false);
-            break;
-        case OutcomeEnum::REFUSED:
-            if (op.state.step == 1) {
-                finish(TradeStatusEnum::REFUSED, outcome.reason, true);
-            } else if (op.kind == KindEnum::GUILD_PRACTISE && op.untilLimit) {
-                // Practising as far as the teacher goes ends at the teacher's refusal.
-                finish(TradeStatusEnum::DONE, QStringLiteral("limit reached"), false);
-            } else {
-                finish(TradeStatusEnum::STOPPED, outcome.reason, true);
-            }
-            break;
-        case OutcomeEnum::FAILED:
-            finish(TradeStatusEnum::FAILED, outcome.reason, true);
-            break;
+    if (quiet() && m_op->ended) {
+        if (m_op->replyLines > 0) {
+            finish(TradeStatusEnum::DONE, QString{}, false);
+        } else {
+            finish(TradeStatusEnum::FAILED, QStringLiteral("no reply"), true);
         }
     }
-
+    if (m_op.has_value() && !quiet() && m_op->replying) {
+        m_op->earlierText = (m_op->earlierText
+                             + m_commands.block().allText(MAX_TEXT_LINES, MAX_TEXT_CHARS))
+                                .mid(0, MAX_TEXT_LINES);
+        m_op->linesAtPager = 0;
+    }
     maybeSetViewer();
 }
 
 void CommandRunner::maybeSetViewer()
 {
-    // Once per login, at a prompt where nothing else is being said to MUME.
-    if (!m_viewerClaim.due() || m_op.has_value() || m_pagerOpen || !m_driving || !m_echo
+    if (m_op.has_value() || m_commands.pagerOpen() || !m_driving || !m_commands.echo()
         || !m_observer.isViewerClaimed() || m_observer.getGameState() != GameStateEnum::PLAYING) {
         return;
     }
-    submit(QStringLiteral("change viewer external"), SentEnum::VIEWER);
-    m_viewerClaim.sentExternal();
+    const auto submit = [this](const QString &line) {
+        CommandRequest request;
+        request.text = line;
+        request.sender = QStringLiteral("core");
+        request.source = QStringLiteral("viewer");
+        request.owner = ++m_serial;
+        m_commands.submit(request);
+    };
+    if (!m_pretypeSent && !m_pretypeSetByPlayer) {
+        m_pretypeSent = true;
+        submit(QStringLiteral("change prompt pretype on"));
+    }
+    if (m_viewerClaim.due()) {
+        submit(QStringLiteral("change viewer external"));
+        m_viewerClaim.sentExternal();
+    }
 }

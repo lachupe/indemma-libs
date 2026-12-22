@@ -81,6 +81,11 @@ qint64 VirtualSocket::bytesAvailable() const
     return m_buffer.size();
 }
 
+qint64 VirtualSocket::bytesToWrite() const
+{
+    return m_peer != nullptr ? m_peer->bytesAvailable() : 0;
+}
+
 qint64 VirtualSocket::readData(char *data, qint64 maxlen)
 {
     auto len = std::min(maxlen, static_cast<qint64>(m_buffer.size()));

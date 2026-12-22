@@ -41,6 +41,8 @@ private:
     std::map<GmcpMessageTypeEnum, GmcpMessage> m_messages;
 
 public:
+    NODISCARD static bool takesAway(const GmcpMessage &msg, const GmcpMessage &held);
+
     /// Folds `msg` into the cached state if it describes state, and ignores it otherwise.
     void remember(const GmcpMessage &msg);
 

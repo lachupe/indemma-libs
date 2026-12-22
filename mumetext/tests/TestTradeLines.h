@@ -18,6 +18,7 @@ private Q_SLOTS:
     static void pagerLineTest();
     static void classifyChunkTest();
     static void moneyTest();
+    static void longTellTest();
     static void shopListTest();
     static void shopListEmptyAndForeignTest();
     static void shopListPagedTest();
@@ -42,6 +43,7 @@ private Q_SLOTS:
     static void quietCommandAllowedTest();
     static void quietTrafficTest();
     static void quietCaptureTest();
+    static void quietAnswerTest();
     static void quietReadersTest();
     static void quietReadersForeignTest();
     static void resetTest();

@@ -23,6 +23,7 @@
 #include "mumetext/TradeLines.h"
 #include "mumetext/WeatherLines.h"
 
+#include <algorithm>
 #include <array>
 #include <tuple>
 
@@ -129,6 +130,16 @@ void TestLineReaders::resetOnlyWhereDeclaredTest()
     QVERIFY(!all.followers.resetsOn().has(R::XML_LOST));
     QVERIFY(!all.login.resetsOn().has(R::LEFT_GAME));
 
+    const std::vector<const LineReader *> notTheCharacters{&all.frame,
+                                                           &all.account,
+                                                           &all.login,
+                                                           &all.tagger};
+    for (const LineReader *const reader : all.readers.all()) {
+        const bool kept = std::find(notTheCharacters.begin(), notTheCharacters.end(), reader)
+                          != notTheCharacters.end();
+        QCOMPARE(reader->resetsOn().has(R::LEFT_GAME), !kept);
+    }
+
     // A reason resets what declares it, and only that.
     Counter counter;
     LineReaders readers;
@@ -175,23 +186,31 @@ void TestLineReaders::stateIsForgottenTest()
 
     // A consider waiting for its verdict is let go on a disconnect: the next lone advice line
     // is read as one.
-    ConsiderReader consider;
-    consider.receiveCommand(SentCommand{QStringLiteral("consider orc"), 0});
-    LineReaders readers;
-    readers.add(consider);
-    readers.reset(R::DISCONNECTED);
-    const auto lone = consider.receiveLine(QStringLiteral("You ARE mad!"));
-    QVERIFY(lone.has_value());
+    for (const R reason : {R::DISCONNECTED, R::LEFT_GAME}) {
+        ConsiderReader consider;
+        consider.receiveCommand(SentCommand{QStringLiteral("consider orc"), 0});
+        LineReaders readers;
+        readers.add(consider);
+        readers.reset(reason);
+        const auto lone = consider.receiveLine(QStringLiteral("You ARE mad!"));
+        QVERIFY(lone.has_value());
+    }
 
     // The commands that waited end without a prompt, and are handed to the parser.
     ItemCommandTracker commands;
-    commands.receiveCommand(SentCommand{QStringLiteral("get helmet"), 5});
+    commands.receiveCommand(SentCommand{QStringLiteral("get lamp"), 5});
+    QVERIFY(commands.takeReady().empty());
+    std::ignore = commands.finish(false);
+    SentCommand listed{QStringLiteral("get helmet"), 5};
+    listed.id = QStringLiteral("line-1");
+    commands.receiveCommand(listed);
     const auto began = commands.takeReady();
     QCOMPARE(began.size(), size_t{1});
     commands.reset();
     const auto ended = commands.takeReady();
     QCOMPARE(ended.size(), size_t{1});
-    QCOMPARE(ended.front().id, began.front().id);
+    QCOMPARE(began.front().id, QStringLiteral("line-1"));
+    QCOMPARE(ended.front().id, QStringLiteral("line-1"));
     QVERIFY(commands.finish(true).empty());
 }
 
@@ -222,7 +241,6 @@ void TestLineReaders::splitSentCommandsTest()
 
 void TestLineReaders::everyReaderSeesEveryLineTest()
 {
-    // An alias send `open chest\nget all chest` is seen as two commands by every reader.
     Counter a;
     Counter b;
     ItemCommandTracker commands;
@@ -232,8 +250,9 @@ void TestLineReaders::everyReaderSeesEveryLineTest()
     readers.add(commands);
     readers.add(listings);
     readers.add(b);
-    for (const SentCommand &command :
+    for (SentCommand &command :
          splitSentCommands(QStringLiteral("open chest\nget all chest"), 100)) {
+        command.id = command.verb;
         readers.receiveCommand(command);
     }
     QCOMPARE(a.lines.size(), size_t{2});
@@ -243,10 +262,11 @@ void TestLineReaders::everyReaderSeesEveryLineTest()
     QCOMPARE(observations[0].action, QStringLiteral("open"));
     QCOMPARE(observations[1].action, QStringLiteral("get"));
 
-    // As two commands, neither is taken for the one command that a reply could be matched to.
     commands.reset();
     ItemCommandTracker one;
-    one.receiveCommand(SentCommand{QStringLiteral("get helmet"), 0});
+    SentCommand helmet{QStringLiteral("get helmet"), 0};
+    helmet.id = QStringLiteral("line-1");
+    one.receiveCommand(helmet);
     QCOMPARE(one.takeReady().size(), size_t{1});
 }
 
@@ -297,6 +317,15 @@ void TestLineReaders::sharedCleanersTest()
     QCOMPARE(line_text::cleanedForItems(QStringLiteral("\\a gold ring")),
              QStringLiteral("a gold ring"));
     QCOMPARE(line_text::rawLine(QStringLiteral("\x1b[1ma   b\r\n")), QStringLiteral("a   b"));
+    QCOMPARE(line_text::plainOf(
+                 QStringLiteral("see \x1b]8;;https://mume.org\x1b\\the site\x1b]8;;\x1b\\.")),
+             QStringLiteral("see the site."));
+    QCOMPARE(line_text::plainOf(QStringLiteral("a \x1b]0;title\ab")), QStringLiteral("a b"));
+    QCOMPARE(line_text::plainOf(QString::fromUtf8(
+                 "Bilbo tells you \u2018it\u2019s \u201Cme\u201D \u2013 \u2022\u2019")),
+             QStringLiteral("Bilbo tells you 'it's \"me\" - *'"));
+    QCOMPARE(line_text::plainOf(QString::fromUtf8("L\u00f3rien \u2500")),
+             QString::fromUtf8("L\u00f3rien \u2500"));
     QCOMPARE(line_text::toNumber(QStringLiteral("1,136,776")).value_or(-1), int64_t{1136776});
     QVERIFY(!line_text::toNumber(QStringLiteral("many")).has_value());
     QVERIFY(line_text::isItemLine(QStringLiteral("a gold ring")));

@@ -18,6 +18,7 @@ private Q_SLOTS:
     static void pingAndAnswerTest();
     static void inFlightTest();
     static void timeoutTest();
+    static void neverAnsweredTest();
     static void userPingTest();
     static void noConnectionTest();
     static void resetTest();

@@ -61,9 +61,11 @@ NODISCARD LogLine lineOf(const QString &plain,
 
 NODISCARD bool matches(const QString &templateText, const QString &line)
 {
-    const auto compiled = compileLogTemplate(templateText);
-    return compiled.has_value()
-           && QRegularExpression{compiled->expression}.match(line.trimmed()).hasMatch();
+    LogRuleSet rules;
+    const QJsonObject rule{{"id", "d.template"}, {"priority", 5}, {"text", templateText}};
+    const QJsonObject doc{{"version", 1}, {"rules", QJsonArray{rule}}};
+    return rules.loadDefaults(QJsonDocument{doc}.toJson())
+           && rules.classify(lineOf(line.trimmed()), LogContext{}).rule != nullptr;
 }
 
 NODISCARD QJsonObject payloadOf(const GmcpMessage &msg)
@@ -117,9 +119,6 @@ struct NODISCARD Tagging final
         } else if (c.kind == MudChunkKindEnum::PAGER) {
             facts.tags.insert(LineTagEnum::PAGER);
         }
-        if (c.captured) {
-            facts.tags.insert(LineTagEnum::QUIET);
-        }
         if (inRoom) {
             facts.tags.insert(LineTagEnum::ROOM);
             if (description) {
@@ -164,9 +163,19 @@ struct NODISCARD Tagging final
             tagElements(facts, made);
             facts.text = text;
             facts.plain = c.plain.trimmed();
-            for (LineFacts &record : tagger.finish(std::move(facts), commOpen)) {
+        }
+        const auto finish = [this, wants, facts = std::move(facts), commOpen](const bool answer) {
+            if (answer || !wants) {
+                return;
+            }
+            for (LineFacts &record : tagger.finish(facts, commOpen)) {
                 records.push_back(std::move(record));
             }
+        };
+        if (c.held) {
+            readers.hold(c, QuietTrafficEnum::REPLY, finish);
+        } else {
+            finish(false);
         }
         readers.endChunk();
     }
@@ -712,6 +721,62 @@ void TestLogRules::performanceTest()
     QCOMPARE(rules.classify(lineOf("Kili sings7 a song"), context).rule->id, QStringLiteral("d.p7"));
 }
 
+void TestLogRules::editPerformanceTest()
+{
+    QFile file{QStringLiteral(MMAPPER_LOG_RULES_JSON)};
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    LogRuleSet rules;
+    QVERIFY(rules.loadDefaults(file.readAll()));
+    QElapsedTimer timer;
+    timer.start();
+    for (int i = 0; i < 40; ++i) {
+        QVERIFY(rules
+                    .setRule(QJsonObject{{"id", "u1"},
+                                         {"priority", i % 11},
+                                         {"text", "A grey warbler sings <O>."}},
+                             QString{})
+                    .ok);
+    }
+    const qint64 ms = timer.elapsed();
+    qInfo() << "40 edited rules:" << ms << "ms";
+    QVERIFY2(ms < 1500, qPrintable(QStringLiteral("%1 ms").arg(ms)));
+    QCOMPARE(rules.classify(lineOf("A grey warbler sings loudly."), LogContext{}).priority, 39 % 11);
+}
+
+void TestLogRules::longLineTest()
+{
+    const QString text = QStringLiteral("<N> '<Q> a <Q> a <Q> a <Q> a <Q> b");
+    const QString first = QStringLiteral("Kili '") + QStringLiteral("a ").repeated(450);
+    QVERIFY(matches(text, first + QStringLiteral("' and 'one a two a three a four a five b")));
+    QVERIFY(!matches(text, first + QStringLiteral("' and 'one a two a three a four b")));
+}
+
+void TestLogRules::priorityRangeTest()
+{
+    QString error;
+    for (const char *const json : {R"({"text":"a","priority":1e300})",
+                                   R"({"text":"a","priority":-1e300})",
+                                   R"({"text":"a","priority":4294967301})",
+                                   R"({"text":"a","priority":2.5})"}) {
+        QVERIFY2(!LogRuleSet::parseRule(object(json), true, &error).has_value(), json);
+    }
+    QVERIFY(
+        LogRuleSet::parseRule(object(R"({"text":"a","priority":10})"), true, &error).has_value());
+}
+
+void TestLogRules::nextIdTest()
+{
+    LogRuleSet rules;
+    const auto add = [&rules](const QJsonObject &rule) { return rules.setRule(rule, QString{}).id; };
+    QCOMPARE(add({{"id", "u2147483647"}, {"text", "a"}, {"priority", 1}}),
+             QStringLiteral("u2147483647"));
+    QCOMPARE(add({{"text", "b"}, {"priority", 1}}), QStringLiteral("u1"));
+    QCOMPARE(add({{"id", "u999999999"}, {"text", "c"}, {"priority", 1}}),
+             QStringLiteral("u999999999"));
+    QCOMPARE(add({{"text", "d"}, {"priority", 1}}), QStringLiteral("u1000000000"));
+    QCOMPARE(add({{"text", "e"}, {"priority", 1}}), QStringLiteral("u1000000001"));
+}
+
 void TestLogRules::shippedDefaultsTest()
 {
     // The rules MMapper ships (Indemma's tools/research/log_rules_seed.py made them): every one
@@ -937,8 +1002,7 @@ void TestLogRules::quietHiddenTest()
     Tagging t;
     t.prompt();
     const size_t before = t.records.size();
-    // A quiet command's reply is kept from the terminal: no record either.
-    t.readers.receiveQuietCommand(QuietCommandEnum::BEGIN);
+    t.readers.receiveQuietCommand(QuietCommandEnum::BEGIN, QStringLiteral("prac"));
     t.line(QStringLiteral("You have 0 practice sessions left."));
     t.prompt();
     QCOMPARE(t.records.size(), before);

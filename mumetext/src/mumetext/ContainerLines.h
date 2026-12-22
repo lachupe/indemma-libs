@@ -3,6 +3,7 @@
 // Copyright (C) 2026 The MMapper Authors
 
 #include "LineReader.h"
+#include "PagedListing.h"
 #include "RoomContents.h"
 #include "support/macros.h"
 
@@ -98,6 +99,7 @@ struct NODISCARD ContainerEvent final
     ContainerCommand command;
     ContainerResultEnum result = ContainerResultEnum::CANNOT;
     std::vector<ContainerItem> items;
+    bool complete = true;
     /// The reply as MUME wrote it, one line per line, twiddlers removed.
     QString text;
     /// The object in the room's list the command reached, or -1 when it could not be told.
@@ -149,6 +151,7 @@ private:
         /// For a listing: true while its item lines are still coming.
         bool listing = false;
         bool nothing = false;
+        PagedListing paging{};
     };
 
     using RoomStates = std::map<QString, ContainerState>;
@@ -172,6 +175,7 @@ public:
     void receiveCommand(const SentCommand &command) override;
     /// Reads one line of MUME's output, colour removed, and returns the events it completes.
     NODISCARD std::vector<ContainerEvent> receiveLine(const QString &line, int64_t now);
+    void receivePager(int percent);
     /// A prompt ends every reply still being gathered.
     NODISCARD std::vector<ContainerEvent> receivePrompt(int64_t now);
     /// Fills in the state known for each container, and remembers `contents` as the room the
@@ -181,10 +185,9 @@ public:
     NODISCARD RoomContentsSnapshot current() const;
     /// True once after a reply changed what is known about a container in the current room.
     NODISCARD bool takeChanged();
-    /// For a new session, or when XML mode goes away.
     NODISCARD ResetSet resetsOn() const override
     {
-        return {ResetReason::DISCONNECTED, ResetReason::XML_LOST};
+        return {ResetReason::DISCONNECTED, ResetReason::LEFT_GAME, ResetReason::XML_LOST};
     }
     void reset() override;
 
@@ -194,7 +197,8 @@ private:
                                                    ContainerResultEnum result,
                                                    std::vector<ContainerItem> items,
                                                    const QString &text,
-                                                   int64_t now);
+                                                   int64_t now,
+                                                   bool complete = true);
     NODISCARD int resolve(const ContainerCommand &command) const;
     NODISCARD QString objectKey(int index) const;
     void apply(int index,

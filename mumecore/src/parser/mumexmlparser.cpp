@@ -21,9 +21,11 @@
 #include "mumeproto/GmcpMessage.h"
 #include "mumetext/CombatLines.h"
 #include "mumetext/GameStateLines.h"
+#include "mumetext/KeeperTell.h"
 #include "mumetext/LineTags.h"
 #include "mumetext/LineText.h"
 
+#include <algorithm>
 #include <cctype>
 #include <list>
 #include <optional>
@@ -109,13 +111,15 @@ MumeXmlParser::MumeXmlParser(MumeClock &mc,
         if (state == GameStateEnum::IN_VOID) {
             return;
         }
+        if (!isInGame(state)) {
+            forgetRoom();
+        }
         resetReaders(!isInGame(state) ? ResetReason::LEFT_GAME : ResetReason::ENTERED_GAME);
     });
-    // A frontend's quiet command: the runner says when its command has reached MUME and when
-    // the request is over; parse() keeps the reply between the two from the user.
-    m_observer.sig2_quietCommand.connect(m_lifetime, [this](const QuietCommandEnum what) {
-        m_chunkFrame.receiveQuietCommand(what);
-    });
+    m_observer.sig2_quietCommand.connect(m_lifetime,
+                                         [this](const QuietCommandEnum what, const QString &line) {
+                                             m_chunkFrame.receiveQuietCommand(what, line);
+                                         });
     // "X opens the chest." is told in a door's words: a word that names a container is no door.
     m_doorTracker.setNotDoor([](const QString &word) { return namesContainer(word); });
     // Every line reader, in one list: the commands go to each, and a reason resets each that
@@ -141,10 +145,10 @@ MumeXmlParser::MumeXmlParser(MumeClock &mc,
 
 void MumeXmlParser::receiveSent(const QString &text)
 {
-    // One clock for the whole string, and one command for each line in it: an alias may send
-    // `open chest\nget all chest`, and every reader sees two commands.
-    for (const SentCommand &command : splitSentCommands(text, QDateTime::currentMSecsSinceEpoch())) {
-        // The line after a pager answers it (Return, "q"), whoever sent it: no command.
+    const QStringList ids = m_observer.leavingIds();
+    qsizetype index = 0;
+    for (SentCommand &command : splitSentCommands(text, QDateTime::currentMSecsSinceEpoch())) {
+        command.id = ids.value(index++);
         if (m_chunkFrame.takesPagerAnswer()) {
             continue;
         }
@@ -160,10 +164,46 @@ void MumeXmlParser::resetReaders(const ResetReason reason)
 {
     if (reason == ResetReason::XML_LOST) {
         m_xmlTracker.reset();
+    } else if (reason == ResetReason::CONNECTED || reason == ResetReason::DISCONNECTED) {
+        forgetMarkup();
+        forgetRoom();
     }
     m_readers.reset(reason);
     // The commands that were waiting ended without a prompt.
     publishItemCommands();
+}
+
+void MumeXmlParser::forgetMarkup()
+{
+    m_xmlTracker.reset();
+    m_xmlMode = XmlModeEnum::NONE;
+    m_lineFlags.clear();
+    m_readingTag = false;
+    m_tempTag.clear();
+    m_tempCharacters.clear();
+    m_stringBuffer.clear();
+}
+
+void MumeXmlParser::forgetRoom()
+{
+    getQueue().clear();
+    m_commonData.promptFlags.reset();
+    m_commonData.roomExits = RoomInfoExits{};
+    m_commonData.terrain = RoomTerrainEnum::UNDEFINED;
+    m_commonData.roomArea.reset();
+    m_commonData.roomName.reset();
+    m_commonData.roomDesc.reset();
+    m_commonData.roomContents.reset();
+    m_serverId = INVALID_SERVER_ROOMID;
+    m_move = CommandEnum::NONE;
+    m_eventReady = false;
+}
+
+void MumeXmlParser::sendRoomExits(const std::string &text)
+{
+    m_chunkFrame.hold(QString{}, QuietTrafficEnum::OTHER, [this, text](bool) {
+        sendToUser(SendToUserSourceEnum::SimulatedOutput, text);
+    });
 }
 
 void MumeXmlParser::publishItemCommands()
@@ -200,7 +240,8 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
     m_lineFlags.remove(LineFlagEnum::NONE);
 
     std::string_view utf8 = mmqt::toStdStringViewRaw(data.line.getQByteArray());
-    charset::foreach_codepoint_utf8(utf8, [this](const char32_t c) {
+    // Don't transliterate: this text is shown to the user, and map data is sanitized separately.
+    charset::foreach_codepoint_utf8_unfriendly(utf8, [this](const char32_t c) {
         if (m_readingTag) {
             if (c == char_consts::C_GREATER_THAN) {
                 // send tag
@@ -237,10 +278,13 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         m_xmlTracker.receiveText(m_tempCharacters);
         m_tempCharacters.clear();
     }
-    // The reply to CHAR_LEVEL_REQUEST or a CHAR_ABILITIES_*_REQUEST, which a frontend asks for
-    // on its own account: published as MMapper.Char.Level or MMapper.Char.Abilities and kept
-    // out of the terminal, as if MUME had not sent the line, so nothing below reads it either.
-    if (!isGoAhead
+    if (data.type == TelnetDataEnum::Prompt
+        && !parsePagerLine(line_text::plainOf(m_lineToUser)).has_value()) {
+        m_xmlTracker.endSpeech();
+    }
+    const ChunkSpeech speech = m_xmlTracker.takeSpeech();
+    const bool spoken = speech.spoken && !isGoAhead;
+    if (!isGoAhead && !spoken
         && (m_lineToUser.contains(QStringLiteral("MMXP "))
             || m_lineToUser.contains(QStringLiteral("MMAB ")))) {
         const QString plain = line_text::plainOf(m_lineToUser);
@@ -252,22 +296,22 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
             } else {
                 m_observer.observeCharAbilities(*abilities);
             }
-            // Asked by a quiet command, it is a line of that reply like any other, though no
-            // reader below is given it: without it the reply would seem never to have come.
-            const bool quiet = m_chunkFrame.captureQuietLine(plain);
-            if (quiet) {
-                m_observer.observeQuietLine(plain);
-            }
+            TerminalHidden hidden;
+            hidden.kind = level.has_value() ? TerminalHiddenEnum::CHAR_LEVEL
+                                            : TerminalHiddenEnum::CHAR_ABILITIES;
+            hidden.text = plain.trimmed();
+            m_observer.observeMudLine(MudLine{plain, MudLineMarkEnum::PLAIN});
+            m_chunkFrame.hold(plain,
+                              QuietTrafficEnum::REPLY,
+                              [this, plain, hidden](const bool answer) {
+                                  if (answer) {
+                                      m_observer.observeQuietLine(plain);
+                                  } else {
+                                      m_observer.observeTerminalHidden(hidden);
+                                  }
+                              });
             m_lineToUser.clear();
             m_descriptionSpans.clear();
-            // For a frontend that says what was hidden; a quiet command says so itself.
-            if (!quiet) {
-                TerminalHidden hidden;
-                hidden.kind = level.has_value() ? TerminalHiddenEnum::CHAR_LEVEL
-                                                : TerminalHiddenEnum::CHAR_ABILITIES;
-                hidden.text = plain.trimmed();
-                m_observer.observeTerminalHidden(hidden);
-            }
         }
     }
     // What the chunk is, decided once for every reader: a line, MUME's pager line (on a GA, but
@@ -277,29 +321,31 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
     // The elements that closed on this chunk, taken here because a quiet command's window asks
     // what they say of the line before the line is sent anywhere; published further down.
     std::vector<XmlElement> elements = m_xmlTracker.take();
-    if (!isGoAhead && !m_lineToUser.isEmpty()) {
+    if (!isGoAhead && !m_lineToUser.isEmpty() && (!spoken || speech.begins)) {
         if (const auto remote = m_watchRoom.receiveLine(chunkText)) {
-            sendToUser(SendToUserSourceEnum::FromMud, m_lineToUser, isGoAhead);
-            for (const LineFacts &record :
-                 m_lineTagger.finish(remoteLineFacts(*remote, m_lineToUser), false)) {
-                m_observer.observeLineFacts(record);
-            }
+            m_observer.observeMudLine(MudLine{chunkText, MudLineMarkEnum::OTHER});
+            m_chunkFrame.hold(chunkText,
+                              QuietTrafficEnum::OTHER,
+                              [this,
+                               text = m_lineToUser,
+                               isGoAhead,
+                               facts = remoteLineFacts(*remote, m_lineToUser)](bool) {
+                                  sendToUser(SendToUserSourceEnum::FromMud, text, isGoAhead);
+                                  for (const LineFacts &record : m_lineTagger.finish(facts, false)) {
+                                      m_observer.observeLineFacts(record);
+                                  }
+                              });
             return;
         }
     }
     // A room display is being read: its lines are nobody's reply.
     const bool inRoom = m_lineFlags.isRoom()
                         || (m_xmlMode != XmlModeEnum::NONE && m_xmlMode != XmlModeEnum::PROMPT);
-    // Someone coming or going on a plain line, where MUME sent no <move_in>/<move_out> round it
-    // (it sent none in Indemma's live tests of 2026-10-03): the element is made here, so that a
-    // frontend reads arrivals and departures one way (MMapper.Xml.Element, with the direction).
-    // Not inside a room display, a prompt, or a line other markup already says is speech or a blow.
-    if (!isGoAhead && !inRoom) {
+    if (!isGoAhead && !inRoom && !spoken) {
         bool claimed = false;
         for (const XmlElement &xml : elements) {
             const XmlCategoryEnum category = toXmlCategory(xml.tag);
             claimed = claimed || category == XmlCategoryEnum::MOVEMENT
-                      || category == XmlCategoryEnum::COMMUNICATION
                       || category == XmlCategoryEnum::COMBAT;
         }
         if (!claimed) {
@@ -310,7 +356,7 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         }
     }
     QuietTrafficEnum traffic = QuietTrafficEnum::REPLY;
-    if (m_chunkFrame.quietOpen() && !isGoAhead) {
+    if (!isGoAhead && !m_lineToUser.isEmpty()) {
         traffic = quietTrafficOf(inRoom,
                                  parseCombatLine(chunkText).has_value(),
                                  chunkText.trimmed(),
@@ -320,15 +366,15 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
     const MudChunk chunk = m_chunkFrame.begin(data.type == TelnetDataEnum::Prompt,
                                               data.type == TelnetDataEnum::Backspace,
                                               chunkText,
-                                              traffic);
+                                              spoken && !speech.begins);
     if (chunk.pager.has_value()) {
         m_tradeLines.receivePager(*chunk.pager);
+        m_itemTracker.receivePager(chunk.pager->percent);
+        m_charTracker.receivePager(chunk.pager->percent);
+        m_containerTracker.receivePager(chunk.pager->percent);
     }
     const bool isRealPrompt = chunk.kind == MudChunkKindEnum::PROMPT;
     m_chunkIsPager = chunk.kind == MudChunkKindEnum::PAGER;
-    // What the readers below make of the chunk, for the prioritised Log (MMapper.Log): one
-    // record, emitted after every reader. A chunk kept from the terminal (a quiet command's
-    // reply; the MMXP line, cleared above), a twiddler and a blank line get none.
     LineFacts facts;
     const bool wantsFacts = !m_lineToUser.isEmpty() && !chunk.hidden
                             && chunk.kind != MudChunkKindEnum::TWIDDLER
@@ -338,43 +384,54 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
     } else if (chunk.kind == MudChunkKindEnum::PAGER) {
         facts.tags.insert(LineTagEnum::PAGER);
     }
-    if (chunk.captured) {
-        facts.tags.insert(LineTagEnum::QUIET);
-    }
     if (inRoom) {
         facts.tags.insert(LineTagEnum::ROOM);
         if (!m_descriptionSpans.empty()) {
             facts.tags.insert(LineTagEnum::ROOM_DESC);
         }
     }
+    bool statLine = false;
+    const bool keeper = spoken
+                        && isKeeperTell(chunk.plain,
+                                        elements,
+                                        m_xmlTracker.openElements(),
+                                        m_roomContentsTracker);
+    if (!isGoAhead && !m_lineToUser.isEmpty()) {
+        const bool roomText = inRoom
+                              || std::any_of(elements.begin(),
+                                             elements.end(),
+                                             [](const XmlElement &xml) {
+                                                 return toXmlCategory(xml.tag)
+                                                        == XmlCategoryEnum::ROOM;
+                                             });
+        m_observer.observeMudLine(MudLine{chunk.plain,
+                                          keeper     ? MudLineMarkEnum::KEEPER
+                                          : spoken   ? MudLineMarkEnum::OTHER
+                                          : roomText ? MudLineMarkEnum::ROOM
+                                          : traffic == QuietTrafficEnum::OTHER
+                                              ? MudLineMarkEnum::OTHER
+                                              : MudLineMarkEnum::PLAIN});
+    } else if (chunk.kind == MudChunkKindEnum::TWIDDLER) {
+        m_observer.observeMudLine(MudLine{{}, MudLineMarkEnum::OTHER, true});
+    }
+    CharReplies charReplies;
+    CharLineKindEnum charLineKind = CharLineKindEnum::NONE;
     if (!m_lineToUser.isEmpty()) {
-        // The reply to a quiet command is not the player's: its lines, its pager and the prompt
-        // that ends it stay out of the terminal and out of MMapper.Terminal.Output, and the
-        // lines go to whoever asked. Unlike the MMXP line above, every reader below still reads
-        // them, so the packages made of such a reply come out as for a typed command.
-        if (chunk.captured) {
-            m_observer.observeQuietLine(chunk.plain);
-        }
-        // The character's figures: `stat`'s block, `score`'s line, `info`'s sheet and its burden
-        // line, read before the line goes out, so that the terminal knows a line of `stat`'s
-        // reply (MMapper.Terminal.Filter `stat`). Published below, in their place among the
-        // readers. Read whoever sent the command -- the player, an alias, or a frontend asking
-        // quietly.
-        CharReplies charReplies;
-        CharLineKindEnum charLineKind = CharLineKindEnum::NONE;
-        if (!isGoAhead) {
+        if (!isGoAhead && !spoken) {
             charReplies = m_charTracker.receiveLine(chunk.plain);
             charLineKind = m_charTracker.lastLineKind();
         }
-        if (!chunk.hidden) {
-            const bool statLine = charLineKind == CharLineKindEnum::STAT;
+        statLine = charLineKind == CharLineKindEnum::STAT;
+        if (!chunk.hidden && !chunk.held) {
             if (!m_descriptionSpans.empty() || statLine) {
                 m_observer.observeTerminalSpans(m_lineToUser, m_descriptionSpans, statLine);
             }
             sendToUser(SendToUserSourceEnum::FromMud, m_lineToUser, isGoAhead);
         }
-
-        // Simplify the output and run actions
+    }
+    if (spoken) {
+        readSpeech(chunk.plain, speech.tag, keeper);
+    } else if (!m_lineToUser.isEmpty()) {
         QString tempStr = m_lineToUser;
         tempStr = normalizeStringCopy(tempStr.trimmed());
         // The side of the oldest move MUME has not answered yet, which is the move a refusal
@@ -417,6 +474,9 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         // A rent, camp rent or quit, or MUME's menu: the character has left the game with the
         // connection still open, which nothing in GMCP says. Prompts too, for "Account> ".
         if (const auto gameState = parseGameStateLine(plain)) {
+            if (!isInGame(*gameState)) {
+                publishTradeReplies(m_observer, m_tradeLines.receivePrompt());
+            }
             m_observer.observeGameState(*gameState);
         }
         // The account menu, `list`'s characters and the menu's refusals. The `Account> ` prompt
@@ -565,27 +625,32 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
     LineKindEnum lookKind = LineKindEnum::TEXT;
     if (inRoom) {
         lookKind = LineKindEnum::ROOM;
+    } else if (spoken) {
+        lookKind = LineKindEnum::ASYNC;
     } else if (!isGoAhead && !lookLine.isEmpty() && parseCombatLine(chunk.plain).has_value()) {
         lookKind = LineKindEnum::COMBAT;
     }
     for (const XmlElement &xml : elements) {
-        m_observer.observeSentToUserXml(xml);
+        if (!chunk.held) {
+            m_observer.observeSentToUserXml(xml);
+        }
         // The group's channel: a <tell> to the group.
         if (xml.tag == XmlTagEnum::TELL) {
-            if (const auto group = parseGroupTell(xml.text.trimmed())) {
+            if (const auto group = parseGroupTell(plainTextOf(xml))) {
                 m_observer.observeCommGroup(*group);
             }
         }
         // The socials and emotes of others, which MUME marks and the social table names.
         if (xml.tag == XmlTagEnum::SOCIAL) {
-            for (const QString &socialLine : xml.text.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+            for (const QString &socialLine :
+                 plainTextOf(xml).split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
                 if (const auto social = parseSocialLine(socialLine)) {
                     m_observer.observeRoomSocial(*social);
                 }
             }
         }
         if (lookKind == LineKindEnum::TEXT && !lookLine.isEmpty()) {
-            const QString elementText = xml.text.trimmed();
+            const QString elementText = plainTextOf(xml);
             const bool covers = !elementText.isEmpty()
                                 && (elementText.contains(lookLine)
                                     || lookLine.contains(elementText));
@@ -640,7 +705,7 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         }
         // The door marks of a room display's exits line: "[north]", "(east)", "#up#".
         if (xml.tag == XmlTagEnum::EXITS) {
-            if (const auto doors = m_doorTracker.receiveExitsLine(xml.text, nowSecs)) {
+            if (const auto doors = m_doorTracker.receiveExitsLine(plainTextOf(xml), nowSecs)) {
                 m_observer.observeRoomDoors(*doors);
             }
         }
@@ -705,17 +770,51 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
     }
     // The Log's record of the chunk, now that every reader has read it; a message of
     // communication MUME wraps over several lines is held until its element closes.
+    bool commOpen = false;
     if (wantsFacts) {
         tagElements(facts, elements);
         facts.text = m_lineToUser;
         facts.plain = chunk.plain.trimmed();
-        bool commOpen = false;
         for (const XmlTagEnum tag : m_xmlTracker.openTags()) {
             commOpen = commOpen || toXmlCategory(tag) == XmlCategoryEnum::COMMUNICATION;
         }
-        for (const LineFacts &record : m_lineTagger.finish(std::move(facts), commOpen)) {
-            m_observer.observeLineFacts(record);
+        if (!chunk.held) {
+            for (const LineFacts &record : m_lineTagger.finish(std::move(facts), commOpen)) {
+                m_observer.observeLineFacts(record);
+            }
         }
+    }
+    if (chunk.held) {
+        m_chunkFrame.hold(chunk,
+                          traffic,
+                          [this,
+                           text = m_lineToUser,
+                           spans = m_descriptionSpans,
+                           statLine,
+                           isGoAhead,
+                           plain = chunk.plain,
+                           elements = std::move(elements),
+                           wantsFacts,
+                           facts = std::move(facts),
+                           commOpen](const bool answer) {
+                              if (answer) {
+                                  m_observer.observeQuietLine(plain);
+                              } else if (!text.isEmpty()) {
+                                  if (!spans.empty() || statLine) {
+                                      m_observer.observeTerminalSpans(text, spans, statLine);
+                                  }
+                                  sendToUser(SendToUserSourceEnum::FromMud, text, isGoAhead);
+                              }
+                              for (const XmlElement &xml : elements) {
+                                  m_observer.observeSentToUserXml(xml);
+                              }
+                              if (answer || !wantsFacts) {
+                                  return;
+                              }
+                              for (const LineFacts &record : m_lineTagger.finish(facts, commOpen)) {
+                                  m_observer.observeLineFacts(record);
+                              }
+                          });
     }
     // Last of all: sig2_realPrompt, once every reader of this prompt has published.
     m_chunkFrame.end();
@@ -736,6 +835,18 @@ QString MumeXmlParser::roomKey() const
         key += QLatin1Char('\n') + m_commonData.roomDesc->toQString();
     }
     return key;
+}
+
+void MumeXmlParser::readSpeech(const QString &plain, const XmlTagEnum tag, const bool keeper)
+{
+    if (tag == XmlTagEnum::SOCIAL) {
+        if (const auto hand = parseHandRaised(plain)) {
+            m_observer.observeHandRaised(*hand);
+        }
+    }
+    if (keeper) {
+        publishTradeReplies(m_observer, m_tradeLines.receiveLine(plain));
+    }
 }
 
 void MumeXmlParser::publishContainerEvents(const std::vector<ContainerEvent> &events)
@@ -796,7 +907,32 @@ bool MumeXmlParser::element(const QString &line)
 
     // The attributes of this tag are parsed by parseXmlAttributes(), which
     // XmlElementTracker feeds to the frontend. The room state machine below has never
-    // needed them, so nothing is parsed here.
+    // needed them, so only <link>'s are parsed here.
+
+    // <link href="...">text</link> is passed on to the user as an OSC 8 hyperlink.
+    if (line == "/link") {
+        m_lineToUser.append(QStringLiteral("\x1B]8;;\x1B\\"));
+        return true;
+    }
+    if (line == "link" || line.startsWith("link ")) {
+        for (const auto &[key, value] : parseXmlAttributes(line)) {
+            if (key != "href") {
+                continue;
+            }
+            const auto latin1 = QString::fromLatin1(value.data(),
+                                                    static_cast<qsizetype>(value.size()));
+            const QString href = entities::decode(entities::EncodedString{latin1});
+            // URLs are printable ASCII (RFC 3986); this also keeps C0/C1 controls out of the OSC.
+            const bool isPrintableAscii = std::all_of(href.begin(), href.end(), [](const QChar qc) {
+                return qc.unicode() > 0x20 && qc.unicode() < 0x7F;
+            });
+            if (!href.isEmpty() && isPrintableAscii) {
+                m_lineToUser.append(QStringLiteral("\x1B]8;;") + href + QStringLiteral("\x1B\\"));
+            }
+            break;
+        }
+        return true;
+    }
 
     switch (m_xmlMode) {
     case XmlModeEnum::NONE:
@@ -946,7 +1082,7 @@ bool MumeXmlParser::element(const QString &line)
                     if (!m_lineFlags.isSnoop()) {
                         std::ostringstream os;
                         parseExits(os);
-                        sendToUser(SendToUserSourceEnum::SimulatedOutput, os.str());
+                        sendRoomExits(os.str());
                         m_exitsReady = true;
                     }
                     m_lineFlags.remove(LineFlagEnum::EXITS);

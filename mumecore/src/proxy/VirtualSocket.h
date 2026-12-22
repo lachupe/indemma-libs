@@ -28,6 +28,7 @@ public:
     void connectToPeer(VirtualSocket *peer);
 
     NODISCARD qint64 bytesAvailable() const override;
+    NODISCARD qint64 bytesToWrite() const override;
 
 protected:
     NODISCARD qint64 readData(char *data, qint64 maxlen) override;

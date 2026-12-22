@@ -10,6 +10,8 @@
 #include "../global/Consts.h"
 #include "../global/LineUtils.h"
 #include "../global/TextUtils.h"
+#include "GmcpUtils.h"
+#include "NewEnviron.h"
 
 #include <ostream>
 #include <sstream>
@@ -19,7 +21,8 @@
 static void normalizeForUser(std::ostream &os, const bool goAhead, const std::string_view sv)
 {
     // REVISIT: perform ANSI normalization in this function, too?
-    foreachLine(sv, [&os, goAhead](std::string_view line) {
+    const char *const start = sv.data();
+    foreachLine(sv, [&os, goAhead, start](std::string_view line) {
         if (line.empty()) {
             return;
         }
@@ -30,13 +33,27 @@ static void normalizeForUser(std::ostream &os, const bool goAhead, const std::st
 
         if (!line.empty()) {
             using char_consts::C_CARRIAGE_RETURN;
-            foreachCharMulti2(line, C_CARRIAGE_RETURN, [&os, goAhead](std::string_view txt) {
-                // so it's only allowed to contain carriage returns if goAhead is true?
-                // why not just remove all of the extra carriage returns?
-                if (!txt.empty() && (txt.front() != C_CARRIAGE_RETURN || goAhead)) {
-                    os << txt;
+            // A CR before an erase of the line (ESC [ K), even with the NUL telnet puts after it,
+            // redraws the line, as MUME does over a prompt.
+            auto beforeEraseLine = [&line](const std::string_view txt) {
+                auto rest = line.substr(static_cast<size_t>(txt.data() + txt.size() - line.data()));
+                while (!rest.empty() && rest.front() == char_consts::C_NUL) {
+                    rest.remove_prefix(1);
                 }
-            });
+                return rest.starts_with("\x1b[K") || rest.starts_with("\x1b[0K");
+            };
+            foreachCharMulti2(line,
+                              C_CARRIAGE_RETURN,
+                              [&os, &goAhead, &start, &beforeEraseLine](const std::string_view txt) {
+                                  // so it's only allowed to contain carriage returns if goAhead is true?
+                                  // why not just remove all of the extra carriage returns?
+                                  // A leading one is kept: it overwrites the prompt before it.
+                                  if (!txt.empty()
+                                      && (txt.front() != C_CARRIAGE_RETURN || goAhead
+                                          || txt.data() == start || beforeEraseLine(txt))) {
+                                      os << txt;
+                                  }
+                              });
         }
 
         if (hasNewline) {
@@ -83,11 +100,15 @@ void UserTelnet::onConnected()
 {
     reset();
     resetGmcpModules();
+    // Not in resetGmcpModules(): MUME keeps sending a channel after Core.Supports.Set.
+    m_commChannels.clear();
 
     // Negotiate options
     requestTelnetOption(TN_DO, OPT_TERMINAL_TYPE);
     requestTelnetOption(TN_DO, OPT_NAWS);
     requestTelnetOption(TN_DO, OPT_CHARSET);
+    // MNES requests from MUME are passed on to the user's client
+    requestTelnetOption(TN_DO, OPT_NEW_ENVIRON);
     // Most clients expect the server (i.e. MMapper) to send IAC WILL GMCP
     requestTelnetOption(TN_WILL, OPT_GMCP);
     // Request permission to replace IAC GA with IAC EOR
@@ -115,9 +136,17 @@ void UserTelnet::onGmcpToUser(const GmcpMessage &msg)
     const std::size_t found = name.find_last_of(char_consts::C_PERIOD);
     try {
         const GmcpModule mod{name.substr(0, found)};
-        if (m_gmcp.modules.find(mod) != m_gmcp.modules.end()) {
-            sendGmcpMessage(msg);
+        if (m_gmcp.modules.find(mod) == m_gmcp.modules.end()) {
+            return;
         }
+        // MMapper enables every channel for itself; the client only gets the ones it enabled.
+        if (msg.isCommChannelText()) {
+            const auto optChannel = GmcpUtils::getCommChannelName(msg);
+            if (!optChannel || !m_commChannels.contains(*optChannel)) {
+                return;
+            }
+        }
+        sendGmcpMessage(msg);
 
     } catch (const std::exception &e) {
         qWarning() << "Message" << msg.toRawBytes() << "error because:" << e.what();
@@ -162,6 +191,11 @@ void UserTelnet::virt_receiveGmcpMessage(const GmcpMessage &msg)
                                  && msg.getJsonDocument()->getArray().has_value();
 
     if (!requiresRewrite) {
+        if (msg.isCommChannelEnable()) {
+            if (const auto optChannel = GmcpUtils::getCommChannelName(msg)) {
+                m_commChannels.insert(*optChannel);
+            }
+        }
         m_outputs.onRelayGmcpFromUserToMud(msg);
         return;
     }
@@ -222,6 +256,29 @@ void UserTelnet::virt_receiveTerminalType(const TelnetTermTypeBytes &data)
         qDebug() << "Received Terminal Type" << data;
     }
     m_outputs.onRelayTermTypeFromUserToMud(data);
+}
+
+void UserTelnet::onRelayNewEnvironRequest(const TelnetNewEnvironBytes &data)
+{
+    const auto &options = getOptions();
+    if (options.hisOptionState[OPT_NEW_ENVIRON] && options.heAnnouncedState[OPT_NEW_ENVIRON]) {
+        sendNewEnviron(data);
+        return;
+    }
+
+    // The user's client doesn't support NEW-ENVIRON, so answer that nothing is defined.
+    m_outputs.onRelayNewEnvironFromUserToMud(
+        TelnetNewEnvironBytes{new_environ::encode(new_environ::IS, {})});
+}
+
+void UserTelnet::virt_receiveNewEnviron(const TelnetNewEnvironBytes &data)
+{
+    // Only replies and updates are relayed; the user's client has no business sending SEND.
+    const auto cmd = static_cast<uint8_t>(data.at(0));
+    if (cmd != new_environ::IS && cmd != new_environ::INFO) {
+        return;
+    }
+    m_outputs.onRelayNewEnvironFromUserToMud(data);
 }
 
 void UserTelnet::virt_receiveWindowSize(const int x, const int y)

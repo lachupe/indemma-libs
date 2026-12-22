@@ -3,12 +3,12 @@
 // Copyright (C) 2026 The MMapper Authors
 
 #include "global/macros.h"
+#include "mumeproto/WildcardPattern.h"
 
 #include <array>
 #include <optional>
 #include <vector>
 
-#include <QRegularExpression>
 #include <QString>
 
 namespace mumeproto {
@@ -25,9 +25,10 @@ struct NODISCARD PowwowSpan final
 class NODISCARD PowwowPattern final
 {
 private:
-    QRegularExpression m_regex;
+    WildcardPattern m_pattern;
     QString m_literal;
     std::vector<int> m_slotOrder;
+    std::vector<size_t> m_slotPieces;
     QString m_error;
 
 public:

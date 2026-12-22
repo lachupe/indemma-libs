@@ -28,6 +28,7 @@
     X(MMAPPER_ACCOUNT, MMapperAccount, "mmapper.account", "MMapper.Account") \
     X(MMAPPER_CHAR, MMapperChar, "mmapper.char", "MMapper.Char") \
     X(MMAPPER_COMBAT, MMapperCombat, "mmapper.combat", "MMapper.Combat") \
+    X(MMAPPER_COMMAND, MMapperCommand, "mmapper.command", "MMapper.Command") \
     X(MMAPPER_GUILD, MMapperGuild, "mmapper.guild", "MMapper.Guild") \
     X(MMAPPER_INN, MMapperInn, "mmapper.inn", "MMapper.Inn") \
     X(MMAPPER_INPUT, MMapperInput, "mmapper.input", "MMapper.Input") \
@@ -55,7 +56,7 @@ enum class NODISCARD GmcpModuleTypeEnum : uint8_t {
 #define X_COUNT(...) +1
 static constexpr const size_t NUM_GMCP_MODULES = XFOREACH_GMCP_MODULE_TYPE(X_COUNT);
 #undef X_COUNT
-static_assert(NUM_GMCP_MODULES == 28);
+static_assert(NUM_GMCP_MODULES == 29);
 static_assert(NUM_GMCP_MODULES == enums::to_underlying(GmcpModuleTypeEnum::UNKNOWN));
 DEFINE_ENUM_COUNT(GmcpModuleTypeEnum, NUM_GMCP_MODULES)
 

@@ -32,6 +32,7 @@ QString plainOf(const QString &line)
 {
     QString text = line;
     mumetext::text::removeAnsiMarksInPlace(text);
+    mumetext::text::foldTypographyInPlace(text);
     return text;
 }
 

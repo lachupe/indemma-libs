@@ -75,6 +75,7 @@ NODISCARD static QString telnetOptionName(uint8_t opt)
         CASE(GMCP);
         CASE(MSSP);
         CASE(LINEMODE);
+        CASE(NEW_ENVIRON);
         CASE(EOR);
     }
     return QString::asprintf("%u", opt);
@@ -317,6 +318,7 @@ void AbstractTelnet::reset()
     m_subnegBuffer.clear();
     m_sentBytes = 0;
     m_recvdGA = false;
+    m_echoMode = true;
 
     assert(m_options.hisOptionState[OPT_COMPRESS2] == false);
     resetCompress();
@@ -452,6 +454,18 @@ void AbstractTelnet::sendMudServerStatus(const TelnetMsspBytes &data)
     s.addSubnegEnd();
 }
 
+void AbstractTelnet::sendNewEnviron(const TelnetNewEnvironBytes &data)
+{
+    if (m_debug) {
+        qDebug() << "Sending NEW-ENVIRON:" << data;
+    }
+
+    TelnetFormatter s{*this};
+    s.addSubnegBegin(OPT_NEW_ENVIRON);
+    s.addEscapedBytes(data.getQByteArray());
+    s.addSubnegEnd();
+}
+
 void AbstractTelnet::sendLineModeEdit()
 {
     if (m_debug) {
@@ -577,7 +591,7 @@ void AbstractTelnet::processTelnetCommand(const AppendBuffer &command)
                     || (option == OPT_CHARSET)
                     || (option == OPT_COMPRESS2 && !NO_ZLIB && !m_compressFailed)
                     || (option == OPT_GMCP) || (option == OPT_MSSP) || (option == OPT_LINEMODE)
-                    || (option == OPT_EOR)) {
+                    || (option == OPT_EOR) || (option == OPT_NEW_ENVIRON)) {
                     sendTelnetOption(TN_DO, option);
                     hisOptionState[option] = true;
 
@@ -630,7 +644,7 @@ void AbstractTelnet::processTelnetCommand(const AppendBuffer &command)
                 if ((option == OPT_SUPPRESS_GA) || (option == OPT_STATUS)
                     || (option == OPT_TERMINAL_TYPE) || (option == OPT_NAWS)
                     || (option == OPT_CHARSET) || (option == OPT_GMCP) || (option == OPT_LINEMODE)
-                    || (option == OPT_EOR)) {
+                    || (option == OPT_EOR) || (option == OPT_NEW_ENVIRON)) {
                     sendTelnetOption(TN_WILL, option);
                     myOptionState[option] = true;
                     if (option == OPT_NAWS) {
@@ -642,6 +656,8 @@ void AbstractTelnet::processTelnetCommand(const AppendBuffer &command)
                         onGmcpEnabled();
                     } else if (option == OPT_LINEMODE) {
                         sendLineModeEdit();
+                    } else if (option == OPT_NEW_ENVIRON) {
+                        onNewEnvironEnabled();
                     } else if (option == OPT_COMPRESS2 && !NO_ZLIB) {
                         // REVISIT: Start deflating after sending IAC SB COMPRESS2 IAC SE
                     } else if (option == OPT_CHARSET && heAnnouncedState[option]) {
@@ -829,6 +845,17 @@ void AbstractTelnet::processTelnetSubnegotiation(const AppendBuffer &payload)
             }
 
             receiveMudServerStatus(TelnetMsspBytes{payload.getQByteArray()});
+        }
+        break;
+
+    case OPT_NEW_ENVIRON:
+        if (myOptionState[OPT_NEW_ENVIRON] || hisOptionState[OPT_NEW_ENVIRON]) {
+            // NEW-ENVIRON <IS|SEND|INFO> ...
+            if (payload.length() < 2) {
+                qWarning() << "Invalid NEW-ENVIRON received" << payload;
+                break;
+            }
+            receiveNewEnviron(TelnetNewEnvironBytes{payload.getQByteArray().mid(1)});
         }
         break;
 

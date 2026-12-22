@@ -4,6 +4,7 @@
 #include "FrontendSession.h"
 
 #include "../global/utils.h"
+#include "../proxy/NewEnviron.h"
 #include "../proxy/TextCodec.h"
 #include "../proxy/connectionlistener.h"
 
@@ -78,6 +79,13 @@ void FrontendSession::virt_sendToMapper(const RawBytes & /*data*/, bool /*goAhea
     // Discarded on purpose. Terminal output reaches frontends through GameObserver, which
     // observes every session; publishing it here as well would duplicate every line for a
     // frontend that happens to be the one driving.
+}
+
+void FrontendSession::virt_receiveNewEnviron(const TelnetNewEnvironBytes &data)
+{
+    if (static_cast<uint8_t>(data.at(0)) == new_environ::SEND) {
+        sendNewEnviron(TelnetNewEnvironBytes{new_environ::makeReply(data.getQByteArray(), {})});
+    }
 }
 
 void FrontendSession::onReadyRead()

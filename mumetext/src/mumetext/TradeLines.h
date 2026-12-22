@@ -3,6 +3,7 @@
 // Copyright (C) 2026 The MMapper Authors
 
 #include "LineReader.h"
+#include "PagedListing.h"
 #include "support/macros.h"
 
 #include <cstdint>
@@ -335,8 +336,8 @@ struct NODISCARD TradeReplies final
 /// quote once its "You have enough money" line has come.
 ///
 /// A reply opens on its first line, lets foreign lines through (someone arriving, a tell) up to
-/// a bound, and closes at its blank line, at the start of another reply, or at the prompt. A
-/// pager line keeps an open reply open and marks it paged.
+/// a bound, and closes at the line after its blank line, at the start of another reply, or at
+/// the prompt. A pager line keeps an open reply open and marks it paged.
 /// Which reply the last line read was a line of (TradeLinesTracker::lastLineKind()), for the
 /// prioritised Log's tags.
 enum class NODISCARD TradeLineKindEnum : uint8_t { NONE, SHOP, GUILD, INN, TROPHIES };
@@ -354,7 +355,7 @@ private:
     int m_strangers = 0;
     QStringList m_lines;
     bool m_paged = false;
-    bool m_afterPager = false;
+    PagedListing m_paging;
     /// The "-----" separators seen in the list being read.
     int m_listGroup = 0;
     /// The text of the last row read, joined with the indented lines MUME wrapped it onto.
@@ -407,10 +408,12 @@ public:
     void receivePager(const PagerLine &pager);
     /// A real prompt (not a pager) closes whatever is open and publishes the window's replies.
     NODISCARD TradeReplies receivePrompt();
-    /// For a new session, when XML mode goes away, and after a line typed with echo off.
     NODISCARD ResetSet resetsOn() const override
     {
-        return {ResetReason::DISCONNECTED, ResetReason::ECHO_OFF, ResetReason::XML_LOST};
+        return {ResetReason::DISCONNECTED,
+                ResetReason::LEFT_GAME,
+                ResetReason::ECHO_OFF,
+                ResetReason::XML_LOST};
     }
     void reset() override;
     /// Whose line the last one receiveLine() read was: a shop's, a guild's, an inn's, the
@@ -419,11 +422,10 @@ public:
 
 private:
     NODISCARD static TradeLineKindEnum kindOfTable(TableEnum table);
-    /// A blank line ends a list or a practice table that has a row, except right after a pager:
-    /// there it is what MUME puts before whatever else it says while the pager waits, and the
-    /// next page goes on with the table.
-    NODISCARD bool blankClosesTable() const { return m_tableHasRow && !(m_paged && !m_afterPager); }
+    void readBlank(const QString &raw);
     void closeTable();
+    void dropTable();
+    NODISCARD bool startsAgain(const QString &line) const;
     void closeTell(TradeReplies &out);
     void closeDeal();
     void openTable(TableEnum table, const QString &line);

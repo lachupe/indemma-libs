@@ -6,6 +6,7 @@
 #include "CharLines.h"
 #include "LineText.h"
 
+#include <algorithm>
 #include <array>
 #include <tuple>
 #include <utility>
@@ -143,6 +144,23 @@ NODISCARD bool isCoinNoun(const QString &word)
            || word == QStringLiteral("pieces") || word == QStringLiteral("piece");
 }
 
+NODISCARD size_t numberWordsEnd(const std::vector<Token> &tokens, const size_t start)
+{
+    size_t end = start;
+    while (end < tokens.size()) {
+        const QString &word = tokens[end].word;
+        const bool joins = word == QStringLiteral("and") && end > start
+                           && (tokens[end - 1].word == QStringLiteral("hundred")
+                               || tokens[end - 1].word == QStringLiteral("thousand"))
+                           && end + 1 < tokens.size() && isNumberWord(tokens[end + 1].word);
+        if (!joins && !isNumberWord(word)) {
+            break;
+        }
+        ++end;
+    }
+    return end;
+}
+
 /// A number starting at tokens[i]: digits, or a run of number words ("forty-one", "one
 /// hundred and five", "a"), and the index after it.
 NODISCARD std::optional<int64_t> readNumber(const std::vector<Token> &tokens, size_t &i)
@@ -167,32 +185,17 @@ NODISCARD std::optional<int64_t> readNumber(const std::vector<Token> &tokens, si
         ++i;
         return 1;
     }
-    size_t j = i;
-    QStringList words;
-    while (j < tokens.size()) {
-        const QString &word = tokens[j].word;
-        if (isNumberWord(word)) {
-            words.append(word);
-            ++j;
-            continue;
-        }
-        // "one hundred and five": an "and" inside a number follows hundred or thousand.
-        if (word == QStringLiteral("and") && !words.isEmpty()
-            && (words.back() == QStringLiteral("hundred")
-                || words.back() == QStringLiteral("thousand"))
-            && j + 1 < tokens.size() && isNumberWord(tokens[j + 1].word)) {
-            words.append(word);
-            ++j;
-            continue;
-        }
-        break;
-    }
-    if (words.isEmpty()) {
+    const size_t end = numberWordsEnd(tokens, i);
+    if (end == i) {
         return std::nullopt;
+    }
+    QStringList words;
+    for (size_t j = i; j < end; ++j) {
+        words.append(tokens[j].word);
     }
     const std::optional<int64_t> number = parseNumberWords(words.join(QLatin1Char(' ')));
     if (number.has_value()) {
-        i = j;
+        i = end;
     }
     return number;
 }
@@ -202,6 +205,7 @@ NODISCARD std::optional<int64_t> readAmount(const std::vector<Token> &tokens,
                                             const size_t i,
                                             size_t &end)
 {
+    static constexpr int64_t MAX_COINS = 1'000'000'000;
     int64_t total = 0;
     int groups = 0;
     size_t j = i;
@@ -233,6 +237,9 @@ NODISCARD std::optional<int64_t> readAmount(const std::vector<Token> &tokens,
             if (k < tokens.size() && isCoinNoun(tokens[k].word)) {
                 ++k;
             }
+        }
+        if (count > MAX_COINS) {
+            return std::nullopt;
         }
         total += count * value;
         ++groups;
@@ -316,6 +323,7 @@ const QRegularExpression g_teacherRow{
 const QRegularExpression g_skillsHeader{
     QStringLiteral(R"(^Skill(?:\s*/\s*Spell)?\s+Knowledge\s+Difficulty\b)")};
 const QRegularExpression g_columns{QStringLiteral(R"(\s{2,})")};
+const QRegularExpression g_skillColumns{QStringLiteral(R"(\s{2,}|\s(?=\*[A-Z]))")};
 const QRegularExpression g_practised{QStringLiteral(
     R"(^You took (\S+) out of (\S+) sessions? in this (?:skill|spell)\. Your knowledge is now (-?\d+)%\.$)")};
 // "You have to stand ..." (elvenrunes), and the level's limit: "You need to be more experienced
@@ -572,6 +580,7 @@ std::optional<Money> findMoney(const QString &sentence)
             const qsizetype start = tokens[i].start;
             return Money{*copper, sentence.mid(start, tokens[end - 1].end - start)};
         }
+        i = std::max(i + 1, numberWordsEnd(tokens, i)) - 1;
     }
     return std::nullopt;
 }
@@ -709,19 +718,23 @@ void TradeLinesTracker::receiveCommand(const SentCommand &sent)
 
 void TradeLinesTracker::openTable(const TableEnum table, const QString &line)
 {
-    closeTable();
+    std::optional<QString> query;
+    if (startsAgain(line)) {
+        if (m_list.has_value()) {
+            query = m_list->query;
+        }
+        dropTable();
+    } else {
+        closeTable();
+    }
     m_table = table;
-    m_tableHasRow = false;
-    m_teacherBeforeHeading = false;
-    m_strangers = 0;
-    m_lines.clear();
-    m_paged = false;
-    m_afterPager = false;
     switch (table) {
     case TableEnum::LIST:
         m_list.emplace();
         m_listRowText.clear();
-        if (!m_listQueries.empty()) {
+        if (query.has_value()) {
+            m_list->query = *query;
+        } else if (!m_listQueries.empty()) {
             m_list->query = m_listQueries.front();
             m_listQueries.pop_front();
         }
@@ -754,8 +767,14 @@ void TradeLinesTracker::markOwnLine(const QString &line)
 {
     m_lines.append(line);
     m_strangers = 0;
-    if (m_paged) {
-        m_afterPager = true;
+    m_paging.receiveRow();
+}
+
+void TradeLinesTracker::readBlank(const QString &raw)
+{
+    m_lines.append(raw);
+    if (m_tableHasRow) {
+        m_paging.receiveBlank();
     }
 }
 
@@ -792,9 +811,9 @@ void readPieces(ShopList &list)
 
 void TradeLinesTracker::closeTable()
 {
-    const TableEnum table = std::exchange(m_table, TableEnum::NONE);
+    const TableEnum table = m_table;
     const QString text = joined(m_lines);
-    const bool complete = !m_paged || m_afterPager;
+    const bool complete = m_paging.complete();
     switch (table) {
     case TableEnum::LIST:
         if (m_list.has_value()) {
@@ -832,6 +851,18 @@ void TradeLinesTracker::closeTable()
     case TableEnum::NONE:
         break;
     }
+    dropTable();
+}
+
+bool TradeLinesTracker::startsAgain(const QString &line) const
+{
+    return m_table != TableEnum::NONE && m_paging.waiting() && !m_lines.isEmpty()
+           && m_lines.front() == line;
+}
+
+void TradeLinesTracker::dropTable()
+{
+    m_table = TableEnum::NONE;
     m_list.reset();
     m_listRowText.clear();
     m_teacher.reset();
@@ -842,7 +873,7 @@ void TradeLinesTracker::closeTable()
     m_teacherBeforeHeading = false;
     m_strangers = 0;
     m_paged = false;
-    m_afterPager = false;
+    m_paging = PagedListing{};
 }
 
 bool TradeLinesTracker::readTableLine(const QString &raw, const QString &text)
@@ -854,10 +885,7 @@ bool TradeLinesTracker::readTableLine(const QString &raw, const QString &text)
     switch (m_table) {
     case TableEnum::LIST: {
         if (text.isEmpty()) {
-            m_lines.append(raw);
-            if (blankClosesTable()) {
-                closeTable();
-            }
+            readBlank(raw);
             return true;
         }
         if (line_text::isRule(text, 3)) {
@@ -907,10 +935,7 @@ bool TradeLinesTracker::readTableLine(const QString &raw, const QString &text)
     }
     case TableEnum::TEACHER: {
         if (text.isEmpty()) {
-            m_lines.append(raw);
-            if (blankClosesTable()) {
-                closeTable();
-            }
+            readBlank(raw);
             return true;
         }
         if (const auto h = g_teacherHeader.match(text); h.hasMatch()) {
@@ -938,17 +963,14 @@ bool TradeLinesTracker::readTableLine(const QString &raw, const QString &text)
     }
     case TableEnum::SKILLS: {
         if (text.isEmpty()) {
-            m_lines.append(raw);
-            if (blankClosesTable()) {
-                closeTable();
-            }
+            readBlank(raw);
             return true;
         }
         if (line_text::isRule(text, 5)) {
             markOwnLine(raw);
             return true;
         }
-        QStringList columns = raw.trimmed().split(g_columns, Qt::SkipEmptyParts);
+        QStringList columns = raw.trimmed().split(g_skillColumns, Qt::SkipEmptyParts);
         if (columns.size() < 4) {
             return false;
         }
@@ -1213,6 +1235,10 @@ TradeReplies TradeLinesTracker::receiveLine(const QString &line)
     const QString raw = line_text::rawLine(line);
     const QString text = raw.simplified();
 
+    if (m_paging.ended() && !text.isEmpty()) {
+        closeTable();
+    }
+
     // The continuations of what wraps at MUME's line width come first: they are no reply's
     // first line.
     if (m_tell.has_value()) {
@@ -1267,7 +1293,11 @@ TradeReplies TradeLinesTracker::receiveLine(const QString &line)
     }
     if (const auto m = g_sessionsLeft.match(text); m.hasMatch()) {
         if (const std::optional<int64_t> left = parseCount(m.captured(1))) {
-            closeTable();
+            if (startsAgain(raw)) {
+                dropTable();
+            } else {
+                closeTable();
+            }
             m_sessionsLeft = left;
             m_sessionsLinePending = true;
             m_sessionsLine = raw;
@@ -1372,11 +1402,11 @@ TradeReplies TradeLinesTracker::receiveLine(const QString &line)
     return out;
 }
 
-void TradeLinesTracker::receivePager(const PagerLine & /*pager*/)
+void TradeLinesTracker::receivePager(const PagerLine &pager)
 {
     if (m_table != TableEnum::NONE) {
         m_paged = true;
-        m_afterPager = false;
+        m_paging.receivePager(pager.percent);
     }
 }
 
@@ -1412,7 +1442,7 @@ void TradeLinesTracker::reset()
     m_strangers = 0;
     m_lines.clear();
     m_paged = false;
-    m_afterPager = false;
+    m_paging = PagedListing{};
     m_listGroup = 0;
     m_list.reset();
     m_teacher.reset();

@@ -220,4 +220,13 @@ void TestRoomEvents::watchRoomEndTest()
     QVERIFY(!watch.receiveLine("[xanscasoebb] *an Elf* leaves west.").has_value());
 }
 
+void TestRoomEvents::watchRoomEndAnyCaseTest()
+{
+    WatchRoomLines watch;
+    watch.receiveCommand(SentCommand{"cast 'watch room' OnsMiuxlha"});
+    QVERIFY(watch.receiveLine("[onsmiuxlha] *an Elf* leaves west.").has_value());
+    QVERIFY(!watch.receiveLine("[onsmiuxlha] Your awareness decreases.").has_value());
+    QVERIFY(!watch.watching());
+}
+
 QTEST_MAIN(TestRoomEvents)

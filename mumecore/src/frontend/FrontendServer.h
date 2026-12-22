@@ -132,7 +132,7 @@ private:
 
     /// The built-in core's position sync over the host's map (FEAT.414); idle until loaded.
     FrontendSync m_sync;
-    /// Runs MMapper.Trade.Request through m_session, and keeps MUME's viewer setting.
+    CommandList m_commands;
     CommandRunner m_runner;
     /// The prioritised Log (MMapper.Log): ranks MUME's lines and keeps the user's rules.
     ImportantLog m_importantLog;
@@ -154,7 +154,7 @@ private:
     /// Where MUME said the player is at the last room display, with the sync's answer then: the
     /// room MMapper.Map.Position named, replayed to a frontend that subscribes later, and the room
     /// of the packages that follow (MMapper.Weather.Ground, MMapper.Room.Contents). None until the
-    /// first room display of a connection.
+    /// first room display of a character.
     std::optional<mumeproto::HostRoom> m_room;
 
     Signal2Lifetime m_lifetime;
@@ -227,6 +227,7 @@ private:
     /// login held for remembering, the position and its sync. Connected before
     /// FrontendPublishers::start().
     void registerOwnHandlers();
+    void forgetCharacter();
     static void sendTo(Client &client, const GmcpMessage &msg);
     void replayTo(Client &client);
     /// Gives the session to `client` if nothing else owns it. Returns true if it now drives.
@@ -236,6 +237,7 @@ private:
     void releaseSession();
     NODISCARD GmcpMessage sessionStateFor(const Client &client) const;
     void handleInput(Client &client, const GmcpMessage &msg);
+    void handleCommandDrop(Client &client, const GmcpMessage &msg);
     /// MMapper.Trade.Request and .Cancel.
     void handleTrade(Client &client, const GmcpMessage &msg);
     /// MMapper.Input.Quiet.

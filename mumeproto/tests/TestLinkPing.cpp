@@ -127,6 +127,26 @@ void TestLinkPing::timeoutTest()
     QCOMPARE(link.toFrontends.back(), QByteArray(R"(MMapper.Link.Ping {"rttMs":15})"));
 }
 
+void TestLinkPing::neverAnsweredTest()
+{
+    Link link;
+    link.ping->request();
+    link.now += mumeproto::LinkPing::TIMEOUT_MS;
+    link.timeout();
+
+    link.ping->request();
+    link.now += 10;
+    QVERIFY(link.ping->claimAnswer());
+    link.now += mumeproto::LinkPing::TIMEOUT_MS;
+    link.timeout();
+
+    link.ping->request();
+    link.now += 20;
+    QVERIFY(link.ping->claimAnswer());
+    QCOMPARE(link.toFrontends.back(), QByteArray(R"(MMapper.Link.Ping {"rttMs":20})"));
+    QVERIFY(!link.ping->inFlight());
+}
+
 void TestLinkPing::userPingTest()
 {
     Link link;

@@ -75,7 +75,6 @@ private:
     CharNeedsTracker m_charNeeds;
 
     bool m_upstreamConnected = false;
-    bool m_echo = true;
     /// The login prompt MUME waits at, MMapper.Session.State's `login`; NONE for none.
     LoginPrompt m_loginPrompt;
 
@@ -105,7 +104,7 @@ public:
 
 public:
     NODISCARD bool upstreamConnected() const { return m_upstreamConnected; }
-    NODISCARD bool echo() const { return m_echo; }
+    NODISCARD bool echo() const { return m_observer.isEchoOn(); }
     NODISCARD const LoginPrompt &loginPrompt() const { return m_loginPrompt; }
 
 public:

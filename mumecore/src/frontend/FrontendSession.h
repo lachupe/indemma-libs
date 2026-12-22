@@ -50,10 +50,12 @@ public:
 public:
     /// Sends one line of player input, exactly as the built-in client's input box does.
     void sendLine(const QString &line);
+    NODISCARD bool isSending() const { return m_socket.bytesToWrite() > 0; }
 
 private:
     void virt_sendRawData(const TelnetIacBytes &data) final;
     void virt_sendToMapper(const RawBytes &data, bool goAhead) final;
+    void virt_receiveNewEnviron(const TelnetNewEnvironBytes &data) final;
 
 private:
     void onReadyRead();

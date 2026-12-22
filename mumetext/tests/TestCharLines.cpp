@@ -813,9 +813,10 @@ void TestCharLines::improvedTest()
     const CharReplies blind = feed({"Yes! You're beginning to get the idea.", PROMPT});
     QCOMPARE(blind.improved.size(), size_t{1});
     QVERIFY(blind.improved.front().skill.isEmpty());
-    const CharReplies named = feed({"You feel your awareness improve.", PROMPT});
+    const CharReplies named = feed({"You feel your swimming improve.", PROMPT});
     QCOMPARE(named.improved.size(), size_t{1});
-    QCOMPARE(named.improved.front().skill, QString("awareness"));
+    QCOMPARE(named.improved.front().skill, QString("swimming"));
+    QVERIFY(feed({"You feel your awareness improve.", PROMPT}).improved.empty());
     QVERIFY(feed({"You feel your legs weaken.", PROMPT}).improved.empty());
 }
 
@@ -1024,6 +1025,9 @@ void TestCharLines::numberWordsTest()
     QCOMPARE(parseNumberWords("one thousand two hundred"), std::optional<int64_t>{1200});
     QVERIFY(!parseNumberWords("").has_value());
     QVERIFY(!parseNumberWords("heavy").has_value());
+    QVERIFY(!parseNumberWords(QStringLiteral("hundred ").repeated(12)).has_value());
+    QVERIFY(!parseNumberWords(QStringLiteral("nine ") + QStringLiteral("hundred ").repeated(20))
+                 .has_value());
 }
 
 void TestCharLines::notCharTest()

@@ -25,6 +25,9 @@ std::optional<CommGroup> parseGroupTell(const QString &line)
             return std::nullopt;
         }
         speaker = text.left(at).trimmed();
+        if (speaker.contains(QLatin1Char('\'')) || speaker.contains(QLatin1Char('"'))) {
+            return std::nullopt;
+        }
         from = at + other.size();
     }
     const qsizetype close = text.lastIndexOf(QLatin1Char('\''));
