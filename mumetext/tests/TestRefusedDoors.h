@@ -37,4 +37,5 @@ private Q_SLOTS:
     static void othersTest();
     static void hiddenNamesTest();
     static void roomChangeTest();
+    static void sharedNameTest();
 };

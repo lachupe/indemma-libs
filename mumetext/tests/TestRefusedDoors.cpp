@@ -1459,6 +1459,36 @@ void TestRefusedDoors::hiddenNamesTest()
     QVERIFY(!back.has_value());
 }
 
+void TestRefusedDoors::sharedNameTest()
+{
+    RoomDoorTracker tracker;
+    std::ignore = tracker.receiveRoomInfo(
+        roomInfo(R"({"id":2,"exits":{"n":{"name":"door"},"e":{"name":"door"}}})"), T0);
+    for (int i = 0; i < 100; ++i) {
+        std::ignore = tracker.receiveLine(QStringLiteral("The door closes quietly."),
+                                          QString{},
+                                          T0 + 2 * i);
+        std::ignore = tracker.receiveLine(QStringLiteral("A guard opens the door."),
+                                          QString{},
+                                          T0 + 2 * i + 1);
+    }
+    QCOMPARE(show(tracker.current()), QStringLiteral("n:door:open e:door:open :door:open"));
+    std::ignore = tracker.receiveLine(QStringLiteral("The door closes quietly."),
+                                      QString{},
+                                      T0 + 300);
+    QCOMPARE(show(tracker.current()), QStringLiteral("n:door:open e:door:open :door:closed"));
+    std::ignore = tracker.receiveLine(QStringLiteral("The exit east seems to blur for a while."),
+                                      QString{},
+                                      T0 + 301);
+    QCOMPARE(show(tracker.current()), QStringLiteral("n:door:open e:door:blocked :door:closed"));
+    std::ignore = tracker.receiveLine(QStringLiteral("The door seems to be closed."),
+                                      QStringLiteral("n"),
+                                      T0 + 302);
+    QCOMPARE(show(tracker.current()), QStringLiteral("n:door:closed e:door:blocked :door:closed"));
+    std::ignore = tracker.receiveDoorReply(reply(A::OPEN, "door", "", R::OPENED, "Ok."), T0 + 303);
+    QCOMPARE(show(tracker.current()), QStringLiteral("n:door:closed e:door:blocked :door:open"));
+}
+
 void TestRefusedDoors::roomChangeTest()
 {
     RoomDoorTracker tracker;
