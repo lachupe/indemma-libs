@@ -170,6 +170,7 @@ private:
     QString m_victim;
     int m_turns = 0;
     int m_prompts = 0;
+    int m_missilePrompts = 0;
     bool m_casting = false;
     /// The last prompt ended the player's own cast.
     bool m_released = false;
@@ -198,6 +199,7 @@ public:
         m_victim.clear();
         m_turns = 0;
         m_prompts = 0;
+        m_missilePrompts = 0;
         m_casting = false;
         m_released = false;
     }

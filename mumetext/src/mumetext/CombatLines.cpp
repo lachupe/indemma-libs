@@ -5,6 +5,7 @@
 
 #include "LineText.h"
 
+#include <algorithm>
 #include <utility>
 
 #include <QRegularExpression>
@@ -607,6 +608,8 @@ const QRegularExpression g_backstabFailed{QStringLiteral(
     R"(^Oops, your victim (?:(?<sensed>seems to have sensed a danger)|caught you by surprise)!$)")};
 const QRegularExpression g_backstabAvoided{QStringLiteral(
     R"(^(?:(?<t>.+?) easily avoids your backstab|(?<a>.+?) tried to sneak up and backstab you, but you avoid it easily)\.$)")};
+const QRegularExpression g_backstabAbsorbed{QStringLiteral(
+    R"(^(?!Your (?:[a-z]+ )?tunic shimmers)(?<a>.+?) fails? to backstab (?<t>.+?)\.$)")};
 const Refusal g_backstabRefusals[] = {
     {QRegularExpression{QStringLiteral(R"(^You can't backstab a fighting person, too alert!$)")},
      "fighting"},
@@ -1811,6 +1814,14 @@ std::optional<CombatEvent> parseCombatLine(const QString &raw)
         event.detail = QStringLiteral("avoided");
         return event;
     }
+    if ((m = g_backstabAbsorbed.match(line)).hasMatch()) {
+        CombatEvent event = make(CombatKindEnum::BACKSTAB, line);
+        event.phase = CombatPhaseEnum::FAILED;
+        event.actor = who(m.captured(u"a"));
+        event.target = who(m.captured(u"t"));
+        event.detail = QStringLiteral("absorbed");
+        return event;
+    }
     for (const Refusal &refusal : g_backstabRefusals) {
         if (refusal.pattern.match(line).hasMatch()) {
             CombatEvent event = make(CombatKindEnum::BACKSTAB, line);
@@ -2222,6 +2233,13 @@ void OwnCastTracker::receiveCommand(const SentCommand &command)
         m_victim = command.args.trimmed();
         return;
     }
+    if (command.verb.size() >= 3
+        && (QStringLiteral("shoot").startsWith(command.verb)
+            || QStringLiteral("load").startsWith(command.verb))) {
+        const bool waits = m_casting || !m_skill.isEmpty() || m_turns > 0;
+        m_missilePrompts = waits ? 2 : 1;
+        return;
+    }
     if (command.verb.size() >= 2 && QStringLiteral("bash").startsWith(command.verb)) {
         CombatEvent event;
         event.kind = CombatKindEnum::SKILL;
@@ -2301,7 +2319,7 @@ std::optional<CombatEvent> OwnCastTracker::receiveTwiddler(const QByteArray &chu
     }
     CombatEvent event;
     if (!m_casting) {
-        if (!m_skill.isEmpty() || ++m_turns < UNKNOWN_ACTION_TURNS) {
+        if (!m_skill.isEmpty() || m_missilePrompts > 0 || ++m_turns < UNKNOWN_ACTION_TURNS) {
             return std::nullopt;
         }
         m_skill = QStringLiteral("busy");
@@ -2322,6 +2340,7 @@ std::optional<CombatEvent> OwnCastTracker::receivePrompt()
 {
     m_released = m_casting;
     m_turns = 0;
+    m_missilePrompts = std::max(0, m_missilePrompts - 1);
     if (m_casting) {
         m_casting = false;
         CombatEvent event;

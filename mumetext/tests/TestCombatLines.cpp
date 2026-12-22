@@ -133,6 +133,16 @@ void TestCombatLines::missTest()
     QCOMPARE(e.actor, QString("An Ohurk-uai soldier"));
     QCOMPARE(e.target, QString("you"));
     QCOMPARE(e.verb, QString("cleave"));
+
+    const CombatEvent pierced = parsed("An orc sentry fails to pierce you.");
+    QCOMPARE(pierced.kind, CombatKindEnum::BLOW);
+    QCOMPARE(pierced.outcome, BlowOutcomeEnum::MISS);
+    for (const char *line : {"Your ebony tunic shimmers as an assassin fails to backstab you.",
+                             "Stolb says 'An assassin fails to backstab you.'",
+                             "Nazgum, failed to backstab me, and didn't want to include it."}) {
+        const auto read = parseCombatLine(QString::fromUtf8(line));
+        QVERIFY2(!read.has_value() || read->kind != CombatKindEnum::BACKSTAB, line);
+    }
 }
 
 void TestCombatLines::fleeTest()
@@ -2255,6 +2265,24 @@ void TestCombatLines::backstabSetTest()
          "An experienced trapper",
          "you",
          "avoided"},
+        {"An experienced trapper fails to backstab you.",
+         B,
+         CombatPhaseEnum::FAILED,
+         "An experienced trapper",
+         "you",
+         "absorbed"},
+        {"*Dalpha the Black Numenorean* fails to backstab a mother eagle (barry).",
+         B,
+         CombatPhaseEnum::FAILED,
+         "*Dalpha the Black Numenorean*",
+         "a mother eagle",
+         "absorbed"},
+        {"You fail to backstab *an Orc*.",
+         B,
+         CombatPhaseEnum::FAILED,
+         "you",
+         "*an Orc*",
+         "absorbed"},
         {"You begin to move silently to the back of your victim...",
          B,
          CombatPhaseEnum::ATTEMPT,
@@ -2927,4 +2955,26 @@ void TestCombatLines::unknownActionTest()
     QCOMPARE(busy->detail, QString("busy"));
     QVERIFY(!turn().has_value());
     QCOMPARE(tracker.receivePrompt()->detail, QString("busy"));
+
+    const auto quiet = [&turn]() {
+        for (int i = 0; i < 2 * OwnCastTracker::UNKNOWN_ACTION_TURNS; ++i) {
+            if (turn().has_value()) {
+                return false;
+            }
+        }
+        return true;
+    };
+    for (const char *command : {"shoot *elf*", "sho", "load", "load 2.crossbow"}) {
+        tracker.receiveCommand(SentCommand{command});
+        QVERIFY2(quiet(), command);
+        QVERIFY2(!tracker.receivePrompt().has_value(), command);
+        QVERIFY2(!quiet(), command);
+        QCOMPARE(tracker.receivePrompt()->detail, QString("busy"));
+    }
+    tracker.receiveEvent(parsed("You attempt to hide yourself."));
+    tracker.receiveCommand(SentCommand{"shoot orc"});
+    QCOMPARE(tracker.receivePrompt()->detail, QString("hide"));
+    QVERIFY(quiet());
+    QVERIFY(!tracker.receivePrompt().has_value());
+    QVERIFY(!quiet());
 }
