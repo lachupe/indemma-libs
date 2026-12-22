@@ -11,6 +11,7 @@
 #include "../src/core/MumeCore.h"
 
 #include <cstdio>
+#include <fstream>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -118,6 +119,222 @@ std::string deflateAll(const std::string &in)
     return out;
 }
 #endif
+
+const std::string PROMPT = "<prompt>* HP:Fine&gt;</prompt>" + bytes({IAC, GA});
+const std::string RENT
+    = "Erienal stores your stuff in the safe, and helps you into your chamber.\r\n";
+const std::string MENU = "Account> " + bytes({IAC, GA});
+
+class Session final
+{
+private:
+    mmapper::MumeCore m_core;
+    int64_t m_now = 50000;
+
+public:
+    Seen seen;
+
+    Session()
+    {
+        m_core.tick(m_now);
+        m_core.sendFromFrontend("Core.Hello", R"({"client":"TestMumeCore","version":"1"})");
+        subscribe();
+        connect();
+    }
+
+    void subscribe()
+    {
+        m_core.sendFromFrontend(
+            "Core.Supports.Set",
+            R"(["MMapper.Session 1","MMapper.Terminal 1","MMapper.Map 1","MMapper.Log 1",)"
+            R"("MMapper.Command 1","MMapper.Trade 1","MMapper.Inn 1","MMapper.Room 1",)"
+            R"("MMapper.Char 1"])");
+        seen.take(m_core);
+    }
+    void connect()
+    {
+        m_core.connected();
+        feed(bytes({IAC, WILL, GMCP}));
+    }
+    void lose()
+    {
+        m_core.disconnected();
+        seen.take(m_core);
+    }
+    void fail()
+    {
+        m_core.connectionFailed("reset by peer");
+        seen.take(m_core);
+    }
+    void feed(const std::string &text)
+    {
+        m_core.feedFromMud(text);
+        m_now += 400;
+        m_core.tick(m_now);
+        std::ignore = m_core.takeToMud();
+        seen.take(m_core);
+    }
+    std::string request(const std::string &name, const std::string &json)
+    {
+        m_core.sendFromFrontend(name, json);
+        const std::string toMud = m_core.takeToMud();
+        seen.take(m_core);
+        return toMud;
+    }
+    void enter(const std::string &name, const std::string &room)
+    {
+        feed(gmcp(R"(Char.Name {"name":")" + name + R"("})") + gmcp("Room.Info " + room) + PROMPT);
+    }
+    [[nodiscard]] bool loadMap(const std::string &path) { return m_core.loadSyncMap(path); }
+};
+
+const std::string LIT = R"({"id":20,"name":"Common Room","environment":"building",)"
+                        R"("exits":{"n":{"id":21}}})";
+const std::string DARK = R"({"environment":"building","exits":{}})";
+
+void echoTest()
+{
+    for (const bool failed : {false, true}) {
+        const std::string how = failed ? " (a socket error)" : " (closed)";
+        Session link;
+        link.feed("Account pass phrase: " + bytes({IAC, WILL, '\x01', IAC, GA}));
+        check(link.seen.has("MMapper.Session.State", R"("echo":false)"),
+              ("echo is off at the pass phrase" + how).c_str());
+        if (failed) {
+            link.fail();
+        } else {
+            link.lose();
+        }
+        link.seen.clear();
+        link.connect();
+        check(link.seen.has("MMapper.Session.State", R"("echo":true)")
+                  && !link.seen.has("MMapper.Session.State", R"("echo":false)"),
+              ("a new connection starts with echo on" + how).c_str());
+        link.enter("Tester", LIT);
+        std::ignore = link.request("MMapper.Input.Command", R"({"id":"l","text":"look"})");
+        check(link.seen.has("MMapper.Command.State", R"("state":"sent")"),
+              ("and its typed lines are seen leaving" + how).c_str());
+        link.feed("A common room.\r\n" + PROMPT);
+        check(contains(link.request("MMapper.Trade.Request", R"({"id":"s","action":"shop.list"})"),
+                       "list"),
+              ("and its trade goes out" + how).c_str());
+    }
+}
+
+void positionTest()
+{
+    const std::string path = "TestMumeCore-sync.json";
+    std::ofstream{path} << R"({"rooms":[{"key":"20","name":"Common Room","id":20,"terrain":"building",)"
+                           R"("exits":{"n":{"to":[1]}}},{"key":"21","name":"Upstairs","id":21,)"
+                           R"("terrain":"building","exits":{"s":{"to":[0]}}}]})";
+    Session game;
+    check(game.loadMap(path), "a small map loads");
+    std::remove(path.c_str());
+    game.enter("Tester", LIT);
+    check(game.seen.has("MMapper.Map.Position", R"("room":"20")"), "the first character is placed");
+    game.seen.clear();
+    game.subscribe();
+    check(game.seen.has("MMapper.Map.Position", R"("room":"20")"), "and a late client is told");
+
+    game.feed("You have been idle, and are pulled into a void.\r\n" + PROMPT);
+    std::ignore = game.request("MMapper.Input.Command", R"({"id":"b","text":"stand"})");
+    game.seen.clear();
+    game.subscribe();
+    check(game.seen.has("MMapper.Map.Position", R"("room":"20")"), "the void forgets no room");
+
+    game.feed(gmcp("Room.Info " + LIT) + RENT + MENU);
+    game.seen.clear();
+    game.subscribe();
+    check(!game.seen.has("MMapper.Map.Position"), "after a rent no room is named");
+    game.feed(gmcp(R"(Char.Name {"name":"Other"})") + gmcp(R"(Event.Moved {"dir":"north"})"));
+    check(!game.seen.has("MMapper.Map.Position"), "nor by what the first one left unread");
+    game.feed(gmcp("Room.Info " + DARK) + PROMPT);
+    check(game.seen.has("MMapper.Map.Position", R"("how":"searching")")
+              && !game.seen.has("MMapper.Map.Position", R"("room":"20")"),
+          "another character in the dark is not where the first one stood");
+}
+
+void logTest()
+{
+    const std::string bell = "A bell rings far away.\r\n";
+    const auto rule = [](const std::string &when) {
+        return R"({"requestId":"r","rule":{"text":"A bell rings far away.","priority":9,"when":)"
+               + when + "}}";
+    };
+    const std::string first = gmcp(R"(Char.StatusVars {"race":"Troll"})")
+                              + gmcp(R"(Char.Vitals {"hp":400,"maxhp":400})")
+                              + gmcp(R"(Group.Set [{"id":1,"name":"Tester","type":"you"},)"
+                                     R"({"id":2,"name":"Bob","type":"ally"}])")
+                              + PROMPT;
+    const std::string ranked = R"("priority":9)";
+    for (const std::string when : {R"({"race":["troll"]})", R"({"grouped":true})"}) {
+        Session game;
+        std::ignore = game.request("MMapper.Log.SetRule", rule(when));
+        game.enter("Tester", LIT);
+        game.feed(first + bell);
+        check(game.seen.has("MMapper.Log.Line", ranked), ("the rule holds: " + when).c_str());
+        game.feed("You have been idle, and are pulled into a void.\r\n" + PROMPT);
+        game.seen.clear();
+        game.feed(bell);
+        check(game.seen.has("MMapper.Log.Line", ranked), ("and in the void: " + when).c_str());
+        game.feed(RENT + MENU);
+        game.enter("Other", LIT);
+        game.seen.clear();
+        game.feed(bell);
+        check(!game.seen.has("MMapper.Log.Line", ranked),
+              ("the next character starts without it: " + when).c_str());
+        game.feed(first + bell);
+        check(game.seen.has("MMapper.Log.Line", ranked), ("the rule itself stays: " + when).c_str());
+        game.lose();
+        game.connect();
+        game.enter("Other", LIT);
+        game.seen.clear();
+        game.feed(bell);
+        check(!game.seen.has("MMapper.Log.Line", ranked),
+              ("nor does a new connection start with it: " + when).c_str());
+    }
+    Session game;
+    std::ignore = game.request("MMapper.Log.SetRule", rule(R"({"hpDrop":0.5})"));
+    game.enter("Tester", LIT);
+    game.feed(first + RENT + MENU);
+    game.seen.clear();
+    game.feed(gmcp(R"(Char.Name {"name":"Other"})") + gmcp(R"(Char.Vitals {"hp":40,"maxhp":40})")
+              + bell + PROMPT);
+    check(game.seen.has("MMapper.Terminal.Output", "A bell rings")
+              && !game.seen.has("MMapper.Log.Line", ranked),
+          "40 hit points after another's 400 are no loss");
+}
+
+void markupTest()
+{
+    Session link;
+    link.enter("Tester", LIT);
+    link.feed("<room><name>Common Room</name>\r\n<description>A fire burns.\r\nIt is");
+    link.feed("<exi");
+    link.lose();
+    link.connect();
+    link.seen.clear();
+    link.feed("Welcome back to the land.\r\n");
+    check(link.seen.has("MMapper.Terminal.Output", "Welcome back"),
+          "a tag cut by a lost link swallows nothing of the next connection");
+    link.enter("Tester", LIT);
+    link.seen.clear();
+    link.feed("A bell rings far away.\r\n");
+    check(link.seen.has("MMapper.Log.Line", "A bell rings")
+              && !link.seen.has("MMapper.Log.Line", R"("room")"),
+          "nor is its text read as the last room's");
+}
+
+void rentOfferTest()
+{
+    Session game;
+    game.enter("Tester", LIT);
+    game.feed(gmcp(R"(Room.Chars.Set [{"id":1,"name":"Erienal","type":"npc"}])"));
+    game.seen.clear();
+    game.feed("<tell>Erienal tells you 'It will cost you 27 copper pennies per day.'</tell>\r\n"
+              + RENT + MENU);
+    check(game.seen.has("MMapper.Inn.Offer", "27 copper"), "the price said at the rent is told");
+}
 
 } // namespace
 
@@ -390,6 +607,12 @@ int main()
     const std::vector<std::string> kept = core.takeLog();
     check(kept.size() <= 1000 && !kept.empty() && contains(kept.back(), "no-such-file-2999"),
           "the log nobody takes keeps its last lines only");
+
+    echoTest();
+    positionTest();
+    logTest();
+    markupTest();
+    rentOfferTest();
 
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

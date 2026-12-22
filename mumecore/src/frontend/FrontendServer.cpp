@@ -651,6 +651,13 @@ void FrontendServer::onRoomPosition(const RoomPosition &position)
     m_publishers.publishPosition(*m_room);
 }
 
+void FrontendServer::forgetCharacter()
+{
+    m_sync.reset();
+    m_room.reset();
+    m_importantLog.reset();
+}
+
 void FrontendServer::registerOwnHandlers()
 {
     GameObserver &o = m_observer;
@@ -658,16 +665,16 @@ void FrontendServer::registerOwnHandlers()
     o.sig2_sentToUserGmcp.connect(m_lifetime, [this](const GmcpMessage &msg) {
         m_importantLog.receiveGmcp(msg);
     });
-    o.sig2_connected.connect(m_lifetime, [this]() {
-        // A login held for remembering was the last connection's; so was the Log's state.
+    const auto startOver = [this]() {
         m_loginMemory.reset();
-        m_importantLog.reset();
-        // The last connection's position names no room anyone stands in now.
-        m_room.reset();
-    });
-    o.sig2_disconnected.connect(m_lifetime, [this]() {
-        m_sync.reset();
-        m_loginMemory.reset();
+        forgetCharacter();
+    };
+    o.sig2_connected.connect(m_lifetime, startOver);
+    o.sig2_disconnected.connect(m_lifetime, startOver);
+    o.sig2_gameStateChanged.connect(m_lifetime, [this](const GameStateEnum state) {
+        if (!isInGame(state)) {
+            forgetCharacter();
+        }
     });
     // Where MUME says the player is, before the snapshots built from the same room display.
     o.sig2_roomPosition.connect(m_lifetime,

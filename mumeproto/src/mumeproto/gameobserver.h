@@ -244,6 +244,7 @@ private:
     PromptFogEnum m_fog = PromptFogEnum::NO_FOG;
     GameStateEnum m_gameState = GameStateEnum::UNKNOWN;
     bool m_viewerClaimed = false;
+    bool m_echo = true;
     QStringList m_leavingIds;
     /// What the parser said of the chunk it is about to send to the user: its text, to know the
     /// chunk by, and the parts of it that are a room's description. See observeTerminalSpans().
@@ -361,4 +362,5 @@ public:
     NODISCARD PromptFogEnum getFog() const { return m_fog; }
     NODISCARD GameStateEnum getGameState() const { return m_gameState; }
     NODISCARD bool isViewerClaimed() const { return m_viewerClaimed; }
+    NODISCARD bool isEchoOn() const { return m_echo; }
 };

@@ -154,7 +154,7 @@ private:
     /// Where MUME said the player is at the last room display, with the sync's answer then: the
     /// room MMapper.Map.Position named, replayed to a frontend that subscribes later, and the room
     /// of the packages that follow (MMapper.Weather.Ground, MMapper.Room.Contents). None until the
-    /// first room display of a connection.
+    /// first room display of a character.
     std::optional<mumeproto::HostRoom> m_room;
 
     Signal2Lifetime m_lifetime;
@@ -227,6 +227,7 @@ private:
     /// login held for remembering, the position and its sync. Connected before
     /// FrontendPublishers::start().
     void registerOwnHandlers();
+    void forgetCharacter();
     static void sendTo(Client &client, const GmcpMessage &msg);
     void replayTo(Client &client);
     /// Gives the session to `client` if nothing else owns it. Returns true if it now drives.

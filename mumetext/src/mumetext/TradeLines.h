@@ -408,10 +408,12 @@ public:
     void receivePager(const PagerLine &pager);
     /// A real prompt (not a pager) closes whatever is open and publishes the window's replies.
     NODISCARD TradeReplies receivePrompt();
-    /// For a new session, when XML mode goes away, and after a line typed with echo off.
     NODISCARD ResetSet resetsOn() const override
     {
-        return {ResetReason::DISCONNECTED, ResetReason::ECHO_OFF, ResetReason::XML_LOST};
+        return {ResetReason::DISCONNECTED,
+                ResetReason::LEFT_GAME,
+                ResetReason::ECHO_OFF,
+                ResetReason::XML_LOST};
     }
     void reset() override;
     /// Whose line the last one receiveLine() read was: a shop's, a guild's, an inn's, the

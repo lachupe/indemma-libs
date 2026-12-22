@@ -138,10 +138,9 @@ public:
                                                           const QString &roomKey);
     void receiveRoomEvent(const RoomEvent &event);
     NODISCARD bool isNpcHere(const QString &nameInLine) const;
-    /// For a new session, or when XML mode goes away.
     NODISCARD ResetSet resetsOn() const override
     {
-        return {ResetReason::DISCONNECTED, ResetReason::XML_LOST};
+        return {ResetReason::DISCONNECTED, ResetReason::LEFT_GAME, ResetReason::XML_LOST};
     }
     void reset() override;
 

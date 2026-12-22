@@ -111,7 +111,6 @@ public:
     void receiveGmcp(const GmcpMessage &msg);
     /// The real prompt: the hit points now are what the next lines' `hpDrop` is measured from.
     void receivePrompt();
-    /// A new connection: the fight, the group, the hit points and the room are forgotten.
     void reset();
 
     /// MMapper.Log.SetRule, .DeleteRule and .Explain; `driving` says whether the frontend that

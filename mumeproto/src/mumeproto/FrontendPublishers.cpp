@@ -275,10 +275,7 @@ void FrontendPublishers::registerSessionHandlers()
         }
     });
 
-    o.sig2_toggledEchoMode.connect(m_lifetime, [this](const bool echo) {
-        m_echo = echo;
-        m_target.publishSessionState();
-    });
+    o.sig2_toggledEchoMode.connect(m_lifetime, [this](bool) { m_target.publishSessionState(); });
 
     // State: the login prompt MUME waits at, in MMapper.Session.State's `login`, so that it
     // comes with `game` and `echo` in one message and is replayed with them. Sent at every

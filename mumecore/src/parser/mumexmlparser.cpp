@@ -111,6 +111,9 @@ MumeXmlParser::MumeXmlParser(MumeClock &mc,
         if (state == GameStateEnum::IN_VOID) {
             return;
         }
+        if (!isInGame(state)) {
+            forgetRoom();
+        }
         resetReaders(!isInGame(state) ? ResetReason::LEFT_GAME : ResetReason::ENTERED_GAME);
     });
     m_observer.sig2_quietCommand.connect(m_lifetime,
@@ -161,10 +164,39 @@ void MumeXmlParser::resetReaders(const ResetReason reason)
 {
     if (reason == ResetReason::XML_LOST) {
         m_xmlTracker.reset();
+    } else if (reason == ResetReason::CONNECTED || reason == ResetReason::DISCONNECTED) {
+        forgetMarkup();
+        forgetRoom();
     }
     m_readers.reset(reason);
     // The commands that were waiting ended without a prompt.
     publishItemCommands();
+}
+
+void MumeXmlParser::forgetMarkup()
+{
+    m_xmlTracker.reset();
+    m_xmlMode = XmlModeEnum::NONE;
+    m_lineFlags.clear();
+    m_readingTag = false;
+    m_tempTag.clear();
+    m_tempCharacters.clear();
+    m_stringBuffer.clear();
+}
+
+void MumeXmlParser::forgetRoom()
+{
+    getQueue().clear();
+    m_commonData.promptFlags.reset();
+    m_commonData.roomExits = RoomInfoExits{};
+    m_commonData.terrain = RoomTerrainEnum::UNDEFINED;
+    m_commonData.roomArea.reset();
+    m_commonData.roomName.reset();
+    m_commonData.roomDesc.reset();
+    m_commonData.roomContents.reset();
+    m_serverId = INVALID_SERVER_ROOMID;
+    m_move = CommandEnum::NONE;
+    m_eventReady = false;
 }
 
 void MumeXmlParser::publishItemCommands()
@@ -435,6 +467,9 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         // A rent, camp rent or quit, or MUME's menu: the character has left the game with the
         // connection still open, which nothing in GMCP says. Prompts too, for "Account> ".
         if (const auto gameState = parseGameStateLine(plain)) {
+            if (!isInGame(*gameState)) {
+                publishTradeReplies(m_observer, m_tradeLines.receivePrompt());
+            }
             m_observer.observeGameState(*gameState);
         }
         // The account menu, `list`'s characters and the menu's refusals. The `Account> ` prompt

@@ -61,7 +61,10 @@ private:
     bool m_waiting = false;
 
 public:
-    NODISCARD ResetSet resetsOn() const override { return {ResetReason::DISCONNECTED}; }
+    NODISCARD ResetSet resetsOn() const override
+    {
+        return {ResetReason::DISCONNECTED, ResetReason::LEFT_GAME};
+    }
     void reset() override;
     /// A line on its way to MUME: a `consider` starts a reply.
     void receiveCommand(const SentCommand &command) override;

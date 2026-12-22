@@ -23,6 +23,7 @@
 #include "mumetext/TradeLines.h"
 #include "mumetext/WeatherLines.h"
 
+#include <algorithm>
 #include <array>
 #include <tuple>
 
@@ -129,6 +130,16 @@ void TestLineReaders::resetOnlyWhereDeclaredTest()
     QVERIFY(!all.followers.resetsOn().has(R::XML_LOST));
     QVERIFY(!all.login.resetsOn().has(R::LEFT_GAME));
 
+    const std::vector<const LineReader *> notTheCharacters{&all.frame,
+                                                           &all.account,
+                                                           &all.login,
+                                                           &all.tagger};
+    for (const LineReader *const reader : all.readers.all()) {
+        const bool kept = std::find(notTheCharacters.begin(), notTheCharacters.end(), reader)
+                          != notTheCharacters.end();
+        QCOMPARE(reader->resetsOn().has(R::LEFT_GAME), !kept);
+    }
+
     // A reason resets what declares it, and only that.
     Counter counter;
     LineReaders readers;
@@ -175,13 +186,15 @@ void TestLineReaders::stateIsForgottenTest()
 
     // A consider waiting for its verdict is let go on a disconnect: the next lone advice line
     // is read as one.
-    ConsiderReader consider;
-    consider.receiveCommand(SentCommand{QStringLiteral("consider orc"), 0});
-    LineReaders readers;
-    readers.add(consider);
-    readers.reset(R::DISCONNECTED);
-    const auto lone = consider.receiveLine(QStringLiteral("You ARE mad!"));
-    QVERIFY(lone.has_value());
+    for (const R reason : {R::DISCONNECTED, R::LEFT_GAME}) {
+        ConsiderReader consider;
+        consider.receiveCommand(SentCommand{QStringLiteral("consider orc"), 0});
+        LineReaders readers;
+        readers.add(consider);
+        readers.reset(reason);
+        const auto lone = consider.receiveLine(QStringLiteral("You ARE mad!"));
+        QVERIFY(lone.has_value());
+    }
 
     // The commands that waited end without a prompt, and are handed to the parser.
     ItemCommandTracker commands;

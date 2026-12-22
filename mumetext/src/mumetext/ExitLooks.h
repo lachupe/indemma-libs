@@ -144,7 +144,10 @@ public:
     NODISCARD bool waiting() const;
     NODISCARD ResetSet resetsOn() const override
     {
-        return {ResetReason::DISCONNECTED, ResetReason::CONNECTED, ResetReason::ECHO_OFF};
+        return {ResetReason::DISCONNECTED,
+                ResetReason::CONNECTED,
+                ResetReason::LEFT_GAME,
+                ResetReason::ECHO_OFF};
     }
     void reset() override;
 

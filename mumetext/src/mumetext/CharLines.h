@@ -329,10 +329,12 @@ public:
     void receivePager(int percent);
     /// A prompt closes whatever is open.
     NODISCARD CharReplies receivePrompt();
-    /// For a new session, or when XML mode goes away.
     NODISCARD ResetSet resetsOn() const override
     {
-        return {ResetReason::DISCONNECTED, ResetReason::ECHO_OFF, ResetReason::XML_LOST};
+        return {ResetReason::DISCONNECTED,
+                ResetReason::LEFT_GAME,
+                ResetReason::ECHO_OFF,
+                ResetReason::XML_LOST};
     }
     void reset() override;
     /// Whose line the last one receiveLine() read was: `stat`'s block, `score`'s line, or the

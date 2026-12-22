@@ -156,6 +156,7 @@ CommandRunner::CommandRunner(GameObserver &observer, CommandList &commands, Publ
     m_observer.sig2_disconnected.connect(m_lifetime, resetConnection);
     m_observer.sig2_gameStateChanged.connect(m_lifetime, [this](const GameStateEnum state) {
         if (!isInGame(state)) {
+            m_lastSessionsLeft.reset();
             m_viewerClaim.newLogin();
             m_pretypeSent = false;
         } else if (state != GameStateEnum::PLAYING) {

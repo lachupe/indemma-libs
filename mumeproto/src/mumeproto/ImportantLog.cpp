@@ -265,6 +265,7 @@ QString ImportantLog::aboutOf(const LineFacts &facts) const
 
 void ImportantLog::reset()
 {
+    m_race.clear();
     m_lastFightMs.reset();
     m_group.clear();
     m_roomChars.clear();

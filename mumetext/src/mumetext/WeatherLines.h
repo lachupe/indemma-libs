@@ -118,10 +118,9 @@ public:
     NODISCARD std::optional<GroundState> receive(const XmlElement &element,
                                                  const std::optional<WeatherLine> &line);
     NODISCARD const GroundState &state() const { return m_state; }
-    /// For a new session, or when XML mode goes away.
     NODISCARD ResetSet resetsOn() const override
     {
-        return {ResetReason::DISCONNECTED, ResetReason::XML_LOST};
+        return {ResetReason::DISCONNECTED, ResetReason::LEFT_GAME, ResetReason::XML_LOST};
     }
     void reset() override;
 };

@@ -670,6 +670,18 @@ void TestCommandRunner::practiseLimitTest()
     QCOMPARE(sessions.reason(), QStringLiteral("limit reached"));
     QCOMPARE(sessions.sent.size(), 2);
 
+    Mume other;
+    teacher.sessionsLeft = 1;
+    other.observer.observeGuildTeacher(teacher);
+    other.observer.observeGameState(GameStateEnum::RENTED);
+    other.observer.observeGameState(GameStateEnum::PLAYING);
+    other.request(R"({"id":"o","action":"guild.practise","name":"portal","times":"limit"})");
+    other.flush();
+    other.line(QStringLiteral("You took sessions in this skill."));
+    other.observer.observeGuildPractised(practised(1, 22));
+    other.prompt();
+    QCOMPARE(other.sent.size(), 2);
+
     // A refusal after the first step is the limit too.
     Mume refused;
     refused.request(R"({"id":"r","action":"guild.practise","name":"portal","times":"limit"})");

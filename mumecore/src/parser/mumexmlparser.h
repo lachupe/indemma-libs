@@ -156,6 +156,8 @@ private:
     void receiveSent(const QString &text);
     /// Resets every reader that declares `reason`, in one place.
     void resetReaders(ResetReason reason);
+    void forgetMarkup();
+    void forgetRoom();
     /// Tells the GameObserver of the item commands that began or ended.
     void publishItemCommands();
     NODISCARD QString characters(QString &ch);

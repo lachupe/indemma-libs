@@ -125,7 +125,6 @@ private:
     AnswerBlock m_block;
     bool m_judging = false;
 
-    bool m_echo = true;
     bool m_loginPrompt = false;
     std::optional<int64_t> m_retireAskedAt;
     ServerRoomId m_room = INVALID_SERVER_ROOMID;
@@ -171,7 +170,7 @@ public:
     NODISCARD std::vector<GmcpMessage> states() const;
     NODISCARD std::optional<GmcpMessage> stateOf(const QString &id) const;
     NODISCARD bool settled() const;
-    NODISCARD bool echo() const { return m_echo; }
+    NODISCARD bool echo() const;
     NODISCARD bool pagerOpen() const { return m_pagerOpen; }
     NODISCARD bool pagerOwned() const { return m_pagerOpen && m_pagerOwned; }
 

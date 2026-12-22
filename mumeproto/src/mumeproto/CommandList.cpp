@@ -186,10 +186,8 @@ CommandList::CommandList(GameObserver &observer,
 
     m_observer.sig2_connected.connect(m_lifetime, [this]() { resetConnection(); });
     m_observer.sig2_disconnected.connect(m_lifetime, [this]() { resetConnection(); });
-    m_observer.sig2_toggledEchoMode.connect(m_lifetime, [this](const bool echo) {
-        m_echo = echo;
-        end(QStringLiteral("echo changed"));
-    });
+    m_observer.sig2_toggledEchoMode.connect(m_lifetime,
+                                            [this](bool) { end(QStringLiteral("echo changed")); });
     m_observer.sig2_loginPrompt.connect(m_lifetime, [this](const LoginPrompt &prompt) {
         m_loginPrompt = prompt.kind != LoginPromptKindEnum::NONE;
     });
@@ -211,9 +209,14 @@ int64_t CommandList::now() const
     return m_now ? m_now() : steadyNowMs();
 }
 
+bool CommandList::echo() const
+{
+    return m_observer.isEchoOn();
+}
+
 bool CommandList::listing() const
 {
-    return m_echo && !m_loginPrompt && isInGame(m_observer.getGameState());
+    return echo() && !m_loginPrompt && isInGame(m_observer.getGameState());
 }
 
 bool CommandList::leftBy(const ListedCommand &command, const GameStateEnum state) const
@@ -824,7 +827,6 @@ void CommandList::resetConnection()
 {
     end(QStringLiteral("disconnected"));
     m_block = AnswerBlock{};
-    m_echo = true;
     m_loginPrompt = false;
     m_retireAskedAt.reset();
     m_room = INVALID_SERVER_ROOMID;

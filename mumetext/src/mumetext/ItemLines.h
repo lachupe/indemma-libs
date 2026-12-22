@@ -181,10 +181,12 @@ public:
     NODISCARD std::vector<ItemBlock> receiveLine(const QString &line);
     void receivePager(int percent);
     NODISCARD std::vector<ItemBlock> receivePrompt();
-    /// For a new session, or when XML mode goes away.
     NODISCARD ResetSet resetsOn() const override
     {
-        return {ResetReason::DISCONNECTED, ResetReason::ECHO_OFF, ResetReason::XML_LOST};
+        return {ResetReason::DISCONNECTED,
+                ResetReason::LEFT_GAME,
+                ResetReason::ECHO_OFF,
+                ResetReason::XML_LOST};
     }
     void reset() override;
     /// Whether the last line receiveLine() read was a listing's: its header, an item, or the
@@ -225,7 +227,10 @@ class NODISCARD ItemCommandTracker final : public LineReader
 public:
     NODISCARD ResetSet resetsOn() const override
     {
-        return {ResetReason::DISCONNECTED, ResetReason::ECHO_OFF, ResetReason::XML_LOST};
+        return {ResetReason::DISCONNECTED,
+                ResetReason::LEFT_GAME,
+                ResetReason::ECHO_OFF,
+                ResetReason::XML_LOST};
     }
     void reset() override;
     /// The player's command, kept for what MUME answers: the observation made of it, if it is

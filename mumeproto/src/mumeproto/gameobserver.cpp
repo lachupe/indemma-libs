@@ -11,12 +11,14 @@
 void GameObserver::observeConnected()
 {
     m_gameState = GameStateEnum::UNKNOWN;
+    m_echo = true;
     sig2_connected.invoke();
 }
 
 void GameObserver::observeDisconnected()
 {
     m_gameState = GameStateEnum::UNKNOWN;
+    m_echo = true;
     sig2_disconnected.invoke();
 }
 
@@ -125,6 +127,7 @@ void GameObserver::observeItemEvent(const ItemEvent &event)
 
 void GameObserver::observeToggledEchoMode(const bool echo)
 {
+    m_echo = echo;
     sig2_toggledEchoMode.invoke(echo);
 }
 
