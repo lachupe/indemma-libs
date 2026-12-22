@@ -705,17 +705,43 @@ struct NODISCARD SkillLine final
     QRegularExpression pattern;
     CombatPhaseEnum phase;
     const char *skill;
-    bool midway = false;
+    const char *quality = "";
+    bool unnamed = false;
 };
 
 #define SKILL_LINE(re, phase, skill) \
     {QRegularExpression{QStringLiteral(re)}, CombatPhaseEnum::phase, skill}
+#define SKILL_STAGE(re, phase, skill, stage) \
+    {QRegularExpression{QStringLiteral(re)}, CombatPhaseEnum::phase, skill, stage}
+#define SKILL_UNNAMED(re, phase, skill, stage) \
+    {QRegularExpression{QStringLiteral(re)}, CombatPhaseEnum::phase, skill, stage, true}
 
 const SkillLine g_skillLines[] = {
     SKILL_LINE(R"(^You try to bind your wounds\.$)", STARTED, "bandage"),
-    SKILL_LINE(R"(^Using your lockpicks, you try to pick the lock\.\.\.$)", STARTED, "pick"),
+    SKILL_LINE(R"(^(?<a>.+?) successfully binds (?!your ).+? wound\.$)", DONE, "bandage"),
+    SKILL_LINE(R"(^(?<a>.+?) fails to bind .+? wound\.$)", BROKEN, "bandage"),
+    SKILL_LINE(R"(^(?<a>.+?) tries to bind (?:his|her|its|their) wound, but only makes it worse\.$)",
+               BROKEN,
+               "bandage"),
+    SKILL_LINE(R"(^You begin smearing the thick paste onto your wounds\.$)", STARTED, "smear"),
+    SKILL_LINE(R"(^(?<a>.+?) begins smearing some thick paste onto (?:his|her|its|their) wounds\.$)",
+               STARTED,
+               "smear"),
+    SKILL_LINE(R"(^Using .+?, you try to (?:pick|enable) the lock ?\.\.\.$)", STARTED, "pick"),
+    SKILL_LINE(R"(^You begin to try to (?:pick|enable) the lock ?\.\.\.$)", STARTED, "pick"),
+    SKILL_LINE(R"(^Using .+?, (?<a>(?!you ).+?) tries to (?:pick|enable) .*?lock ?\.\.\.$)",
+               STARTED,
+               "pick"),
+    SKILL_LINE(R"(^(?<a>.+?) skill?fully picks the lock of the (?<i>.+?)\.$)", DONE, "pick"),
     SKILL_LINE(R"(^You stop trying to pick the lock\.$)", BROKEN, "pick"),
-    SKILL_LINE(R"(^You begin to search(?:\.\.\.| .+\.)$)", STARTED, "search"),
+    SKILL_LINE(R"(^You failed to pick the lock\.$)", BROKEN, "pick"),
+    SKILL_STAGE(R"(^(?<a>.+?) is (?:standing |sitting |resting )?here,? picking a lock\.$)",
+                STARTED,
+                "pick",
+                "midway"),
+    SKILL_LINE(R"(^You begin to search(?: ?\.\.\.| .+\.)$)", STARTED, "search"),
+    SKILL_LINE(R"(^You start to search for (?<i>.+?)\.$)", STARTED, "reveal"),
+    SKILL_LINE(R"(^You lose your bearings and stop searching\.$)", BROKEN, "track"),
     SKILL_LINE(R"(^You carefully examine the ground around you, looking for tracks\.\.\.$)",
                STARTED,
                "track"),
@@ -724,13 +750,90 @@ const SkillLine g_skillLines[] = {
         STARTED,
         "track"),
     SKILL_LINE(R"(^You attempt to hide yourself\.$)", STARTED, "hide"),
-    {QRegularExpression{QStringLiteral(
-         R"(^(?<a>.+?) is (?:standing |sitting |resting )?here,? picking a lock\.$)")},
-     CombatPhaseEnum::STARTED,
-     "pick",
-     true},
+    SKILL_LINE(R"(^You start butchering (?<i>the corpse(?: of .+?)?)\.$)", STARTED, "butcher"),
+    SKILL_LINE(R"(^(?<a>.+?) starts butchering (?<i>the corpse(?: of .+?)?)\.$)",
+               STARTED,
+               "butcher"),
+    SKILL_LINE(R"(^(?<a>.+?) finishes butchering the corpse(?: of .+?)?\.$)", DONE, "butcher"),
+    SKILL_LINE(R"(^(?<a>.+?) stops butchering the corpse(?: of .+?)?\.$)", BROKEN, "butcher"),
+    SKILL_LINE(R"(^You start taking the scalp from (?<i>the corpse(?: of .+?)?)\.$)",
+               STARTED,
+               "scalp"),
+    SKILL_LINE(R"(^(?<a>.+?) starts taking the scalp from (?<i>the corpse(?: of .+?)?)\.$)",
+               STARTED,
+               "scalp"),
+    SKILL_LINE(R"(^You start draining the blood from (?<i>the corpse(?: of .+?)?) into your .+\.$)",
+               STARTED,
+               "drain"),
+    SKILL_LINE(
+        R"(^(?<a>.+?) starts draining the blood from (?<i>the corpse(?: of .+?)?) into (?:his|her|its|their) .+\.$)",
+        STARTED,
+        "drain"),
+    SKILL_LINE(R"(^You gather wood and prepare a pyre\.$)", STARTED, "pyre"),
+    SKILL_LINE(R"(^(?<a>.+?) gathers wood and prepares a pyre\.$)", STARTED, "pyre"),
+    SKILL_LINE(R"(^Flames rise quickly as (?<a>.+?) sets fire to the corpses?\.$)", DONE, "pyre"),
+    SKILL_LINE(R"(^You start crushing the plant\.$)", STARTED, "crush"),
+    SKILL_LINE(R"(^(?<a>.+?) starts crushing a plant\.$)", STARTED, "crush"),
+    SKILL_LINE(R"(^You start mixing the contents of (?<i>.+?)\.$)", STARTED, "mix"),
+    SKILL_LINE(R"(^(?<a>.+?) starts mixing some stuff in (?<i>.+?)\.$)", STARTED, "mix"),
+    SKILL_LINE(R"(^You stop mixing the contents of .+\.$)", BROKEN, "mix"),
+    SKILL_LINE(R"(^You put all your weight against the (?<i>.+?), trying to (?:open|close) it\.$)",
+               STARTED,
+               "push"),
+    SKILL_LINE(R"(^You try to help the (?<i>.+?) (?:open|close)\.$)", STARTED, "push"),
+    SKILL_LINE(
+        R"(^(?<a>.+?) puts all (?:his|her|its|their) weight against the (?<i>.+?), trying to (?:open|close) it\.$)",
+        STARTED,
+        "push"),
+    SKILL_LINE(
+        R"(^With a powerful magical gesture, and uttering ancient words of power, you draw upon the corrupting influence of the servants of Morgoth\.$)",
+        STARTED,
+        "corrupt"),
+    SKILL_UNNAMED(R"(^In response, a strange black aura begins to form around the (?<i>.+?)\.\.\.$)",
+                  STEP,
+                  "corrupt",
+                  "aura"),
+    SKILL_STAGE(
+        R"(^You try to channel the powers of darkness into the (?<i>.+?), which seems to resist with every ounce of its strength\.$)",
+        STEP,
+        "corrupt",
+        "resist"),
+    SKILL_STAGE(
+        R"(^Suddenly you scream, as painful arcs of lightning jump back and forth between the altar, the .+? and you\.$)",
+        STEP,
+        "corrupt",
+        "lightning"),
+    SKILL_STAGE(R"(^The contest of will between you and the (?<i>.+?) slowly continues\.$)",
+                STEP,
+                "corrupt",
+                "contest"),
+    SKILL_UNNAMED(R"(^With a thundering noise, (?<i>.+?) is twisted into .+\.$)", DONE, "corrupt", ""),
+    SKILL_LINE(R"(^(?<a>.+?) makes a powerful magical gesture\.$)", STARTED, "corrupt"),
+    SKILL_STAGE(
+        R"(^(?<a>.+?) screams loudly and staggers, as lightning arcs through (?:his|her|its|their) body\.$)",
+        STEP,
+        "corrupt",
+        "lightning"),
+    SKILL_STAGE(
+        R"(^(?<a>.+?) grows pale, as s?he draws on every ounce of (?:his|her|its|their) stamina\.$)",
+        STEP,
+        "corrupt",
+        "contest"),
+    SKILL_LINE(R"(^(?<a>.+?) cackles as (?<i>.+?) is twisted into .+\.$)", DONE, "corrupt"),
+    SKILL_LINE(R"(^A nucleus of pure energy coalesces in front of you\.\.\.$)", STARTED, "focus"),
+    SKILL_STAGE(R"(^When the pain and the horror reach a terrifying climax, you collapse\.$)",
+                STEP,
+                "focus",
+                "collapse"),
+    SKILL_UNNAMED(R"(^Suddenly a white light fills the room with a peaceful aura\.+$)",
+                  STEP,
+                  "focus",
+                  "light"),
+    SKILL_LINE(R"(^You extract the matter from the .+? and create your focus\.+$)", DONE, "focus"),
 };
 
+#undef SKILL_UNNAMED
+#undef SKILL_STAGE
 #undef SKILL_LINE
 
 const char *const g_spellNames[] = {
@@ -1846,12 +1949,14 @@ std::optional<CombatEvent> parseCombatLine(const QString &raw)
         if ((m = skill.pattern.match(line)).hasMatch()) {
             CombatEvent event = make(CombatKindEnum::SKILL, line);
             event.phase = skill.phase;
-            event.actor = m.captured(u"a").isEmpty() ? QStringLiteral("you")
-                                                     : who(m.captured(u"a"));
-            event.detail = QString::fromLatin1(skill.skill);
-            if (skill.midway) {
-                event.quality = QStringLiteral("midway");
+            event.casterUnnamed = skill.unnamed;
+            if (!skill.unnamed) {
+                event.actor = m.captured(u"a").isEmpty() ? QStringLiteral("you")
+                                                         : who(m.captured(u"a"));
             }
+            event.detail = QString::fromLatin1(skill.skill);
+            event.effect = withoutArticle(m.captured(u"i"));
+            event.quality = QString::fromLatin1(skill.quality);
             return event;
         }
     }
@@ -2082,6 +2187,11 @@ NODISCARD bool answersCastCommand(const CombatEvent &event)
            && (event.phase == CombatPhaseEnum::STARTED || event.phase == CombatPhaseEnum::REFUSED)
            && event.effect.isEmpty() && event.quality != QStringLiteral("midway");
 }
+
+NODISCARD bool endsAtPrompt(const QString &skill)
+{
+    return !skill.isEmpty() && skill != QStringLiteral("focus");
+}
 } // namespace
 
 void OwnCastTracker::receiveCommand(const SentCommand &command)
@@ -2095,6 +2205,10 @@ void OwnCastTracker::receiveCommand(const SentCommand &command)
         }
         m_castCommands.push_back(
             CastCommand{spellOfCastCommand(command.verb, command.args), command.nowMs});
+        return;
+    }
+    if (command.verb.size() >= 4 && QStringLiteral("backstab").startsWith(command.verb)) {
+        m_victim = command.args.trimmed();
         return;
     }
     if (command.verb.size() >= 2 && QStringLiteral("bash").startsWith(command.verb)) {
@@ -2125,33 +2239,49 @@ void OwnCastTracker::receiveEvent(const CombatEvent &event)
         m_released = event.phase == CombatPhaseEnum::DONE;
         m_spell = m_casting ? event.detail : QString{};
         m_skill.clear();
+        m_turns = 0;
     } else if (event.kind == CombatKindEnum::SKILL && yours) {
-        m_skill = event.phase == CombatPhaseEnum::STARTED ? event.detail : QString{};
+        const bool under = event.phase == CombatPhaseEnum::STARTED
+                           || event.phase == CombatPhaseEnum::STEP;
+        m_skill = under ? event.detail : QString{};
+        m_prompts = 0;
+    } else if (event.kind == CombatKindEnum::BACKSTAB && yours) {
+        m_skill = event.phase == CombatPhaseEnum::ATTEMPT ? QStringLiteral("backstab") : QString{};
     } else if (event.kind == CombatKindEnum::DEATH && yours) {
         m_casting = false;
         m_released = false;
         m_skill.clear();
     } else if (event.kind == CombatKindEnum::REFUSED
                && event.detail == QStringLiteral("victim-gone")) {
-        // The one the spell was aimed at has gone: it did not go off, whatever the prompt says.
         m_casting = false;
     }
 }
 
 void OwnCastTracker::attribute(CombatEvent &event) const
 {
-    if (event.casterUnnamed && event.actor.isEmpty() && (m_casting || m_released)) {
+    const bool own = event.kind == CombatKindEnum::SKILL ? m_skill == event.detail
+                                                         : m_casting || m_released;
+    if (event.casterUnnamed && event.actor.isEmpty() && own) {
         event.actor = QStringLiteral("you");
     }
     if (answersCastCommand(event) && event.phase == CombatPhaseEnum::STARTED
         && !m_castCommands.empty() && !m_castCommands.front().spell.isEmpty()) {
         event.detail = m_castCommands.front().spell;
     }
+    if (event.kind == CombatKindEnum::BACKSTAB && event.phase == CombatPhaseEnum::ATTEMPT
+        && event.actor == QStringLiteral("you")) {
+        event.target = m_victim;
+    }
+    if (event.kind == CombatKindEnum::CAST && event.phase == CombatPhaseEnum::BROKEN
+        && event.actor == QStringLiteral("you") && !m_casting && !m_skill.isEmpty()) {
+        event.kind = CombatKindEnum::SKILL;
+        event.detail = m_skill;
+    }
 }
 
-std::optional<CombatEvent> OwnCastTracker::receiveTwiddler(const QByteArray &chunk) const
+std::optional<CombatEvent> OwnCastTracker::receiveTwiddler(const QByteArray &chunk)
 {
-    if (!m_casting || chunk.size() != 2 || chunk.at(1) != '\b') {
+    if (chunk.size() != 2 || chunk.at(1) != '\b') {
         return std::nullopt;
     }
     const char c = chunk.at(0);
@@ -2159,6 +2289,17 @@ std::optional<CombatEvent> OwnCastTracker::receiveTwiddler(const QByteArray &chu
         return std::nullopt;
     }
     CombatEvent event;
+    if (!m_casting) {
+        if (!m_skill.isEmpty() || ++m_turns < UNKNOWN_ACTION_TURNS) {
+            return std::nullopt;
+        }
+        m_skill = QStringLiteral("busy");
+        event.kind = CombatKindEnum::SKILL;
+        event.phase = CombatPhaseEnum::STARTED;
+        event.actor = QStringLiteral("you");
+        event.detail = m_skill;
+        return event;
+    }
     event.kind = CombatKindEnum::CAST;
     event.phase = CombatPhaseEnum::STEP;
     event.actor = QStringLiteral("you");
@@ -2168,10 +2309,18 @@ std::optional<CombatEvent> OwnCastTracker::receiveTwiddler(const QByteArray &chu
 
 std::optional<CombatEvent> OwnCastTracker::receivePrompt()
 {
-    // The spell's own line may come after the prompt that ended the cast, not before it; it is
-    // still the player's until the next prompt.
     m_released = m_casting;
-    if (!m_skill.isEmpty()) {
+    m_turns = 0;
+    if (m_casting) {
+        m_casting = false;
+        CombatEvent event;
+        event.kind = CombatKindEnum::CAST;
+        event.phase = CombatPhaseEnum::DONE;
+        event.actor = QStringLiteral("you");
+        event.detail = m_spell;
+        return event;
+    }
+    if (endsAtPrompt(m_skill)) {
         CombatEvent event;
         event.kind = CombatKindEnum::SKILL;
         event.phase = CombatPhaseEnum::DONE;
@@ -2179,14 +2328,8 @@ std::optional<CombatEvent> OwnCastTracker::receivePrompt()
         event.detail = std::exchange(m_skill, QString{});
         return event;
     }
-    if (!m_casting) {
-        return std::nullopt;
+    if (!m_skill.isEmpty() && ++m_prompts >= MAX_SKILL_PROMPTS) {
+        m_skill.clear();
     }
-    m_casting = false;
-    CombatEvent event;
-    event.kind = CombatKindEnum::CAST;
-    event.phase = CombatPhaseEnum::DONE;
-    event.actor = QStringLiteral("you");
-    event.detail = m_spell;
-    return event;
+    return std::nullopt;
 }

@@ -74,4 +74,6 @@ private Q_SLOTS:
     static void itemCastTest();
     static void castingHereTest();
     static void skillTest();
+    static void skillStagesTest();
+    static void unknownActionTest();
 };

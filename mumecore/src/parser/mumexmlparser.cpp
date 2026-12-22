@@ -539,9 +539,7 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
             }
         }
     }
-    if (data.type == TelnetDataEnum::Backspace && m_ownCastTracker.casting()) {
-        // A turn of the spinner while the player's own spell is being cast. It is still a
-        // twiddler, not a prompt: nothing else here treats it differently.
+    if (data.type == TelnetDataEnum::Backspace) {
         if (const auto step = m_ownCastTracker.receiveTwiddler(data.line.getQByteArray())) {
             m_observer.observeSentToUserCombat(*step);
         }

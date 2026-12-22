@@ -154,6 +154,8 @@ class NODISCARD OwnCastTracker final : public LineReader
 public:
     static constexpr const EpochMs CAST_COMMAND_MS = 30000;
     static constexpr const size_t MAX_CAST_COMMANDS = 4;
+    static constexpr const int UNKNOWN_ACTION_TURNS = 8;
+    static constexpr const int MAX_SKILL_PROMPTS = 20;
 
 private:
     struct NODISCARD CastCommand final
@@ -165,6 +167,9 @@ private:
     std::vector<CombatEvent> m_commandEvents;
     QString m_spell;
     QString m_skill;
+    QString m_victim;
+    int m_turns = 0;
+    int m_prompts = 0;
     bool m_casting = false;
     /// The last prompt ended the player's own cast.
     bool m_released = false;
@@ -176,7 +181,7 @@ public:
     /// A prompt arrived (MUME's <prompt> element, not a twiddler).
     NODISCARD std::optional<CombatEvent> receivePrompt();
     /// A chunk MUME ended with a backspace (TelnetDataEnum::Backspace), as received.
-    NODISCARD std::optional<CombatEvent> receiveTwiddler(const QByteArray &chunk) const;
+    NODISCARD std::optional<CombatEvent> receiveTwiddler(const QByteArray &chunk);
     void receiveCommand(const SentCommand &command) override;
     NODISCARD std::vector<CombatEvent> takeCommandEvents();
     NODISCARD bool casting() const { return m_casting; }
@@ -190,6 +195,9 @@ public:
         m_commandEvents.clear();
         m_spell.clear();
         m_skill.clear();
+        m_victim.clear();
+        m_turns = 0;
+        m_prompts = 0;
         m_casting = false;
         m_released = false;
     }

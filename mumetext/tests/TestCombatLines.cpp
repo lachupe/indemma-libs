@@ -2692,3 +2692,228 @@ void TestCombatLines::skillTest()
     QVERIFY(tracker.takeCommandEvents().empty());
     QCOMPARE(tracker.receivePrompt()->detail, QString("bash"));
 }
+
+void TestCombatLines::skillStagesTest()
+{
+    struct Case final
+    {
+        const char *line;
+        CombatPhaseEnum phase;
+        const char *actor;
+        const char *skill;
+        const char *object;
+        const char *stage;
+    };
+    const Case cases[] = {
+        {"*a Dwarf* successfully binds his wound.",
+         CombatPhaseEnum::DONE,
+         "*a Dwarf*",
+         "bandage",
+         "",
+         ""},
+        {"Stolb fails to bind his wound.", CombatPhaseEnum::BROKEN, "Stolb", "bandage", "", ""},
+        {"Stolb begins smearing some thick paste onto his wounds.",
+         CombatPhaseEnum::STARTED,
+         "Stolb",
+         "smear",
+         "",
+         ""},
+        {"Using a strange set of lock picks, you try to enable the lock...",
+         CombatPhaseEnum::STARTED,
+         "you",
+         "pick",
+         "",
+         ""},
+        {"You begin to try to pick the lock ...", CombatPhaseEnum::STARTED, "you", "pick", "", ""},
+        {"Stolb skillfully picks the lock of the oakendoor.",
+         CombatPhaseEnum::DONE,
+         "Stolb",
+         "pick",
+         "oakendoor",
+         ""},
+        {"You start to search for a chain.", CombatPhaseEnum::STARTED, "you", "reveal", "chain", ""},
+        {"You start butchering the corpse of an albino salamander.",
+         CombatPhaseEnum::STARTED,
+         "you",
+         "butcher",
+         "corpse of an albino salamander",
+         ""},
+        {"Stolb starts butchering the corpse.",
+         CombatPhaseEnum::STARTED,
+         "Stolb",
+         "butcher",
+         "corpse",
+         ""},
+        {"Stolb finishes butchering the corpse.", CombatPhaseEnum::DONE, "Stolb", "butcher", "", ""},
+        {"Stolb stops butchering the corpse.", CombatPhaseEnum::BROKEN, "Stolb", "butcher", "", ""},
+        {"You start taking the scalp from the corpse of *an Orc*.",
+         CombatPhaseEnum::STARTED,
+         "you",
+         "scalp",
+         "corpse of *an Orc*",
+         ""},
+        {"Stolb starts draining the blood from the corpse into his skin.",
+         CombatPhaseEnum::STARTED,
+         "Stolb",
+         "drain",
+         "corpse",
+         ""},
+        {"You gather wood and prepare a pyre.", CombatPhaseEnum::STARTED, "you", "pyre", "", ""},
+        {"Flames rise quickly as Stolb sets fire to the corpse.",
+         CombatPhaseEnum::DONE,
+         "Stolb",
+         "pyre",
+         "",
+         ""},
+        {"Stolb starts crushing a plant.", CombatPhaseEnum::STARTED, "Stolb", "crush", "", ""},
+        {"You start mixing the contents of a fragrant-smelling bag.",
+         CombatPhaseEnum::STARTED,
+         "you",
+         "mix",
+         "fragrant-smelling bag",
+         ""},
+        {"You put all your weight against the ancientslab, trying to open it.",
+         CombatPhaseEnum::STARTED,
+         "you",
+         "push",
+         "ancientslab",
+         ""},
+        {"You try to help the granite close.", CombatPhaseEnum::STARTED, "you", "push", "granite", ""},
+        {"A cave-troll puts all his weight against the boulder, trying to close it.",
+         CombatPhaseEnum::STARTED,
+         "A cave-troll",
+         "push",
+         "boulder",
+         ""},
+        {"In response, a strange black aura begins to form around the circlet...",
+         CombatPhaseEnum::STEP,
+         "",
+         "corrupt",
+         "circlet",
+         "aura"},
+        {"Suddenly you scream, as painful arcs of lightning jump back and forth between the altar, the circlet and you.",
+         CombatPhaseEnum::STEP,
+         "you",
+         "corrupt",
+         "",
+         "lightning"},
+        {"With a thundering noise, a mithril circlet is twisted into a twisted crown.",
+         CombatPhaseEnum::DONE,
+         "",
+         "corrupt",
+         "mithril circlet",
+         ""},
+        {"Sedoha (Se) grows pale, as he draws on every ounce of his stamina.",
+         CombatPhaseEnum::STEP,
+         "Sedoha",
+         "corrupt",
+         "",
+         "contest"},
+        {"Sedoha (Se) cackles as a mithril circlet is twisted into a twisted crown.",
+         CombatPhaseEnum::DONE,
+         "Sedoha",
+         "corrupt",
+         "mithril circlet",
+         ""},
+        {"When the pain and the horror reach a terrifying climax, you collapse.",
+         CombatPhaseEnum::STEP,
+         "you",
+         "focus",
+         "",
+         "collapse"},
+        {"Suddenly a white light fills the room with a peaceful aura....",
+         CombatPhaseEnum::STEP,
+         "",
+         "focus",
+         "",
+         "light"},
+        {"You extract the matter from the Void and create your focus.",
+         CombatPhaseEnum::DONE,
+         "you",
+         "focus",
+         "",
+         ""},
+    };
+    for (const Case &c : cases) {
+        const CombatEvent e = parsed(c.line);
+        QCOMPARE(e.kind, CombatKindEnum::SKILL);
+        QCOMPARE(e.phase, c.phase);
+        QCOMPARE(e.actor, QString::fromUtf8(c.actor));
+        QCOMPARE(e.detail, QString::fromLatin1(c.skill));
+        QCOMPARE(e.effect, QString::fromUtf8(c.object));
+        QCOMPARE(e.quality, QString::fromLatin1(c.stage));
+    }
+
+    CombatEvent aura = parsed("In response, a strange black aura begins to form around the circlet...");
+    OwnCastTracker corrupt;
+    corrupt.attribute(aura);
+    QVERIFY(aura.actor.isEmpty());
+    corrupt.receiveEvent(parsed(
+        "With a powerful magical gesture, and uttering ancient words of power, you draw upon the "
+        "corrupting influence of the servants of Morgoth."));
+    corrupt.attribute(aura);
+    QCOMPARE(aura.actor, QString("you"));
+    corrupt.receiveEvent(aura);
+    CombatEvent lost = parsed("Argh! You cannot concentrate any more...");
+    corrupt.attribute(lost);
+    QCOMPARE(lost.kind, CombatKindEnum::SKILL);
+    QCOMPARE(lost.phase, CombatPhaseEnum::BROKEN);
+    QCOMPARE(lost.detail, QString("corrupt"));
+    corrupt.receiveEvent(lost);
+    QVERIFY(!corrupt.receivePrompt().has_value());
+
+    OwnCastTracker focus;
+    focus.receiveEvent(parsed("A nucleus of pure energy coalesces in front of you..."));
+    QVERIFY(!focus.receivePrompt().has_value());
+    for (int i = 0; i < 20; ++i) {
+        QVERIFY(!focus.receiveTwiddler(QByteArray("|\b")).has_value());
+    }
+    for (int i = 1; i < OwnCastTracker::MAX_SKILL_PROMPTS; ++i) {
+        QVERIFY(!focus.receivePrompt().has_value());
+    }
+    for (int i = 1; i < OwnCastTracker::UNKNOWN_ACTION_TURNS; ++i) {
+        QVERIFY(!focus.receiveTwiddler(QByteArray("|\b")).has_value());
+    }
+    QCOMPARE(focus.receiveTwiddler(QByteArray("|\b"))->detail, QString("busy"));
+
+    OwnCastTracker queued;
+    CombatEvent casting;
+    casting.kind = CombatKindEnum::CAST;
+    casting.phase = CombatPhaseEnum::STARTED;
+    casting.actor = QStringLiteral("you");
+    queued.receiveEvent(casting);
+    queued.receiveCommand(SentCommand{"bash orc"});
+    QCOMPARE(queued.receivePrompt()->kind, CombatKindEnum::CAST);
+    QVERIFY(!queued.receiveTwiddler(QByteArray("|\b")).has_value());
+    QCOMPARE(queued.receivePrompt()->detail, QString("bash"));
+
+    OwnCastTracker stab;
+    stab.receiveCommand(SentCommand{"back 2.warrior"});
+    CombatEvent stalk = parsed("You begin to move silently to the back of your victim...");
+    stab.attribute(stalk);
+    QCOMPARE(stalk.target, QString("2.warrior"));
+    stab.receiveEvent(parsed("You begin to move silently to the back of your victim..."));
+    QCOMPARE(stab.receivePrompt()->detail, QString("backstab"));
+    stab.receiveEvent(parsed("You begin to move silently to the back of your victim..."));
+    stab.receiveEvent(parsed("Oops, your victim seems to have sensed a danger!"));
+    QVERIFY(!stab.receivePrompt().has_value());
+}
+
+void TestCombatLines::unknownActionTest()
+{
+    OwnCastTracker tracker;
+    const auto turn = [&tracker]() { return tracker.receiveTwiddler(QByteArray("/\b")); };
+    for (int i = 1; i < OwnCastTracker::UNKNOWN_ACTION_TURNS; ++i) {
+        QVERIFY(!turn().has_value());
+    }
+    QVERIFY(!tracker.receivePrompt().has_value());
+    for (int i = 1; i < OwnCastTracker::UNKNOWN_ACTION_TURNS; ++i) {
+        QVERIFY(!turn().has_value());
+    }
+    const auto busy = turn();
+    QCOMPARE(busy->kind, CombatKindEnum::SKILL);
+    QCOMPARE(busy->phase, CombatPhaseEnum::STARTED);
+    QCOMPARE(busy->detail, QString("busy"));
+    QVERIFY(!turn().has_value());
+    QCOMPARE(tracker.receivePrompt()->detail, QString("busy"));
+}
