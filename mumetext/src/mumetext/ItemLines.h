@@ -135,6 +135,9 @@ NODISCARD QString equipmentSlot(const QString &label);
 /// The item reply `line` is, or nullopt when it is none of the ones MMapper reads.
 NODISCARD std::optional<ItemEvent> parseItemEvent(const QString &line);
 
+NODISCARD std::optional<bool> itemEventReply(const QString &action, const ItemEvent &event);
+NODISCARD std::optional<bool> itemLineReply(const QString &action, const QString &text);
+
 NODISCARD std::string_view to_string_view(ItemBlockKindEnum kind);
 NODISCARD std::string_view to_string_view(ItemActionEnum action);
 

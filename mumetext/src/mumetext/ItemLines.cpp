@@ -697,6 +697,41 @@ std::vector<ItemBlock> ItemBlockTracker::close()
     return blocks;
 }
 
+std::optional<bool> itemEventReply(const QString &action, const ItemEvent &event)
+{
+    if (event.action == ItemActionEnum::REFUSED) {
+        return false;
+    }
+    if (action == mumetext::text::toQStringUtf8(to_string_view(event.action))) {
+        return true;
+    }
+    return std::nullopt;
+}
+
+std::optional<bool> itemLineReply(const QString &action, const QString &text)
+{
+    const bool consumed = (action == QStringLiteral("eat")
+                           && text.startsWith(QStringLiteral("You eat ")))
+                          || (action == QStringLiteral("drink")
+                              && text.startsWith(QStringLiteral("You drink ")));
+    const bool butchered = action == QStringLiteral("butcher")
+                           && text.startsWith(QStringLiteral("You produce "));
+    const bool opening = action == QStringLiteral("open") || action == QStringLiteral("close");
+    if (consumed || butchered
+        || (opening
+            && (text == QStringLiteral("Ok.") || text == QStringLiteral("It is already open.")
+                || text == QStringLiteral("It is already closed.")))) {
+        return true;
+    }
+    static const QRegularExpression refusal{QStringLiteral(
+        R"(^(?:It is closed\.|It seems to be locked\.|It's locked\.|You (?:don't|do not) see .+ here\.|You can't find .+\.|No[- ]one by that name here\.?|(?:Get|Put|Wear|Remove|Drop|Give|Open|Close) what\?|You don't have the proper key\.)$)")};
+    if (refusal.match(text).hasMatch() && action != QStringLiteral("look")
+        && action != QStringLiteral("examine")) {
+        return false;
+    }
+    return std::nullopt;
+}
+
 void ItemCommandTracker::receiveCommand(const SentCommand &sent)
 {
     if (auto observation = accept(sent)) {
@@ -719,8 +754,6 @@ std::vector<ItemCommandObservation> ItemCommandTracker::takeReady()
 
 std::optional<ItemCommandObservation> ItemCommandTracker::accept(const SentCommand &sent)
 {
-    // Every command counts, including movement and commands we cannot interpret. Never let
-    // a manual command's generic failure be mistaken for a frontend operation's reply.
     if (m_commands == 0) {
         m_started = sent.nowMs;
     }
@@ -767,13 +800,13 @@ void ItemCommandTracker::receiveEvent(const ItemEvent &event)
     }
     auto &pending = m_pending.front();
     if (pending.replies.size() >= 4096) {
-        m_commands = 2; // bounded evidence cannot prove the whole result
+        m_commands = 2;
         return;
     }
     if (event.action == ItemActionEnum::REFUSED) {
         ++pending.refusals;
         pending.replies.push_back(event);
-    } else if (pending.action == mumetext::text::toQStringUtf8(to_string_view(event.action))) {
+    } else if (itemEventReply(pending.action, event).has_value()) {
         ++pending.successes;
         pending.replies.push_back(event);
     }
@@ -805,7 +838,6 @@ void ItemCommandTracker::receiveLine(const QString &line)
     if (text.isEmpty()) {
         return;
     }
-    // Keep bounded diagnostic text even for unknown wording; it cannot prove success.
     for (auto &pending : m_pending) {
         if (pending.text.size() < 32) {
             pending.text.push_back(text.left(1024));
@@ -815,31 +847,8 @@ void ItemCommandTracker::receiveLine(const QString &line)
         return;
     }
     auto &pending = m_pending.front();
-    // Only direct first-person result evidence counts; starting a delayed task is not success.
-    const bool consumed = (pending.action == QStringLiteral("eat")
-                           && text.startsWith(QStringLiteral("You eat ")))
-                          || (pending.action == QStringLiteral("drink")
-                              && text.startsWith(QStringLiteral("You drink ")));
-    const bool butchered = pending.action == QStringLiteral("butcher")
-                           && text.startsWith(QStringLiteral("You produce "));
-    if (consumed || butchered) {
-        ++pending.successes;
-        return;
-    }
-    const bool opening = pending.action == QStringLiteral("open")
-                         || pending.action == QStringLiteral("close");
-    if (opening
-        && (text == QStringLiteral("Ok.") || text == QStringLiteral("It is already open.")
-            || text == QStringLiteral("It is already closed."))) {
-        ++pending.successes;
-        return;
-    }
-    static const QRegularExpression refusal{QStringLiteral(
-        R"(^(?:It is closed\.|It seems to be locked\.|It's locked\.|You (?:don't|do not) see .+ here\.|You can't find .+\.|No[- ]one by that name here\.?|(?:Get|Put|Wear|Remove|Drop|Give|Open|Close) what\?|You don't have the proper key\.)$)")};
-    // A closed look is a state observation, not a failed item mutation.
-    if (refusal.match(text).hasMatch() && pending.action != QStringLiteral("look")
-        && pending.action != QStringLiteral("examine")) {
-        ++pending.refusals;
+    if (const std::optional<bool> landed = itemLineReply(pending.action, text)) {
+        ++(landed.value() ? pending.successes : pending.refusals);
     }
 }
 
@@ -861,7 +870,6 @@ void ItemCommandTracker::receiveBlock(const ItemBlock &block)
 
 void ItemCommandTracker::receiveRoom(const bool)
 {
-    // An unseen room is still a completed observation; its snapshot retains seen=false.
     if (m_commands == 1 && m_pending.size() == 1
         && (m_pending.front().command.compare(QStringLiteral("look"), Qt::CaseInsensitive) == 0
             || m_pending.front().command.compare(QStringLiteral("examine"), Qt::CaseInsensitive)
@@ -876,7 +884,6 @@ std::vector<ItemCommandObservation> ItemCommandTracker::expire(const int64_t now
         return {};
     }
     auto result = finish(false);
-    // Late replies remain unassignable until a real prompt drains the old command window.
     m_commands = 2;
     for (auto &entry : result) {
         entry.text.push_back(
