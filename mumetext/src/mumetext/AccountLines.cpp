@@ -3,6 +3,7 @@
 
 #include "AccountLines.h"
 
+#include <algorithm>
 #include <utility>
 
 #include <QRegularExpression>
@@ -185,7 +186,7 @@ std::optional<AccountReply> parseAccountReplyLine(const QString &line)
     if (const QRegularExpressionMatch m = waitRe.match(text); m.hasMatch()) {
         AccountReply reply;
         reply.kind = AccountReplyKindEnum::WAIT;
-        const int64_t count = m.captured(1).toLongLong();
+        const int64_t count = std::min<int64_t>(m.captured(1).toLongLong(), 1'000'000'000);
         const QString unit = m.captured(2);
         const int64_t scale = unit.startsWith(QLatin1String("sec"))   ? 1
                               : unit.startsWith(QLatin1String("min")) ? 60

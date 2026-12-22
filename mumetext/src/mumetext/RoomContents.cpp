@@ -97,6 +97,21 @@ NODISCARD QString withoutAccents(const QString &text)
     return result;
 }
 
+NODISCARD bool hasWholeWords(const QString &text, const QString &words)
+{
+    if (words.isEmpty()) {
+        return false;
+    }
+    for (qsizetype at = text.indexOf(words); at >= 0; at = text.indexOf(words, at + 1)) {
+        const qsizetype end = at + words.size();
+        if ((at == 0 || !text.at(at - 1).isLetterOrNumber())
+            && (end == text.size() || !text.at(end).isLetterOrNumber())) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// A person's line as it can be compared with Room.Chars: no final stop, no status MUME adds at
 /// the end of the room line ("(linkless)"), and no accents. Room.Chars spells a name the way
 /// the game does ("A Dúnadan soldier is here busily performing his duties.") while the room
@@ -385,7 +400,7 @@ bool RoomContentsTracker::isCharacterLine(const QString &line) const
 {
     const QString bare = comparable(line);
     for (const QString &person : m_people) {
-        if (bare.contains(comparable(person))) {
+        if (hasWholeWords(bare, comparable(person))) {
             return true;
         }
     }

@@ -2733,6 +2733,13 @@ void TestFrontend::charNeedsTest()
     QVERIFY(needs.receive(*parseNeedLine(QStringLiteral("You are full."))));
     QVERIFY(needs.receive(*parseNeedLine(QStringLiteral("You eat a large biscuit."))) == false);
     QVERIFY(!parseNeedLine(QStringLiteral("You are hungrier than ever.")).has_value());
+    for (const char *const line : {"You are not thirsty anymore.",
+                                   "You do not feel thirsty anymore.",
+                                   "You feel less thirsty.",
+                                   "You do not feel hungry anymore."}) {
+        const auto need = parseNeedLine(QString::fromLatin1(line));
+        QVERIFY2(need.has_value() && !need->on, line);
+    }
     QVERIFY(!parseNeedLine(QStringLiteral("Tipp eats a biscuit.")).has_value());
     needs.reset();
     QVERIFY(!needs.known());

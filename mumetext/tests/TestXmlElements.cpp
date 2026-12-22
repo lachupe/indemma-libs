@@ -72,6 +72,17 @@ void TestXmlElements::tagNamesTest()
     QCOMPARE(to_string_view(XmlCategoryEnum::COMBAT), std::string_view{"combat"});
 }
 
+void TestXmlElements::manyChildrenTest()
+{
+    XmlElementTracker tracker;
+    feed(tracker, QStringLiteral("<room>") + QStringLiteral("<exit dir=north/>").repeated(5000));
+    QVERIFY(tracker.openElements().front().children.size() <= size_t{2000});
+    feed(tracker, QStringLiteral("</room>"));
+    const std::vector<XmlElement> elements = tracker.take();
+    QCOMPARE(elements.size(), size_t{1});
+    QVERIFY(elements.front().truncated);
+}
+
 void TestXmlElements::simpleElementTest()
 {
     XmlElementTracker tracker;

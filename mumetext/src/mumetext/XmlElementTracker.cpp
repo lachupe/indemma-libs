@@ -197,6 +197,10 @@ void XmlElementTracker::popTop(const bool implicit)
         if (implicit || element.truncated) {
             parent.truncated = true;
         }
+        if (parent.children.size() >= MAX_CHILDREN) {
+            parent.truncated = true;
+            return;
+        }
         parent.children.emplace_back(std::move(element));
         return;
     }

@@ -842,7 +842,7 @@ const Incantation g_incantations[] = {
     {"pzar", "heal"},
     {"eabratizgg", "darkness"},
     {"qfzahz yaae", "create food"},
-    {"qpurr hajqp", "black breath"},
+    {"qpurr hajqp", "chill touch"},
     {"safhar", "portal"},
 };
 

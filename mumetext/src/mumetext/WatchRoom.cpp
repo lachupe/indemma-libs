@@ -36,7 +36,9 @@ std::optional<RemoteLine> WatchRoomLines::receiveLine(const QString &plain)
     }
     const QString text = m.captured(u"t");
     if (g_ended.match(text).hasMatch()) {
-        m_labels.removeAll(label);
+        m_labels.removeIf([&label](const QString &watched) {
+            return watched.compare(label, Qt::CaseInsensitive) == 0;
+        });
         m_aware = false;
         return std::nullopt;
     }

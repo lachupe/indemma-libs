@@ -329,6 +329,7 @@ void readSheetInfo(const QString &text, CharScore &sheet)
 
 std::optional<int64_t> parseNumberWords(const QString &words)
 {
+    static constexpr int64_t MAX_SPELLED_NUMBER = 1'000'000'000;
     static const std::array<const char *, 20> units{"zero",    "one",       "two",      "three",
                                                     "four",    "five",      "six",      "seven",
                                                     "eight",   "nine",      "ten",      "eleven",
@@ -369,7 +370,7 @@ std::optional<int64_t> parseNumberWords(const QString &words)
             current = 0;
             found = true;
         }
-        if (!found) {
+        if (!found || total > MAX_SPELLED_NUMBER || current > MAX_SPELLED_NUMBER) {
             return std::nullopt;
         }
     }
@@ -666,12 +667,10 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
         }
     }
 
-    // A skill improved by use (the powwow logs: 3,716 "beginning to get the idea", 609 "awareness"): a line of its
-    // own, which is no part of an open sheet and does not count against it.
     static const QRegularExpression improvedBlind{
         QStringLiteral(R"(^Yes! You're beginning to get the idea\.$)")};
     static const QRegularExpression improvedNamed{
-        QStringLiteral(R"(^You feel your (?<s>[a-z' ]+?) improve\.$)")};
+        QStringLiteral(R"(^You feel your (?<s>(?!awareness )[a-z' ]+?) improve\.$)")};
     if (improvedBlind.match(text).hasMatch()) {
         out.improved.push_back(CharImproved{QString{}, text});
         return out;

@@ -257,6 +257,15 @@ bool CharAffectsTracker::receiveWounds(const QStringList &listed)
 
 bool CharAffectsTracker::receiveEvent(const CombatEvent &event, const int64_t now)
 {
+    if (event.kind == CombatKindEnum::BLOW && event.target == QStringLiteral("you")
+        && event.detail == QStringLiteral("smother")) {
+        CombatEvent smothered;
+        smothered.kind = CombatKindEnum::AFFECT;
+        smothered.phase = CombatPhaseEnum::UP;
+        smothered.actor = event.target;
+        smothered.detail = event.detail;
+        return receiveEvent(smothered, now);
+    }
     if (event.actor != QStringLiteral("you")) {
         return false;
     }

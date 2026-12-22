@@ -69,6 +69,7 @@ private Q_SLOTS:
     static void rangedTest();
     static void afterEffectTest();
     static void healStrengthTest();
+    static void smotheredTest();
     static void spellOfCastCommandTest();
     static void ownSpellNameTest();
     static void itemCastTest();

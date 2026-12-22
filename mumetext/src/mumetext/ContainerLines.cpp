@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <initializer_list>
+#include <set>
 #include <utility>
 
 #include <QRegularExpression>
@@ -780,6 +781,14 @@ void ContainerTracker::decorate(RoomContentsSnapshot &contents)
     m_current = contents;
     for (RoomObject &object : m_current.objects) {
         object.state = ContainerState{};
+    }
+    if (const auto room = m_rooms.find(m_current.roomKey); m_current.seen && room != m_rooms.end()) {
+        std::set<QString> present;
+        for (size_t i = 0; i < m_current.objects.size(); ++i) {
+            present.insert(objectKey(static_cast<int>(i)));
+        }
+        std::erase_if(room->second,
+                      [&present](const auto &state) { return !present.contains(state.first); });
     }
     contents = current();
 }

@@ -1082,6 +1082,21 @@ void TestFollowers::labelsTest()
     QCOMPARE(g.at(0).label, QStringLiteral("two"));
 }
 
+void TestFollowers::secondOfANameTest()
+{
+    Game g;
+    QVERIFY(g.line("A pack horse starts following you."));
+    QVERIFY(g.line("A pack horse starts following you."));
+    QCOMPARE(g.count(), size_t{2});
+    QVERIFY(g.line("A pack horse stops following you."));
+    QCOMPARE(g.count(), size_t{1});
+
+    QVERIFY(g.line("A pack horse (mein) starts following you."));
+    QCOMPARE(g.count(), size_t{2});
+    QCOMPARE(g.at(0).label, QString{});
+    QCOMPARE(g.at(1).label, QStringLiteral("mein"));
+}
+
 void TestFollowers::ownDeathTest()
 {
     Game g;

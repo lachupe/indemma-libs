@@ -284,6 +284,8 @@ void TestTradeLines::moneyTest()
     QVERIFY(!copper("4 gold and a helm").has_value());
     QVERIFY(!copper("gold").has_value());
     QVERIFY(!copper("").has_value());
+    QVERIFY(!copper("9000000000000000000 gold").has_value());
+    QCOMPARE(copper("4000000 gold 5 copper"), std::optional<int64_t>{8000000005});
 
     const std::optional<Money> said = findMoney(
         QStringLiteral("That'll be two gold and 11 silver, please."));

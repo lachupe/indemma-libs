@@ -205,6 +205,7 @@ NODISCARD std::optional<int64_t> readAmount(const std::vector<Token> &tokens,
                                             const size_t i,
                                             size_t &end)
 {
+    static constexpr int64_t MAX_COINS = 1'000'000'000;
     int64_t total = 0;
     int groups = 0;
     size_t j = i;
@@ -236,6 +237,9 @@ NODISCARD std::optional<int64_t> readAmount(const std::vector<Token> &tokens,
             if (k < tokens.size() && isCoinNoun(tokens[k].word)) {
                 ++k;
             }
+        }
+        if (count > MAX_COINS) {
+            return std::nullopt;
         }
         total += count * value;
         ++groups;

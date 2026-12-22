@@ -612,6 +612,11 @@ void TestAccountLines::repliesTest()
                  QStringLiteral("You must wait 23 mins before you can log in this character!"))
                  ->seconds,
              std::optional<int64_t>{1380});
+    QVERIFY(parseAccountReplyLine(
+                QStringLiteral(
+                    "You must wait 3000000000000000 hours before you can log in this character!"))
+                ->seconds.value()
+            > 0);
 
     const auto unknown = parseAccountReplyLine(QStringLiteral("Unknown account command 'look'"));
     QVERIFY(unknown.has_value());
