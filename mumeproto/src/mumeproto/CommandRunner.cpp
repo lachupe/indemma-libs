@@ -243,8 +243,8 @@ CommandRunner::CommandRunner(GameObserver &observer,
     });
     m_observer.sig2_gameStateChanged.connect(m_lifetime, [this](const GameStateEnum state) {
         if (!isInGame(state)) {
-            // A new login sets the viewer again, unless the player set it in this connection.
             m_viewerClaim.newLogin();
+            m_pretypeSent = false;
         }
         if (!m_op.has_value()) {
             return;
@@ -296,6 +296,8 @@ void CommandRunner::resetConnection()
     m_owed = 0;
     m_lastSessionsLeft.reset();
     m_viewerClaim.reset();
+    m_pretypeSent = false;
+    m_pretypeSetByPlayer = false;
 }
 
 void CommandRunner::refuse(const QString &id, const QString &action, const QString &reason)
@@ -762,8 +764,7 @@ void CommandRunner::onSentToMud(const QString &raw)
                     finish(TradeStatusEnum::FAILED, QStringLiteral("overlapping command"), false);
                     return;
                 }
-                // From here on the parser keeps the reply from the terminal.
-                m_observer.observeQuietCommand(QuietCommandEnum::BEGIN);
+                m_observer.observeQuietCommand(QuietCommandEnum::BEGIN, line);
             } else {
                 m_op->ahead = ahead;
             }
@@ -771,15 +772,17 @@ void CommandRunner::onSentToMud(const QString &raw)
         return;
     }
 
-    // Foreign: the player's, an alias's, a frontend's quiet refresh.
     m_viewerClaim.notePlayerLine(line);
+    static const QRegularExpression setsPretype{QStringLiteral(
+                                                    R"(^\s*cha\w*\s+pr\w*\s+(?:pre\w*|all)\b)"),
+                                                QRegularExpression::CaseInsensitiveOption};
+    m_pretypeSetByPlayer = m_pretypeSetByPlayer || setsPretype.match(line).hasMatch();
     if (!m_op.has_value()) {
         return;
     }
     if (m_op->kind != KindEnum::QUIET) {
         abort(QStringLiteral("overlapping command"));
     } else if (m_op->replying) {
-        // Its reply follows the quiet command's prompt: the window must not outlast that.
         m_observer.observeQuietCommand(QuietCommandEnum::FOREIGN);
     } else {
         m_op->raced = true;
@@ -1032,11 +1035,16 @@ void CommandRunner::onPrompt()
 
 void CommandRunner::maybeSetViewer()
 {
-    // Once per login, at a prompt where nothing else is being said to MUME.
-    if (!m_viewerClaim.due() || m_op.has_value() || m_pagerOpen || !m_driving || !m_echo
-        || !m_observer.isViewerClaimed() || m_observer.getGameState() != GameStateEnum::PLAYING) {
+    if (m_op.has_value() || m_pagerOpen || !m_driving || !m_echo || !m_observer.isViewerClaimed()
+        || m_observer.getGameState() != GameStateEnum::PLAYING) {
         return;
     }
-    submit(QStringLiteral("change viewer external"), SentEnum::VIEWER);
-    m_viewerClaim.sentExternal();
+    if (!m_pretypeSent && !m_pretypeSetByPlayer) {
+        submit(QStringLiteral("change prompt pretype on"), SentEnum::VIEWER);
+        m_pretypeSent = true;
+    }
+    if (m_viewerClaim.due()) {
+        submit(QStringLiteral("change viewer external"), SentEnum::VIEWER);
+        m_viewerClaim.sentExternal();
+    }
 }

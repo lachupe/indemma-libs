@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <utility>
 
 #include <QString>
 
@@ -48,8 +49,7 @@ struct NODISCARD MudChunk final
     /// The chunk is of a quiet command's reply and must not be sent to the terminal
     /// (QuietCapture). Every reader still reads it.
     bool hidden = false;
-    /// A line of a quiet command's reply, hidden or, where that could not be told, shown.
-    bool captured = false;
+    bool held = false;
 };
 
 /// Decides once what a chunk is, so that every reader agrees: `goAhead` and `backspace` are
@@ -65,10 +65,6 @@ NODISCARD MudChunk classifyMudChunk(bool goAhead, bool backspace, const QString 
 /// end() last, after everything else it publishes for that chunk; end() of a real prompt emits
 /// onQuietEnded when the prompt closed a quiet command's window, then onRealPrompt. A pager
 /// chunk calls onPager and nothing else, and does not count as a prompt for any reader.
-///
-/// Since it is here that a chunk is told to be a line, the pager or the prompt, the window of a
-/// quiet command is kept here too: begin() says in the chunk whether the terminal is sent it and
-/// whether it is of the reply, and marks the pager it hid.
 class NODISCARD ChunkFrame final : public LineReader
 {
 private:
@@ -85,13 +81,11 @@ public:
     /// A line on its way to MUME. True when it is the answer to a pager ("", "q", "b", ...),
     /// whoever sent it, which must not count as a command for any reader.
     NODISCARD bool takesPagerAnswer();
-    /// Classifies the chunk; a pager (a whole chunk, or glued to a line) is published here.
-    /// `traffic` is what MUME's markup says the line is, which only a quiet command's window
-    /// asks (quietOpen()); see quietTrafficOf().
-    NODISCARD MudChunk begin(bool goAhead,
-                             bool backspace,
-                             const QString &plain,
-                             QuietTrafficEnum traffic = QuietTrafficEnum::REPLY);
+    NODISCARD MudChunk begin(bool goAhead, bool backspace, const QString &plain);
+    void hold(const QString &plain, QuietTrafficEnum traffic, QuietCapture::Release release)
+    {
+        m_quiet.hold(plain, traffic, std::move(release));
+    }
     /// After everything else for the chunk: onQuietEnded, and onRealPrompt for a real prompt.
     void end();
     /// Whether the last chunk from MUME left a pager waiting for its answer.
@@ -103,15 +97,12 @@ public:
     }
     void reset() override;
 
-    /// What the runner says about its quiet command: begun, another line gone out, over.
-    void receiveQuietCommand(QuietCommandEnum what) { m_quiet.receiveCommand(what); }
-    /// Whether a quiet command's window is open, so that its reply is being kept apart.
+    void receiveQuietCommand(QuietCommandEnum what, const QString &line)
+    {
+        m_quiet.receiveCommand(what, line);
+    }
     NODISCARD bool quietOpen() const { return m_quiet.isOpen(); }
-    /// A line that is kept from the terminal anyway and never becomes a chunk (the MMXP line):
-    /// in a quiet command's window it is a line of the reply all the same. True when it is.
-    NODISCARD bool captureQuietLine(const QString &plain);
 
 private:
-    /// Asks the quiet command's window what to do with the chunk.
-    void hideQuietChunk(MudChunk &chunk, QuietTrafficEnum traffic);
+    void hideQuietChunk(MudChunk &chunk);
 };

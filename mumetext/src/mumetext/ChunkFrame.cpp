@@ -39,18 +39,12 @@ bool ChunkFrame::takesPagerAnswer()
     return std::exchange(m_pagerOpen, false);
 }
 
-MudChunk ChunkFrame::begin(const bool goAhead,
-                           const bool backspace,
-                           const QString &plain,
-                           const QuietTrafficEnum traffic)
+MudChunk ChunkFrame::begin(const bool goAhead, const bool backspace, const QString &plain)
 {
     MudChunk chunk = classifyMudChunk(goAhead, backspace, plain);
     m_chunk = chunk.kind;
     m_quietEnded = false;
-    // Before the pager is published, which says whether it was hidden.
-    if (m_quiet.isOpen()) {
-        hideQuietChunk(chunk, traffic);
-    }
+    hideQuietChunk(chunk);
     if (chunk.pager.has_value()) {
         // A pager glued to a line was answered before the line came.
         m_pagerOpen = chunk.kind == MudChunkKindEnum::PAGER;
@@ -61,44 +55,19 @@ MudChunk ChunkFrame::begin(const bool goAhead,
     return chunk;
 }
 
-void ChunkFrame::hideQuietChunk(MudChunk &chunk, const QuietTrafficEnum traffic)
+void ChunkFrame::hideQuietChunk(MudChunk &chunk)
 {
-    switch (chunk.kind) {
-    case MudChunkKindEnum::LINE: {
-        // A chunk with nothing in it for the user (tags alone) is no line for any reader.
-        if (chunk.plain.isEmpty()) {
-            break;
-        }
-        // A pager glued to the front of the line came before it, and goes with it.
-        const bool pagerHidden = chunk.pager.has_value() && m_quiet.receivePager().hidden;
-        const QuietCapture::Verdict verdict = m_quiet.receiveLine(chunk.plain, traffic);
-        chunk.hidden = verdict.hidden;
-        chunk.captured = verdict.captured;
-        if (chunk.pager.has_value()) {
-            chunk.pager->hidden = pagerHidden && verdict.hidden;
-        }
-        break;
-    }
-    case MudChunkKindEnum::PAGER: {
-        const QuietCapture::Verdict verdict = m_quiet.receivePager();
-        chunk.hidden = verdict.hidden;
-        chunk.pager->hidden = verdict.hidden;
-        break;
-    }
-    case MudChunkKindEnum::PROMPT: {
+    if (chunk.pager.has_value()) {
+        chunk.pager->hidden = m_quiet.receivePager(*chunk.pager).hidden;
+        chunk.hidden = chunk.pager->hidden && chunk.kind == MudChunkKindEnum::PAGER;
+    } else if (chunk.kind == MudChunkKindEnum::PROMPT) {
         const QuietCapture::Verdict verdict = m_quiet.receivePrompt();
         chunk.hidden = verdict.hidden;
         m_quietEnded = verdict.ended;
-        break;
     }
-    case MudChunkKindEnum::TWIDDLER:
-        break;
-    }
-}
-
-bool ChunkFrame::captureQuietLine(const QString &plain)
-{
-    return m_quiet.isOpen() && m_quiet.receiveLine(plain, QuietTrafficEnum::REPLY).captured;
+    chunk.held = m_quiet.isOpen()
+                 && (chunk.kind == MudChunkKindEnum::LINE
+                     || chunk.kind == MudChunkKindEnum::TWIDDLER);
 }
 
 void ChunkFrame::end()

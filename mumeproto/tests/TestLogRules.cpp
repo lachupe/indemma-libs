@@ -117,9 +117,6 @@ struct NODISCARD Tagging final
         } else if (c.kind == MudChunkKindEnum::PAGER) {
             facts.tags.insert(LineTagEnum::PAGER);
         }
-        if (c.captured) {
-            facts.tags.insert(LineTagEnum::QUIET);
-        }
         if (inRoom) {
             facts.tags.insert(LineTagEnum::ROOM);
             if (description) {
@@ -164,9 +161,19 @@ struct NODISCARD Tagging final
             tagElements(facts, made);
             facts.text = text;
             facts.plain = c.plain.trimmed();
-            for (LineFacts &record : tagger.finish(std::move(facts), commOpen)) {
+        }
+        const auto finish = [this, wants, facts = std::move(facts), commOpen](const bool answer) {
+            if (answer || !wants) {
+                return;
+            }
+            for (LineFacts &record : tagger.finish(facts, commOpen)) {
                 records.push_back(std::move(record));
             }
+        };
+        if (c.held) {
+            readers.hold(c.plain, QuietTrafficEnum::REPLY, finish);
+        } else {
+            finish(false);
         }
         readers.endChunk();
     }
@@ -937,8 +944,7 @@ void TestLogRules::quietHiddenTest()
     Tagging t;
     t.prompt();
     const size_t before = t.records.size();
-    // A quiet command's reply is kept from the terminal: no record either.
-    t.readers.receiveQuietCommand(QuietCommandEnum::BEGIN);
+    t.readers.receiveQuietCommand(QuietCommandEnum::BEGIN, QStringLiteral("prac"));
     t.line(QStringLiteral("You have 0 practice sessions left."));
     t.prompt();
     QCOMPARE(t.records.size(), before);

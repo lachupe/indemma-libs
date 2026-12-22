@@ -101,22 +101,8 @@ NODISCARD GmcpMessage makeQuietHidden(const QuietReplyState &state);
 ///   all. So no reply of the player's is still to come when the window opens. Otherwise the
 ///   request is refused at once as `not idle`: it never waits, since a fight may start meanwhile
 ///   and the line would go out between its rounds. The frontend asks again when it is quiet.
-/// - When the command has reached MUME the runner tells the parser (sig2_quietCommand BEGIN),
-///   which from then on keeps the reply out of the terminal and hands its lines over
-///   (QuietCapture; sig2_quietLine, sig2_quietEnded). The pager the parser hid is the only one
-///   this operation owns, and is answered with Return until the reply is whole.
-/// - Another line going to MUME meanwhile, the player's included, does not stop it: MUME
-///   answers in order, so that line's reply follows this one's prompt. The parser is told
-///   (FOREIGN), and closes the window at the next real prompt whatever came. Only while the
-///   runner holds the hidden pager is the player's line a reason to stop: it would answer the
-///   pager, which is quit first.
-/// - Four seconds after the command reached MUME, or after the last pager answer, it fails as
-///   `timeout`, and the parser is told at once (END): a reply that never comes cannot keep the
-///   player's text out for longer.
-///
-/// It also sends `change viewer external` once per login while the driving frontend claims the
-/// viewer, unless the player set the viewer themselves, since that is a line to MUME like the
-/// others; the setting itself is kept by ViewerClaim.
+/// - Only while the runner holds the hidden pager is the player's line a reason to stop: it
+///   would answer the pager, which is quit first.
 ///
 /// Owned by FrontendServer; everything it hears comes from GameObserver, so it can be driven
 /// by a scripted MUME in tests. While an operation runs it checks its step's time four times a
@@ -263,6 +249,8 @@ private:
     bool m_seenActivity = false;
 
     ViewerClaim m_viewerClaim;
+    bool m_pretypeSent = false;
+    bool m_pretypeSetByPlayer = false;
 
     /// The pacing timer, the host's; null without one. Last, so that it goes first.
     std::unique_ptr<mumeproto::HostTimer> m_pacing;

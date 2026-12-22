@@ -58,19 +58,20 @@ struct NODISCARD Mume final
 
     Mume()
     {
-        observer.sig2_quietCommand.connect(lifetime, [this](const QuietCommandEnum what) {
-            switch (what) {
-            case QuietCommandEnum::BEGIN:
-                quiet << QStringLiteral("begin");
-                break;
-            case QuietCommandEnum::FOREIGN:
-                quiet << QStringLiteral("foreign");
-                break;
-            case QuietCommandEnum::END:
-                quiet << QStringLiteral("end");
-                break;
-            }
-        });
+        observer.sig2_quietCommand.connect(lifetime,
+                                           [this](const QuietCommandEnum what, const QString &) {
+                                               switch (what) {
+                                               case QuietCommandEnum::BEGIN:
+                                                   quiet << QStringLiteral("begin");
+                                                   break;
+                                               case QuietCommandEnum::FOREIGN:
+                                                   quiet << QStringLiteral("foreign");
+                                                   break;
+                                               case QuietCommandEnum::END:
+                                                   quiet << QStringLiteral("end");
+                                                   break;
+                                               }
+                                           });
         trade = std::make_unique<CommandRunner>(
             observer,
             [this](const QString &line) {
@@ -196,9 +197,10 @@ struct NODISCARD Whole final
 
     Whole()
     {
-        observer.sig2_quietCommand.connect(lifetime, [this](const QuietCommandEnum what) {
-            readers.receiveQuietCommand(what);
-        });
+        observer.sig2_quietCommand.connect(lifetime,
+                                           [this](const QuietCommandEnum what, const QString &line) {
+                                               readers.receiveQuietCommand(what, line);
+                                           });
         observer.sig2_sentToMudString.connect(lifetime, [this](const QString &line) {
             std::ignore = readers.receiveCommand(line);
         });
@@ -248,13 +250,13 @@ struct NODISCARD Whole final
                const QString &text,
                const QuietTrafficEnum traffic = QuietTrafficEnum::REPLY)
     {
-        const MudChunk c = readers.beginChunk(goAhead, false, text, traffic);
-        if (c.captured) {
-            observer.observeQuietLine(c.plain);
-        }
-        if (!c.hidden) {
+        const MudChunk c = readers.beginChunk(goAhead, false, text);
+        const auto show = [this, text, goAhead]() {
             shown << text;
             observer.observeSentToUserTerminal(SendToUserSourceEnum::FromMud, text, goAhead);
+        };
+        if (!c.hidden && !c.held) {
+            show();
         }
         if (c.kind == MudChunkKindEnum::LINE) {
             stats(chars.receiveLine(c.plain));
@@ -263,6 +265,15 @@ struct NODISCARD Whole final
         if (c.kind == MudChunkKindEnum::PROMPT) {
             stats(chars.receivePrompt());
             readers.receivePrompt();
+        }
+        if (c.held) {
+            readers.hold(c.plain, traffic, [this, show, plain = c.plain](const bool answer) {
+                if (answer) {
+                    observer.observeQuietLine(plain);
+                } else {
+                    show();
+                }
+            });
         }
         readers.endChunk();
     }
@@ -276,6 +287,13 @@ struct NODISCARD Whole final
     void other(const char *const text)
     {
         chunk(false, QString::fromUtf8(text) + QStringLiteral("\n"), QuietTrafficEnum::OTHER);
+    }
+    void status(const QString &figure, const QString &text)
+    {
+        XmlElement element;
+        element.tag = XmlTagEnum::STATUS;
+        element.text = figure;
+        chunk(false, text + QStringLiteral("\n"), quietTrafficOf(false, false, text, {element}, {}));
     }
     void prompt() { chunk(true, QStringLiteral("o W C Mana:Hot>")); }
     void pager(const int percent)
@@ -1454,8 +1472,6 @@ void TestCommandRunner::quietWholeTest()
         QCOMPARE(mume.last()["text"].toString(), QStringLiteral("stat"));
     }
 
-    // A tell while the reply waits at the pager is shown and is no part of the reply; the
-    // table still comes whole.
     {
         Whole mume;
         mume.requestQuiet(R"({"id":"k","text":"prac"})");
@@ -1469,7 +1485,7 @@ void TestCommandRunner::quietWholeTest()
         mume.lines(g_pageTwo);
         mume.prompt();
         QCOMPARE(mume.shown,
-                 (QStringList{"Gandalf tells you 'are you there?'\n", "o W C Mana:Hot>"}));
+                 (QStringList{"\n", "Gandalf tells you 'are you there?'\n", "o W C Mana:Hot>"}));
         QCOMPARE(mume.sent, (QStringList{"prac", ""}));
         QCOMPARE(mume.packages,
                  (QStringList{"skills:4:1", "MMapper.Terminal.Hidden", "MMapper.Input.Reply"}));
@@ -1548,6 +1564,173 @@ void TestCommandRunner::quietWholeTest()
         mume.lines(g_pageOne);
         QCOMPARE(mume.shown.size(), qsizetype{4});
     }
+}
+
+void TestCommandRunner::quietSpamTest_data()
+{
+    QTest::addColumn<QStringList>("script");
+    QTest::addColumn<QStringList>("shown");
+    QTest::addColumn<QStringList>("answers");
+    QTest::addColumn<QStringList>("packages");
+
+    const QStringList lamp{"", "The lamp-lighter snuffs a lit street-lamp.", "", "@prompt"};
+    const QStringList hungry{"", "You are hungry.", "You are thirsty.", "", "@prompt"};
+    const QString oneLine = "OB: 14%, DB: 25%, PB: 12%, Armour: 9%. Wimpy: 40. Mood: normal.";
+    const QString twoLine = "Needed: 2,991 xp, 9 tp. Gold: 12. Alert: normal. "
+                            "Condition: hungry thirsty.";
+    const QStringList stat{oneLine, twoLine, "Affected by:", "- hunger", "- thirst", "", "@prompt"};
+    const QString statAnswer = QStringLiteral("stat done 5");
+    const QString left = "@status -1 You have -1 practice sessions left.";
+    const QString heading = "Skill             Knowledge  Difficulty  Class";
+    const QString rule = QString(48, QChar{0x2500});
+    const QString bandage = "Bandage           Bad        Easy        None";
+    const QString climb = "Climb             Bad        Very easy   None";
+    const QString slashing = "Slashing weapons  Fair       Normal      Warrior";
+    const QStringList prac{left, "", heading, rule, bandage, climb, slashing, "", "@prompt"};
+    const QString pracAnswer = QStringLiteral("prac done 6");
+
+    QTest::newRow("prac alone") << (QStringList{"@ask prac"} + prac) << QStringList{}
+                                << QStringList{pracAnswer} << QStringList{"skills:3:1"};
+    QTest::newRow("lamp-lighter before stat") << (QStringList{"@ask stat"} + lamp + stat) << lamp
+                                              << QStringList{statAnswer} << QStringList{"stat:14"};
+    QTest::newRow("lamp-lighter before prac")
+        << (QStringList{"@ask prac"} + lamp + prac) << lamp << QStringList{pracAnswer}
+        << QStringList{"skills:3:1"};
+    QTest::newRow("hungry before stat") << (QStringList{"@ask stat"} + hungry + stat) << hungry
+                                        << QStringList{statAnswer} << QStringList{"stat:14"};
+    QTest::newRow("hungry before examine")
+        << (QStringList{"@ask examine lamp-lighter"} + hungry
+            + QStringList{"The lamp-lighter looks tired.",
+                          "The lamp-lighter is in an excellent condition.",
+                          "",
+                          "@prompt"})
+        << hungry << QStringList{"examine lamp-lighter done 2"} << QStringList{};
+    QTest::newRow("line inside stat") << QStringList{"@ask stat",
+                                                     oneLine,
+                                                     twoLine,
+                                                     "You are hungry.",
+                                                     "Affected by:",
+                                                     "- hunger",
+                                                     "- thirst",
+                                                     "",
+                                                     "@prompt"}
+                                      << QStringList{"You are hungry.", "@prompt"}
+                                      << QStringList{statAnswer} << QStringList{"stat:14"};
+    QTest::newRow("line inside prac")
+        << QStringList{"@ask prac",
+                       left,
+                       "",
+                       heading,
+                       rule,
+                       bandage,
+                       "The lamp-lighter snuffs a lit street-lamp.",
+                       climb,
+                       slashing,
+                       "",
+                       "@prompt"}
+        << QStringList{"The lamp-lighter snuffs a lit street-lamp.", "@prompt"}
+        << QStringList{pracAnswer} << QStringList{"skills:3:1"};
+    QTest::newRow("two reads with spam between")
+        << (QStringList{"@ask stat"} + stat + lamp + QStringList{"@ask prac"} + hungry + prac)
+        << (lamp + hungry) << QStringList{statAnswer, pracAnswer}
+        << QStringList{"stat:14", "skills:3:1"};
+    QTest::newRow("split by the pager")
+        << (QStringList{"@ask prac", left, "", heading, rule, bandage, "@pager 73"}
+            + QStringList{"@flush", climb, slashing, "", "@prompt"})
+        << QStringList{} << QStringList{pracAnswer} << QStringList{"skills:3:1"};
+    QTest::newRow("line at the pager")
+        << (QStringList{"@ask prac", left, "", heading, rule, bandage, "@pager 73"}
+            + QStringList{"", "You are hungry.", "", "@pager 73"}
+            + QStringList{"@flush", climb, slashing, "", "@prompt"})
+        << QStringList{"", "You are hungry.", "", "@prompt"} << QStringList{pracAnswer}
+        << QStringList{"skills:3:1"};
+    QTest::newRow("never comes") << (QStringList{"@ask stat"} + lamp + hungry
+                                     + QStringList{"@timeout"} + lamp)
+                                 << (lamp + hungry + lamp) << QStringList{"stat timeout 0"}
+                                 << QStringList{};
+    QTest::newRow("cut off by the timeout")
+        << (QStringList{"@ask stat", oneLine, "@timeout", twoLine, "", "@prompt"})
+        << QStringList{oneLine, twoLine, "", "@prompt"} << QStringList{"stat timeout 0"}
+        << QStringList{"stat:14"};
+    const QStringList refused{"Sorry, but you cannot do that here!", "", "@prompt"};
+    QTest::newRow("not recognised")
+        << (QStringList{"@ask list"} + refused + QStringList{"@timeout"}) << refused
+        << QStringList{"list timeout 0"} << QStringList{};
+    const QStringList carrying{"You are carrying:", "a lantern", "", "@prompt"};
+    QTest::newRow("player's line while waiting")
+        << (QStringList{"@ask stat", "@player inventory"} + lamp + stat + carrying)
+        << (lamp + carrying) << QStringList{statAnswer} << QStringList{"stat:14"};
+    QTest::newRow("player's same line while waiting")
+        << (QStringList{"@ask stat", "@player stat"} + hungry + stat + stat) << (hungry + stat)
+        << QStringList{statAnswer} << QStringList{"stat:14", "stat:14"};
+    QTest::newRow("player's line, answer not recognised")
+        << (QStringList{"@ask list", "@player list"} + refused + refused) << (refused + refused)
+        << QStringList{"list no reply 0"} << QStringList{};
+}
+
+void TestCommandRunner::quietSpamTest()
+{
+    QFETCH(const QStringList, script);
+    QFETCH(const QStringList, shown);
+    QFETCH(const QStringList, answers);
+    QFETCH(const QStringList, packages);
+
+    Whole mume;
+    for (const QString &step : script) {
+        const QString rest = step.section(QLatin1Char(' '), 1);
+        if (step.startsWith(QStringLiteral("@ask "))) {
+            mume.clock += 1000;
+            mume.requestQuiet(
+                QStringLiteral(R"({"id":"k","text":"%1"})").arg(rest).toUtf8().constData());
+            mume.flush();
+        } else if (step.startsWith(QStringLiteral("@player "))) {
+            mume.player(rest);
+            mume.flush();
+        } else if (step.startsWith(QStringLiteral("@pager "))) {
+            mume.pager(rest.toInt());
+        } else if (step.startsWith(QStringLiteral("@status "))) {
+            mume.status(rest.section(QLatin1Char(' '), 0, 0), rest.section(QLatin1Char(' '), 1));
+        } else if (step == QStringLiteral("@prompt")) {
+            mume.prompt();
+        } else if (step == QStringLiteral("@flush")) {
+            mume.flush();
+        } else if (step == QStringLiteral("@timeout")) {
+            mume.clock += CommandRunner::QUIET_TIMEOUT_MS;
+            mume.trade->expire();
+        } else {
+            mume.chunk(false, step + QStringLiteral("\n"));
+        }
+    }
+
+    QStringList seen;
+    for (const QString &text : mume.shown) {
+        seen << (text == QStringLiteral("o W C Mana:Hot>") ? QStringLiteral("@prompt")
+                                                           : text.chopped(1));
+    }
+    QCOMPARE(seen, shown);
+    QStringList got;
+    for (const QJsonObject &reply : mume.replies) {
+        if (!reply.contains("status")) {
+            continue;
+        }
+        const QString reason = reply["reason"].toString();
+        int count = 0;
+        for (const QJsonValue &value : reply["lines"].toArray()) {
+            count += value.toString().trimmed().isEmpty() ? 0 : 1;
+        }
+        got << QStringLiteral("%1 %2 %3")
+                   .arg(reply["text"].toString(),
+                        reason.isEmpty() ? reply["status"].toString() : reason)
+                   .arg(count);
+    }
+    QCOMPARE(got, answers);
+    QStringList read;
+    for (const QString &one : mume.packages) {
+        if (!one.startsWith(QStringLiteral("MMapper."))) {
+            read << one;
+        }
+    }
+    QCOMPARE(read, packages);
 }
 
 void TestCommandRunner::tooManyPagesTest()
@@ -2083,20 +2266,20 @@ void TestCommandRunner::viewerSettingTest()
     // Claimed: set at the first real prompt in the game, once.
     mume.observer.setViewerClaimed(true);
     mume.prompt();
-    QCOMPARE(mume.sent, QStringList{"change viewer external"});
+    QCOMPARE(mume.sent, (QStringList{"change prompt pretype on", "change viewer external"}));
     QCOMPARE(mume.trade->viewerState(), QStringLiteral("external"));
     QCOMPARE(mume.viewerChanges, 1);
     mume.flush();
     mume.prompt();
-    QCOMPARE(mume.sent.size(), 1);
+    QCOMPARE(mume.sent.size(), 2);
 
     // A new login sets it again.
     mume.observer.observeGameState(GameStateEnum::MENU);
     mume.prompt();
-    QCOMPARE(mume.sent.size(), 1);
+    QCOMPARE(mume.sent.size(), 2);
     mume.observer.observeGameState(GameStateEnum::PLAYING);
     mume.prompt();
-    QCOMPARE(mume.sent.size(), 2);
+    QCOMPARE(mume.sent.size(), 4);
     mume.flush();
 
     // Not while an operation runs, nor at the player's pager: it waits for a free prompt.
@@ -2105,13 +2288,15 @@ void TestCommandRunner::viewerSettingTest()
     mume.request(R"({"id":"a","action":"shop.list"})");
     mume.flush();
     mume.prompt();
+    mume.prompt();
     QCOMPARE(mume.sent.back(), QStringLiteral("list"));
     // The prompt that ends the operation is free again.
     mume.line(QStringLiteral("You can buy:"));
     mume.observer.observeShopList(ShopList{});
     mume.prompt();
     QCOMPARE(mume.status(), QStringLiteral("done"));
-    QCOMPARE(mume.sent.back(), QStringLiteral("change viewer external"));
+    QCOMPARE(mume.sent.mid(mume.sent.size() - 2),
+             (QStringList{"change prompt pretype on", "change viewer external"}));
     mume.flush();
 
     // Nor while the player's reply is at a pager.
@@ -2129,7 +2314,9 @@ void TestCommandRunner::viewerSettingTest()
     mume.observer.observeGameState(GameStateEnum::MENU);
     mume.observer.observeGameState(GameStateEnum::PLAYING);
     mume.prompt();
-    QCOMPARE(mume.sent.back(), QStringLiteral("cha vie simp"));
+    QCOMPARE(mume.sent.mid(mume.sent.size() - 2),
+             (QStringList{"cha vie simp", "change prompt pretype on"}));
+    mume.flush();
     mume.player(QStringLiteral("change viewer off"));
     mume.flush();
     QCOMPARE(mume.trade->viewerState(), QStringLiteral("off"));
@@ -2143,7 +2330,32 @@ void TestCommandRunner::viewerSettingTest()
     QCOMPARE(mume.trade->viewerState(), QStringLiteral("unknown"));
     mume.observer.observeGameState(GameStateEnum::PLAYING);
     mume.prompt();
+    QCOMPARE(mume.sent.mid(mume.sent.size() - 2),
+             (QStringList{"change prompt pretype on", "change viewer external"}));
+}
+
+void TestCommandRunner::pretypeSettingTest()
+{
+    Mume mume;
+    mume.observer.setViewerClaimed(true);
+    mume.player(QStringLiteral("change prompt pretype off"));
+    mume.flush();
+    mume.prompt();
+    QCOMPARE(mume.sent, (QStringList{"change prompt pretype off", "change viewer external"}));
+    mume.flush();
+    mume.prompt();
+    mume.observer.observeGameState(GameStateEnum::MENU);
+    mume.observer.observeGameState(GameStateEnum::PLAYING);
+    mume.prompt();
+    QCOMPARE(mume.sent.size(), 3);
     QCOMPARE(mume.sent.back(), QStringLiteral("change viewer external"));
+    mume.flush();
+
+    mume.observer.observeConnected();
+    mume.observer.observeGameState(GameStateEnum::PLAYING);
+    mume.prompt();
+    QCOMPARE(mume.sent.mid(mume.sent.size() - 2),
+             (QStringList{"change prompt pretype on", "change viewer external"}));
 }
 
 QTEST_MAIN(TestCommandRunner)

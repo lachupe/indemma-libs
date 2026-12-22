@@ -202,14 +202,7 @@ public:
     /// A real prompt (a GA chunk that is not the pager), emitted after every reader of that
     /// prompt has published what it completed.
     Signal2<> sig2_realPrompt;
-    /// The quiet command (MMapper.Input.Quiet), from the runner to the parser: its command has
-    /// reached MUME, another line has gone out since, or the request is over. See QuietCapture.
-    Signal2<QuietCommandEnum> sig2_quietCommand;
-    /// And from the parser to the runner: a line of that command's reply, colour removed, which
-    /// was kept out of the terminal (or shown as well, where it could not be told whose it
-    /// is); and the real prompt that ended the reply, emitted after every reader of that prompt
-    /// has published and before sig2_realPrompt. A hidden line is in no sig2_sentToUser*
-    /// signal.
+    Signal2<QuietCommandEnum, QString> sig2_quietCommand;
     Signal2<QString> sig2_quietLine;
     Signal2<> sig2_quietEnded;
     /// Something that was, or for some frontends is, kept out of the terminal. See TerminalHidden.
@@ -325,7 +318,10 @@ public:
     void observeCharTrophies(const CharTrophies &trophies) { sig2_charTrophies.invoke(trophies); }
     void observePager(const PagerLine &pager) { sig2_pager.invoke(pager); }
     void observeRealPrompt() { sig2_realPrompt.invoke(); }
-    void observeQuietCommand(const QuietCommandEnum what) { sig2_quietCommand.invoke(what); }
+    void observeQuietCommand(const QuietCommandEnum what, const QString &line = {})
+    {
+        sig2_quietCommand.invoke(what, line);
+    }
     void observeQuietLine(const QString &plain) { sig2_quietLine.invoke(plain); }
     void observeQuietEnded() { sig2_quietEnded.invoke(); }
     void observeTerminalHidden(const TerminalHidden &hidden) { sig2_terminalHidden.invoke(hidden); }

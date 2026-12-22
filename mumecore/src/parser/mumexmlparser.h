@@ -113,8 +113,6 @@ private:
     TradeLinesTracker m_tradeLines;
     /// What the chunk frame reports, passed on to the GameObserver.
     ObserverChunkListener m_chunkListener;
-    /// What each chunk of MUME's output is (a line, the pager, the real prompt, a twiddler),
-    /// the pager, and the quiet command's window. See ChunkFrame.
     ChunkFrame m_chunkFrame;
     /// Every line reader above and below, in one list: the player's commands go to each, and a
     /// ResetReason resets each that declares it.

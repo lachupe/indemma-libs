@@ -37,6 +37,8 @@ private Q_SLOTS:
     static void quietOverlapTest();
     static void quietFailuresTest();
     static void quietWholeTest();
+    void quietSpamTest_data();
+    void quietSpamTest();
     static void tooManyPagesTest();
     static void playerPreemptionTest();
     static void foreignLineTest();
@@ -54,4 +56,5 @@ private Q_SLOTS:
     static void abortTest();
     static void viewerClaimTest();
     static void viewerSettingTest();
+    static void pretypeSettingTest();
 };

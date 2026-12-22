@@ -42,6 +42,7 @@ private Q_SLOTS:
     static void quietCommandAllowedTest();
     static void quietTrafficTest();
     static void quietCaptureTest();
+    static void quietAnswerTest();
     static void quietReadersTest();
     static void quietReadersForeignTest();
     static void resetTest();
