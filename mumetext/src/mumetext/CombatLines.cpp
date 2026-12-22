@@ -605,6 +605,8 @@ const QRegularExpression g_sneakBehind{
 // The victim noticed: detail "sensed" or "caught" (turned on the player).
 const QRegularExpression g_backstabFailed{QStringLiteral(
     R"(^Oops, your victim (?:(?<sensed>seems to have sensed a danger)|caught you by surprise)!$)")};
+const QRegularExpression g_backstabAvoided{QStringLiteral(
+    R"(^(?:(?<t>.+?) easily avoids your backstab|(?<a>.+?) tried to sneak up and backstab you, but you avoid it easily)\.$)")};
 const Refusal g_backstabRefusals[] = {
     {QRegularExpression{QStringLiteral(R"(^You can't backstab a fighting person, too alert!$)")},
      "fighting"},
@@ -1798,6 +1800,15 @@ std::optional<CombatEvent> parseCombatLine(const QString &raw)
         event.actor = QStringLiteral("you");
         event.detail = m.captured(u"sensed").isEmpty() ? QStringLiteral("caught")
                                                        : QStringLiteral("sensed");
+        return event;
+    }
+    if ((m = g_backstabAvoided.match(line)).hasMatch()) {
+        CombatEvent event = make(CombatKindEnum::BACKSTAB, line);
+        const bool yours = m.captured(u"a").isEmpty();
+        event.phase = CombatPhaseEnum::FAILED;
+        event.actor = yours ? QStringLiteral("you") : who(m.captured(u"a"));
+        event.target = yours ? who(m.captured(u"t")) : QStringLiteral("you");
+        event.detail = QStringLiteral("avoided");
         return event;
     }
     for (const Refusal &refusal : g_backstabRefusals) {
