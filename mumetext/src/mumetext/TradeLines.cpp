@@ -323,6 +323,7 @@ const QRegularExpression g_teacherRow{
 const QRegularExpression g_skillsHeader{
     QStringLiteral(R"(^Skill(?:\s*/\s*Spell)?\s+Knowledge\s+Difficulty\b)")};
 const QRegularExpression g_columns{QStringLiteral(R"(\s{2,})")};
+const QRegularExpression g_skillColumns{QStringLiteral(R"(\s{2,}|\s(?=\*[A-Z]))")};
 const QRegularExpression g_practised{QStringLiteral(
     R"(^You took (\S+) out of (\S+) sessions? in this (?:skill|spell)\. Your knowledge is now (-?\d+)%\.$)")};
 // "You have to stand ..." (elvenrunes), and the level's limit: "You need to be more experienced
@@ -766,8 +767,14 @@ void TradeLinesTracker::markOwnLine(const QString &line)
 {
     m_lines.append(line);
     m_strangers = 0;
-    if (m_paged) {
-        m_afterPager = true;
+    m_paging.receiveRow();
+}
+
+void TradeLinesTracker::readBlank(const QString &raw)
+{
+    m_lines.append(raw);
+    if (m_tableHasRow) {
+        m_paging.receiveBlank();
     }
 }
 
@@ -806,7 +813,7 @@ void TradeLinesTracker::closeTable()
 {
     const TableEnum table = m_table;
     const QString text = joined(m_lines);
-    const bool complete = (!m_paged || m_afterPager) && !m_shownAgain;
+    const bool complete = m_paging.complete();
     switch (table) {
     case TableEnum::LIST:
         if (m_list.has_value()) {
@@ -849,7 +856,7 @@ void TradeLinesTracker::closeTable()
 
 bool TradeLinesTracker::startsAgain(const QString &line) const
 {
-    return m_table != TableEnum::NONE && m_paged && !m_afterPager && !m_lines.isEmpty()
+    return m_table != TableEnum::NONE && m_paging.waiting() && !m_lines.isEmpty()
            && m_lines.front() == line;
 }
 
@@ -866,9 +873,7 @@ void TradeLinesTracker::dropTable()
     m_teacherBeforeHeading = false;
     m_strangers = 0;
     m_paged = false;
-    m_afterPager = false;
-    m_percent = -1;
-    m_shownAgain = false;
+    m_paging = PagedListing{};
 }
 
 bool TradeLinesTracker::readTableLine(const QString &raw, const QString &text)
@@ -880,10 +885,7 @@ bool TradeLinesTracker::readTableLine(const QString &raw, const QString &text)
     switch (m_table) {
     case TableEnum::LIST: {
         if (text.isEmpty()) {
-            m_lines.append(raw);
-            if (blankClosesTable()) {
-                closeTable();
-            }
+            readBlank(raw);
             return true;
         }
         if (line_text::isRule(text, 3)) {
@@ -933,10 +935,7 @@ bool TradeLinesTracker::readTableLine(const QString &raw, const QString &text)
     }
     case TableEnum::TEACHER: {
         if (text.isEmpty()) {
-            m_lines.append(raw);
-            if (blankClosesTable()) {
-                closeTable();
-            }
+            readBlank(raw);
             return true;
         }
         if (const auto h = g_teacherHeader.match(text); h.hasMatch()) {
@@ -964,17 +963,14 @@ bool TradeLinesTracker::readTableLine(const QString &raw, const QString &text)
     }
     case TableEnum::SKILLS: {
         if (text.isEmpty()) {
-            m_lines.append(raw);
-            if (blankClosesTable()) {
-                closeTable();
-            }
+            readBlank(raw);
             return true;
         }
         if (line_text::isRule(text, 5)) {
             markOwnLine(raw);
             return true;
         }
-        QStringList columns = raw.trimmed().split(g_columns, Qt::SkipEmptyParts);
+        QStringList columns = raw.trimmed().split(g_skillColumns, Qt::SkipEmptyParts);
         if (columns.size() < 4) {
             return false;
         }
@@ -1239,6 +1235,10 @@ TradeReplies TradeLinesTracker::receiveLine(const QString &line)
     const QString raw = line_text::rawLine(line);
     const QString text = raw.simplified();
 
+    if (m_paging.ended() && !text.isEmpty()) {
+        closeTable();
+    }
+
     // The continuations of what wraps at MUME's line width come first: they are no reply's
     // first line.
     if (m_tell.has_value()) {
@@ -1405,10 +1405,8 @@ TradeReplies TradeLinesTracker::receiveLine(const QString &line)
 void TradeLinesTracker::receivePager(const PagerLine &pager)
 {
     if (m_table != TableEnum::NONE) {
-        m_shownAgain = m_shownAgain || (m_paged && m_afterPager && pager.percent <= m_percent);
-        m_percent = pager.percent;
         m_paged = true;
-        m_afterPager = false;
+        m_paging.receivePager(pager.percent);
     }
 }
 
@@ -1444,9 +1442,7 @@ void TradeLinesTracker::reset()
     m_strangers = 0;
     m_lines.clear();
     m_paged = false;
-    m_afterPager = false;
-    m_percent = -1;
-    m_shownAgain = false;
+    m_paging = PagedListing{};
     m_listGroup = 0;
     m_list.reset();
     m_teacher.reset();

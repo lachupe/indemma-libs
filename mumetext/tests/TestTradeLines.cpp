@@ -585,7 +585,6 @@ void TestTradeLines::shopListPagedTest()
     QCOMPARE(again.lists.size(), size_t{1});
     QVERIFY(!again.lists[0].complete);
 
-    // A pager after the list had ended belongs to whatever came next, not to the list.
     const TradeReplies after = feed(
         {"You can buy:",
          "",
@@ -593,8 +592,37 @@ void TestTradeLines::shopListPagedTest()
          "",
          PAGER,
          PROMPT});
-    QVERIFY(!after.lists[0].paged);
-    QVERIFY(after.lists[0].complete);
+    QCOMPARE(after.lists.size(), size_t{1});
+    QVERIFY(after.lists[0].paged);
+    QVERIFY(!after.lists[0].complete);
+
+    const TradeReplies blank = feed(
+        {"You can buy:",
+         "",
+         " 470. forty-one blood-encrusted helms (flawless, new) up to 4 gold 17 silver.",
+         "",
+         PAGER,
+         " 513. fourteen great helms (flawless, new) up to 8 gold 15 silver.",
+         "",
+         PROMPT});
+    QCOMPARE(blank.lists.size(), size_t{1});
+    QVERIFY(blank.lists[0].paged);
+    QVERIFY(blank.lists[0].complete);
+    QCOMPARE(blank.lists[0].rows.size(), size_t{2});
+
+    const TradeReplies ended = feed(
+        {"You can buy:",
+         "",
+         " 470. forty-one blood-encrusted helms (flawless, new) up to 4 gold 17 silver.",
+         "",
+         "Kilthan leaves south.",
+         " 513. fourteen great helms (flawless, new) up to 8 gold 15 silver.",
+         PAGER,
+         PROMPT});
+    QCOMPARE(ended.lists.size(), size_t{1});
+    QVERIFY(!ended.lists[0].paged);
+    QVERIFY(ended.lists[0].complete);
+    QCOMPARE(ended.lists[0].rows.size(), size_t{1});
 }
 
 void TestTradeLines::shopDealTest()
@@ -840,6 +868,22 @@ void TestTradeLines::guildTeacherPagedTest()
     QVERIFY(quit.teachers[0].paged);
     QVERIFY(!quit.teachers[0].complete);
     QVERIFY(quit.teachers[0].rows.empty());
+
+    const TradeReplies blank = feed(
+        {"You have eleven practice sessions left.",
+         "Erestor can teach you the spells below.",
+         "",
+         "Spell         Sessions  Knowledge  Difficulty  Advice",
+         "Block door        8/11        91%  Normal      Hard to improve",
+         "",
+         PAGER,
+         "Detect magic      1/ 8        51%  Easy        Easy to improve",
+         "",
+         PROMPT});
+    QCOMPARE(blank.teachers.size(), size_t{1});
+    QCOMPARE(blank.teachers[0].teacher, QStringLiteral("Erestor"));
+    QCOMPARE(blank.teachers[0].rows.size(), size_t{2});
+    QVERIFY(blank.teachers[0].complete);
 }
 
 void TestTradeLines::practisedTest()
@@ -1187,6 +1231,23 @@ void TestTradeLines::charSkillsPagedTest()
     QCOMPARE(told.skills.size(), size_t{1});
     QCOMPARE(told.skills[0].rows.size(), size_t{2});
     QVERIFY(told.skills[0].complete);
+
+    const TradeReplies blank = feed(
+        {"You have 1 practice session left.",
+         "Skill / Spell       Knowledge  Difficulty  Class    Mana  Casting time",
+         "----------------------------------------------------------------------",
+         "Climb               Good       Very easy   None",
+         "Rescue              Fair       Easy        Warrior",
+         "",
+         PAGER,
+         "Two-handed weapons *Average    Normal      Warrior",
+         "",
+         PROMPT});
+    QCOMPARE(blank.skills.size(), size_t{1});
+    QCOMPARE(blank.skills[0].rows.size(), size_t{3});
+    QCOMPARE(blank.skills[0].sessionsLeft, std::optional<int64_t>{1});
+    QVERIFY(blank.skills[0].paged);
+    QVERIFY(blank.skills[0].complete);
 }
 
 void TestTradeLines::innOfferTest()
@@ -1358,6 +1419,20 @@ void TestTradeLines::trophiesPagedTest()
          PROMPT});
     QVERIFY(done.trophies[0].paged);
     QVERIFY(done.trophies[0].complete);
+
+    const TradeReplies blank = feed(
+        {"*** TROPHY *** (Number Killed, Knowledge, Mobile)",
+         "",
+         "   1,  1%,  #Tuunbaq                  |   1,  0%,  #Thelxinoë                |",
+         "",
+         PAGER,
+         "   1,  1%,  #Oclash                   |   1,  0%,  #Scab                     |",
+         "",
+         "Total kills: 4 (4 distinct).",
+         PROMPT});
+    QCOMPARE(blank.trophies.size(), size_t{1});
+    QCOMPARE(blank.trophies[0].rows.size(), size_t{4});
+    QVERIFY(blank.trophies[0].complete);
 }
 
 void TestTradeLines::readersOrderTest()

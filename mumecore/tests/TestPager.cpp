@@ -343,14 +343,112 @@ void shopTest()
     const std::string second = "2. a brass lamp up to two silver.\r\n";
     Game game;
     game.type("list lamp");
-    game.feed(list + pagerAt(40));
+    game.feed(list + "\r\n" + pagerAt(40));
     game.type("r");
-    game.feed(list + pagerAt(40));
+    game.feed(list + "\r\n" + pagerAt(40));
     game.type("");
     game.feed(second + "\r\n" + PROMPT);
     check(game.count("MMapper.Shop.List") == 1 && game.has("MMapper.Shop.List", R"("query":"lamp")")
               && game.has("MMapper.Shop.List", R"("complete":true)"),
           "a shop list whose first page is shown again is published once with its query");
+}
+
+const std::string PRAC = "You have 2 practice sessions left.\r\n"
+                         "Skill / Spell       Knowledge  Difficulty  Class    Mana  Casting time\r\n"
+                         "----------------------------------------------------------------------\r\n"
+                         "Climb               Good       Very easy   None\r\n"
+                         "Rescue              Fair       Easy        Warrior\r\n";
+const std::string PRAC_REST = "Two-handed weapons *Average    Normal      Warrior\r\n";
+
+void practiceTest()
+{
+    Game game;
+    game.type("prac");
+    game.feed(PRAC + "\r\n" + PAGER);
+    check(game.count("MMapper.Char.Skills") == 0, "a practice table waits for its next page");
+    game.type("");
+    game.feed(PRAC_REST + "\r\n" + PROMPT);
+    check(game.count("MMapper.Char.Skills") == 1
+              && game.has("MMapper.Char.Skills", R"("complete":true)")
+              && game.has("MMapper.Char.Skills", "Rescue")
+              && game.has("MMapper.Char.Skills", "Two-handed weapons"),
+          "and is published once, whole");
+    game.clear();
+    game.type("prac");
+    game.feed(PRAC + "\r\n" + PROMPT);
+    check(game.count("MMapper.Char.Skills") == 1
+              && game.has("MMapper.Char.Skills", R"("complete":true)"),
+          "without a pager the prompt has it out");
+}
+
+void quietPracticeTest()
+{
+    Game game;
+    check(!game.request("MMapper.Input.Quiet", R"({"id":"q","text":"prac"})").empty(),
+          "the game may read prac on its own");
+    game.clear();
+    game.feed(PRAC + "\r\n" + PAGER);
+    game.feed(PRAC_REST + "\r\n" + PROMPT);
+    check(game.count("MMapper.Char.Skills") == 1
+              && game.has("MMapper.Char.Skills", R"("complete":true)")
+              && game.has("MMapper.Char.Skills", "Two-handed weapons"),
+          "a hidden practice table over a pager is published once, whole");
+    check(!game.has("MMapper.Terminal.Output", "Climb")
+              && !game.has("MMapper.Terminal.Output", "Two-handed")
+              && !game.has("MMapper.Terminal.Output", "Return: continue"),
+          "and neither its rows nor the pager are shown");
+    game.clear();
+    game.type("prac");
+    game.feed(PRAC + "\r\n" + PROMPT);
+    check(game.has("MMapper.Terminal.Output", "Climb"), "the player's own prac after it is shown");
+}
+
+void peekShownAgainTest()
+{
+    const std::string rows = "The ranger is using:\r\n&lt;wielded&gt;            a long sword\r\n";
+    const std::string rest = "&lt;worn on belt&gt;       a small pouch\r\n\r\n"
+                             "You attempt to peek at the inventory:\r\na loaf of bread\r\n\r\n";
+    const std::string end = "a brass lantern\r\n\r\n";
+    Game one;
+    one.type("look ranger");
+    one.feed(rows + rest + pagerAt(60));
+    one.type("r");
+    one.feed(rows + rest + pagerAt(60));
+    one.type("");
+    one.feed(end + PROMPT);
+    check(one.count("MMapper.Char.Equipment") == 1
+              && !one.has("MMapper.Char.Equipment", R"("complete")"),
+          "equipment before a peek is told once when its page is shown again");
+    check(one.count("MMapper.Char.Inventory") == 1
+              && !one.has("MMapper.Char.Inventory", R"("complete")")
+              && one.has("MMapper.Char.Inventory", R"(\na loaf of bread\na brass lantern")"),
+          "and so is the peek, whole");
+
+    Game back;
+    back.type("look ranger");
+    back.feed(rows + "\r\n" + pagerAt(40));
+    back.type("");
+    back.feed(rest + pagerAt(80));
+    back.type("r");
+    back.feed(rest + pagerAt(80));
+    back.type("b");
+    back.feed(rows + "\r\n" + pagerAt(40));
+    back.type("");
+    back.feed(rest + pagerAt(80));
+    back.type("");
+    back.feed(end + PROMPT);
+    check(back.count("MMapper.Char.Equipment") == 1
+              && !back.has("MMapper.Char.Equipment", R"("complete")")
+              && back.has("MMapper.Char.Equipment", "small pouch"),
+          "nor is it told again after going back over two pages");
+    check(back.count("MMapper.Char.Inventory") == 1
+              && !back.has("MMapper.Char.Inventory", R"("complete")")
+              && back.has("MMapper.Char.Inventory", R"(\na loaf of bread\na brass lantern")"),
+          "and the peek is told once with each row once");
+    back.clear();
+    back.type("look ranger");
+    back.feed(rows + rest + PROMPT);
+    check(back.count("MMapper.Char.Equipment") == 1, "the next look tells the equipment anew");
 }
 
 } // namespace
@@ -367,6 +465,9 @@ int main()
     sheetShownAgainTest();
     otherHeaderTest();
     shopTest();
+    practiceTest();
+    quietPracticeTest();
+    peekShownAgainTest();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

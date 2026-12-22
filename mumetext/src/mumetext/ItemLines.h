@@ -150,6 +150,7 @@ private:
         QStringList lines;
         bool overflow = false;
         PagedListing paging{};
+        bool told = false;
     };
 
     /// The last container the player looked into, for the "It is closed." that answers it
@@ -166,6 +167,7 @@ private:
     int m_commands = 0;
     /// Whose equipment the reply being read showed, for the peek at their inventory after it.
     QString m_lastOwner;
+    QString m_toldEquipment;
     bool m_lastClaimed = false;
     QString m_lastClaimedOwner = QStringLiteral("you");
 
