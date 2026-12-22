@@ -469,6 +469,11 @@ void TestCommandList::itemWordsTest()
     mume.prompt();
     QCOMPARE(mume.state("g"), QStringLiteral("done: partly refused: words"));
 
+    mume.send("open chest", "c");
+    mume.line("It's already open!");
+    mume.prompt();
+    QCOMPARE(mume.state("c"), QStringLiteral("done: words"));
+
     mume.send("time", "t");
     mume.send("take helm", "h");
     mume.line("You can't find a helm.");

@@ -743,7 +743,11 @@ std::optional<bool> itemLineReply(const QString &action, const QString &text)
     if (consumed || butchered
         || (opening
             && (text == QStringLiteral("Ok.") || text == QStringLiteral("It is already open.")
-                || text == QStringLiteral("It is already closed.")))) {
+                || text == QStringLiteral("It is already closed.")
+                || text == QStringLiteral("It's already open!")
+                || text == QStringLiteral("But it's already open!")
+                || text == QStringLiteral("It's already closed!")
+                || text == QStringLiteral("But it's already closed!")))) {
         return true;
     }
     static const QRegularExpression refusal{QStringLiteral(
@@ -777,9 +781,6 @@ std::vector<ItemCommandObservation> ItemCommandTracker::takeReady()
 
 std::optional<ItemCommandObservation> ItemCommandTracker::accept(const SentCommand &sent)
 {
-    if (m_commands == 0) {
-        m_started = sent.nowMs;
-    }
     m_commands = std::min(m_commands + 1, 2);
     const QString trimmed = sent.line.trimmed();
     if (trimmed.contains(QLatin1Char('\n')) || trimmed.contains(QLatin1Char('\r'))) {
@@ -812,6 +813,7 @@ std::optional<ItemCommandObservation> ItemCommandTracker::accept(const SentComma
     observation.id = sent.id;
     observation.command = command;
     observation.action = verb;
+    m_started = sent.nowMs;
     m_pending.push_back(observation);
     return observation;
 }

@@ -484,6 +484,8 @@ void TestCommandRunner::shopBuyTest()
     QCOMPARE(bad.reason(), QStringLiteral("invalid arguments"));
     bad.request(R"({"id":"e","action":"shop.buy","number":4.5})");
     QCOMPARE(bad.reason(), QStringLiteral("invalid arguments"));
+    bad.request(R"({"id":"f","action":"shop.buy","number":1e300})");
+    QCOMPARE(bad.reason(), QStringLiteral("invalid arguments"));
     QVERIFY(bad.sent.isEmpty());
 }
 

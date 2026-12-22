@@ -209,6 +209,8 @@ void QuietAnswerReader::receivePager(const PagerLine &pager)
 {
     m_blanks = 0;
     m_readers.trade.receivePager(pager);
+    m_readers.items.receivePager(pager.percent);
+    m_readers.chars.receivePager(pager.percent);
 }
 
 void QuietCapture::receiveCommand(const QuietCommandEnum what, const QString &line)

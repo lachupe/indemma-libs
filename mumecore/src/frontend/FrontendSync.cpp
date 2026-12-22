@@ -175,8 +175,6 @@ std::optional<QJsonObject> FrontendSync::onPosition(const RoomPosition &position
     return obj;
 }
 
-void FrontendSync::onRefused() {}
-
 void FrontendSync::reset()
 {
     if (m_sync) {

@@ -403,6 +403,30 @@ void quietPracticeTest()
     check(game.has("MMapper.Terminal.Output", "Climb"), "the player's own prac after it is shown");
 }
 
+void quietItemsTest()
+{
+    Game game;
+    check(!game.request("MMapper.Input.Quiet", R"({"id":"q","text":"equipment"})").empty(),
+          "the game may read equipment on its own");
+    game.clear();
+    game.feed(WORN + "\r\n" + PAGER);
+    game.feed("\r\n" + WORN_REST + "\r\n" + PROMPT);
+    check(!game.has("MMapper.Terminal.Output", "small pouch"),
+          "a hidden listing that goes on after a pager and a blank line stays hidden");
+    check(game.has("MMapper.Input.Reply", "small pouch")
+              && game.count("MMapper.Char.Equipment") == 1,
+          "and is answered whole");
+
+    Game stat;
+    std::ignore = stat.request("MMapper.Input.Quiet", R"({"id":"s","text":"stat"})");
+    stat.clear();
+    stat.feed(STAT + "\r\n" + PAGER);
+    stat.feed("\r\n" + STAT_REST + "\r\n" + PROMPT);
+    check(!stat.has("MMapper.Terminal.Output", "shield")
+              && stat.has("MMapper.Input.Reply", "strength"),
+          "and so does a hidden stat");
+}
+
 void peekShownAgainTest()
 {
     const std::string rows = "The ranger is using:\r\n&lt;wielded&gt;            a long sword\r\n";
@@ -467,6 +491,7 @@ int main()
     shopTest();
     practiceTest();
     quietPracticeTest();
+    quietItemsTest();
     peekShownAgainTest();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

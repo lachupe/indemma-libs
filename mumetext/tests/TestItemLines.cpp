@@ -910,6 +910,24 @@ void TestItemLines::queryAndTimeoutTest()
     std::ignore = commands.accept(identified(QStringLiteral("open equipment.backpack")));
     commands.receiveLine(QStringLiteral("Ok."));
     QCOMPARE(commands.finish(true).front().status, QStringLiteral("observed"));
+    const std::vector<std::pair<QString, QString>>
+        alreadySo{{QStringLiteral("open chest"), QStringLiteral("It's already open!")},
+                  {QStringLiteral("open gate"), QStringLiteral("But it's already open!")},
+                  {QStringLiteral("close chest"), QStringLiteral("It's already closed!")},
+                  {QStringLiteral("close gate"), QStringLiteral("But it's already closed!")}};
+    for (const auto &[command, answer] : alreadySo) {
+        std::ignore = commands.accept(identified(command));
+        commands.receiveLine(answer);
+        QCOMPARE(commands.finish(true).front().status, QStringLiteral("observed"));
+    }
+    ItemCommandTracker late;
+    std::ignore = late.accept(identified(SentCommand{QStringLiteral("get helmet"), 1000}));
+    QCOMPARE(late.expire(16000).size(), size_t{1});
+    std::ignore = late.accept(identified(SentCommand{QStringLiteral("get shield"), 16500}));
+    QVERIFY(late.expire(17000).empty());
+    std::ignore = late.accept(identified(SentCommand{QStringLiteral("get sword"), 30000}));
+    QVERIFY(late.expire(31500).empty());
+    QCOMPARE(late.expire(45000).size(), size_t{2});
     std::ignore = commands.accept(identified(QStringLiteral("get all equipment.backpack")));
     for (int i = 0; i < 700; ++i) {
         commands.receiveEvent(eventOf(QStringLiteral("You get a scroll from a backpack.")));

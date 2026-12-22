@@ -8,6 +8,7 @@
 #include "mumeproto/gameobserver.h"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 #include <QJsonArray>
@@ -50,11 +51,10 @@ NODISCARD std::optional<int64_t> integerOf(const QJsonValue &value,
         return std::nullopt;
     }
     const double d = value.toDouble();
-    const auto n = static_cast<int64_t>(d);
-    if (static_cast<double>(n) != d || n < lo || n > hi) {
+    if (!(d >= static_cast<double>(lo) && d <= static_cast<double>(hi)) || d != std::floor(d)) {
         return std::nullopt;
     }
-    return n;
+    return static_cast<int64_t>(d);
 }
 
 } // namespace

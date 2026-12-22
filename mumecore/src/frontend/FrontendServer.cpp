@@ -669,12 +669,6 @@ void FrontendServer::registerOwnHandlers()
         m_sync.reset();
         m_loginMemory.reset();
     });
-    // A refused move: the step sent ahead first did not happen (the position sync's queue).
-    o.sig2_charRefused.connect(m_lifetime, [this](const CharRefused &refused) {
-        if (refused.action == QStringLiteral("move")) {
-            m_sync.onRefused();
-        }
-    });
     // Where MUME says the player is, before the snapshots built from the same room display.
     o.sig2_roomPosition.connect(m_lifetime,
                                 [this](const RoomPosition &position) { onRoomPosition(position); });
