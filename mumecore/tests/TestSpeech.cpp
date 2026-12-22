@@ -220,6 +220,28 @@ void communicationTest()
     check(pager.has("MMapper.Terminal.Output", "41%"), "and stays in the terminal");
 }
 
+void colourTest()
+{
+    const std::string green = "\x1b[32m";
+    const std::string plain = "\x1b[0m";
+    Game group;
+    group.feed("<tell>" + green + "Kili" + plain + " tells the group '" + green + "come" + plain
+               + "'</tell>\r\n" + PROMPT);
+    check(group.has("MMapper.Comm.Group", R"("line":"Kili tells the group 'come'")")
+              && group.has("MMapper.Comm.Group", R"("speaker":"Kili")")
+              && group.has("MMapper.Comm.Group", R"("text":"come")"),
+          "a coloured group tell is Comm.Group without the colour");
+    Game own;
+    own.feed("<tell>" + green + "You tell the group 'come'" + plain + "</tell>\r\n" + PROMPT);
+    check(own.has("MMapper.Comm.Group", R"("speaker":"you")"),
+          "the player's own coloured group tell is Comm.Group");
+    check(own.has("MMapper.Log.Line", R"("comm.gtell")"), "and a group tell in the Log");
+    Game social;
+    social.feed("<social>" + green + "Bob" + plain + " agrees with you." + plain + "</social>\r\n"
+                + PROMPT);
+    check(social.has("MMapper.Room.Social", R"("actor":"Bob")"), "a coloured social is Room.Social");
+}
+
 void listingTest()
 {
     const std::string shout = "<tell>Bob tells you 'You can buy:'</tell>\r\n";
@@ -294,6 +316,7 @@ int main()
     factsTest();
     keeperTest();
     communicationTest();
+    colourTest();
     listingTest();
     unclosedTest();
     quietTest();
