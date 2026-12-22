@@ -11,6 +11,12 @@ namespace {
 const std::string GLUED_PAGER
     = "*** Return: continue, b: back one page, r: redisplay, q: quit (96%) *** ";
 
+std::string pagerAt(const int percent)
+{
+    return "*** Return: continue, b: back one page, r: redisplay, q: quit ("
+           + std::to_string(percent) + "%) *** \xff\xf9";
+}
+
 const std::string WORN = "You are using:\r\n"
                          "&lt;worn on back&gt;       a leather backpack\r\n"
                          "&lt;worn as belt&gt;       a broad silver belt\r\n";
@@ -178,6 +184,175 @@ void containerTest()
           "a listing left before its first row does not say empty");
 }
 
+void shownAgainTest()
+{
+    const std::string chest = "chest (here) :\r\na gold ring\r\n\r\n";
+    Game first;
+    first.type("look in chest");
+    first.feed(chest + pagerAt(40));
+    first.type("r");
+    first.feed(chest + pagerAt(40));
+    first.type("");
+    first.feed("a silver rod\r\n\r\n" + pagerAt(80));
+    first.type("");
+    first.feed("a brass key\r\n\r\n" + PROMPT);
+    check(first.count("MMapper.Room.Container") == 1 && first.count("MMapper.Char.Container") == 1,
+          "a container whose first page is shown again is published once");
+    check(first.has("MMapper.Char.Container", R"("target":"chest")")
+              && first.has("MMapper.Char.Container", R"("listingMode":"grouped")"),
+          "with the target and the mode of the look");
+    check(!first.has("MMapper.Room.Container", R"("complete")")
+              && !first.has("MMapper.Char.Container", R"("complete")")
+              && first.has("MMapper.Room.Container",
+                           R"(chest (here) :\na gold ring\na silver rod\na brass key")"),
+          "whole and with each row once");
+
+    Game back;
+    back.type("look in chest");
+    back.feed(chest + pagerAt(40));
+    back.type("");
+    back.feed("a silver rod\r\n\r\n" + pagerAt(80));
+    back.type("b");
+    back.feed(chest + pagerAt(40));
+    back.type("");
+    back.feed("a silver rod\r\n\r\n" + pagerAt(80));
+    back.type("");
+    back.feed("a brass key\r\n\r\n" + PROMPT);
+    check(back.count("MMapper.Room.Container") == 1 && back.count("MMapper.Char.Container") == 1
+              && back.has("MMapper.Char.Container", R"("target":"chest")")
+              && !back.has("MMapper.Char.Container", R"("complete")"),
+          "back to the first page starts the same listing over");
+
+    Game later;
+    later.type("look in chest");
+    later.feed(chest + pagerAt(40));
+    later.type("");
+    later.feed("a silver rod\r\n\r\n" + pagerAt(80));
+    later.type("r");
+    later.feed("a silver rod\r\n\r\n" + pagerAt(80));
+    later.type("");
+    later.feed("a brass key\r\n\r\n" + PROMPT);
+    check(later.count("MMapper.Room.Container", R"("complete":false)") == 1
+              && later.count("MMapper.Char.Container", R"("complete":false)") == 1,
+          "a container whose later page is shown again is not called whole");
+
+    Game worn;
+    worn.type("equipment");
+    worn.feed(WORN + "\r\n" + pagerAt(40));
+    worn.type("");
+    worn.feed(WORN_REST + "\r\n" + pagerAt(80));
+    worn.feed("\r\nA hungry warg leaves up.\r\n\r\n" + pagerAt(80));
+    worn.type("");
+    worn.feed(WORN_REST + "\r\n" + PROMPT);
+    check(worn.count("MMapper.Char.Equipment") == 1
+              && !worn.has("MMapper.Char.Equipment", R"("complete")"),
+          "a pager that comes again after someone's line shows no page again");
+}
+
+void sheetShownAgainTest()
+{
+    Game stat;
+    stat.type("stat");
+    stat.feed(STAT + "\r\n" + pagerAt(40));
+    stat.type("r");
+    stat.feed(STAT + "\r\n" + pagerAt(40));
+    stat.type("");
+    stat.feed(STAT_REST + "\r\n" + PROMPT);
+    check(stat.count("MMapper.Char.Stat") == 1
+              && stat.has("MMapper.Char.Stat", R"("affects":["armour","shield","strength"])")
+              && !stat.has("MMapper.Char.Stat", R"("complete")"),
+          "a stat whose first page is shown again is whole");
+    stat.clear();
+    stat.type("stat");
+    stat.feed(STAT + "\r\n" + pagerAt(40));
+    stat.type("");
+    stat.feed("- shield\r\n\r\n" + pagerAt(80));
+    stat.type("r");
+    stat.feed("- shield\r\n\r\n" + pagerAt(80));
+    stat.type("");
+    stat.feed("- bless\r\n\r\n" + PROMPT);
+    check(stat.count("MMapper.Char.Stat", R"("complete":false)") == 1,
+          "a stat whose later page is shown again is not");
+
+    const std::string head = "You are a male Dwarf.\r\n"
+                             "Offensive Bonus: 60%, Dodging Bonus: 62%, Parrying Bonus: 60%.\r\n"
+                             "You are speaking Westron.\r\n"
+                             "You are subjected to the following temporary effects:\r\n"
+                             "- armour\r\n";
+    Game info;
+    info.type("info");
+    info.feed(head + "\r\n" + pagerAt(40));
+    info.type("r");
+    info.feed(head + "\r\n" + pagerAt(40));
+    info.type("");
+    info.feed("- shield\r\n\r\n" + PROMPT);
+    check(info.count("MMapper.Char.Score") == 1
+              && info.has("MMapper.Char.Score", R"("effects":["armour","shield"])")
+              && !info.has("MMapper.Char.Score", R"("complete")"),
+          "a sheet whose first page is shown again has each effect once");
+    info.clear();
+    info.type("info");
+    info.feed(head + "\r\n" + pagerAt(40));
+    info.type("");
+    info.feed("- shield\r\n\r\n" + pagerAt(80));
+    info.type("r");
+    info.feed("- shield\r\n\r\n" + pagerAt(80));
+    info.type("");
+    info.feed("- bless\r\n\r\n" + PROMPT);
+    check(info.count("MMapper.Char.Score", R"("complete":false)") == 1
+              && !info.has("MMapper.Char.Score", R"("effects")"),
+          "a sheet whose later page is shown again says so and tells no effects");
+}
+
+void otherHeaderTest()
+{
+    Game game;
+    game.type("equipment");
+    game.feed(WORN + "\r\n" + PAGER);
+    game.feed("You are carrying:\r\na brass lantern\r\n\r\n" + PROMPT);
+    check(game.count("MMapper.Char.Equipment", R"("complete":false)") == 1,
+          "a waiting listing ended by another header says it was cut");
+    check(game.count("MMapper.Char.Inventory") == 1
+              && !game.has("MMapper.Char.Inventory", R"("complete")"),
+          "and the other one is whole");
+
+    Game chests;
+    chests.type("look in chest");
+    chests.feed("chest (here) :\r\na gold ring\r\n\r\n" + PAGER);
+    chests.feed("box (here) :\r\na brass key\r\n\r\n" + PROMPT);
+    check(chests.count("MMapper.Room.Container", R"("complete":false)") == 1
+              && chests.count("MMapper.Room.Container") == 2
+              && !chests.has("MMapper.Room.Container", "box (here) :\",\"text"),
+          "a waiting container ended by another container's header says so too");
+
+    Game peek;
+    peek.type("look ranger");
+    peek.feed("The ranger is using:\r\n&lt;wielded&gt;            a long sword\r\n\r\n" + PAGER);
+    peek.type("");
+    peek.feed("You attempt to peek at the inventory:\r\na loaf of bread\r\n\r\n" + PROMPT);
+    check(peek.count("MMapper.Char.Equipment") == 1
+              && !peek.has("MMapper.Char.Equipment", R"("complete")")
+              && peek.count("MMapper.Char.Inventory", "loaf of bread") == 1,
+          "a peek after the pager ends someone's equipment as whole");
+}
+
+void shopTest()
+{
+    const std::string list = "You can buy:\r\n"
+                             "1. a spiked collar (satisfactory, new) for one silver.\r\n";
+    const std::string second = "2. a brass lamp up to two silver.\r\n";
+    Game game;
+    game.type("list lamp");
+    game.feed(list + pagerAt(40));
+    game.type("r");
+    game.feed(list + pagerAt(40));
+    game.type("");
+    game.feed(second + "\r\n" + PROMPT);
+    check(game.count("MMapper.Shop.List") == 1 && game.has("MMapper.Shop.List", R"("query":"lamp")")
+              && game.has("MMapper.Shop.List", R"("complete":true)"),
+          "a shop list whose first page is shown again is published once with its query");
+}
+
 } // namespace
 
 int main()
@@ -188,6 +363,10 @@ int main()
     statTest();
     infoTest();
     containerTest();
+    shownAgainTest();
+    sheetShownAgainTest();
+    otherHeaderTest();
+    shopTest();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

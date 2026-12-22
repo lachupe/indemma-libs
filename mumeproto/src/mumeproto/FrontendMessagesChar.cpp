@@ -154,6 +154,7 @@ GmcpMessage makeCharScore(const CharScore &score)
         abilityKeys{"str", "int", "wis", "dex", "con", "wil", "per"};
     QJsonObject obj;
     putText(obj, "reply", score.reply);
+    putCutShort(obj, score.complete);
     QJsonObject abilities;
     for (size_t i = 0; i < abilityKeys.size(); ++i) {
         putNumber(abilities, abilityKeys[i], score.abilities[i]);

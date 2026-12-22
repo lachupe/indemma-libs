@@ -174,7 +174,7 @@ public:
     void receiveCommand(const SentCommand &command) override;
     /// Reads one line of MUME's output, colour removed, and returns the listings it completes.
     NODISCARD std::vector<ItemBlock> receiveLine(const QString &line);
-    void receivePager();
+    void receivePager(int percent);
     NODISCARD std::vector<ItemBlock> receivePrompt();
     /// For a new session, or when XML mode goes away.
     NODISCARD ResetSet resetsOn() const override

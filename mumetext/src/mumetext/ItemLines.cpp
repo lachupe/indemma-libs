@@ -625,10 +625,10 @@ std::vector<ItemBlock> ItemBlockTracker::receiveLine(const QString &line)
     return blocks;
 }
 
-void ItemBlockTracker::receivePager()
+void ItemBlockTracker::receivePager(const int percent)
 {
     if (m_open.has_value()) {
-        m_open->paging.receivePager();
+        m_open->paging.receivePager(percent);
     }
 }
 
@@ -653,8 +653,13 @@ void ItemBlockTracker::reset()
 
 void ItemBlockTracker::open(std::vector<ItemBlock> &blocks, ItemBlock block, const QString &header)
 {
-    if (m_open.has_value() && (block.kind == K::CONTAINER || m_open->lines.front() != header)) {
-        m_open->paging.receiveRow();
+    if (m_open.has_value() && m_open->paging.waiting() && m_open->lines.front() == header) {
+        m_open->block.items.clear();
+        block = std::move(m_open->block);
+    } else if (m_open.has_value()) {
+        if (block.peek && m_open->block.kind == K::EQUIPMENT) {
+            m_open->paging.receiveLastRow();
+        }
         blocks = close();
     }
     m_open = Open{std::move(block), QStringList{header}};
@@ -699,7 +704,7 @@ std::vector<ItemBlock> ItemBlockTracker::close()
     if (open.overflow) {
         return blocks;
     }
-    open.block.complete = !open.paging.waiting();
+    open.block.complete = open.paging.complete();
     open.block.text = open.lines.join(QLatin1Char('\n'));
     blocks.push_back(std::move(open.block));
     return blocks;

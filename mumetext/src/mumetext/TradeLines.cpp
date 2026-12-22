@@ -717,19 +717,23 @@ void TradeLinesTracker::receiveCommand(const SentCommand &sent)
 
 void TradeLinesTracker::openTable(const TableEnum table, const QString &line)
 {
-    closeTable();
+    std::optional<QString> query;
+    if (startsAgain(line)) {
+        if (m_list.has_value()) {
+            query = m_list->query;
+        }
+        dropTable();
+    } else {
+        closeTable();
+    }
     m_table = table;
-    m_tableHasRow = false;
-    m_teacherBeforeHeading = false;
-    m_strangers = 0;
-    m_lines.clear();
-    m_paged = false;
-    m_afterPager = false;
     switch (table) {
     case TableEnum::LIST:
         m_list.emplace();
         m_listRowText.clear();
-        if (!m_listQueries.empty()) {
+        if (query.has_value()) {
+            m_list->query = *query;
+        } else if (!m_listQueries.empty()) {
             m_list->query = m_listQueries.front();
             m_listQueries.pop_front();
         }
@@ -800,9 +804,9 @@ void readPieces(ShopList &list)
 
 void TradeLinesTracker::closeTable()
 {
-    const TableEnum table = std::exchange(m_table, TableEnum::NONE);
+    const TableEnum table = m_table;
     const QString text = joined(m_lines);
-    const bool complete = !m_paged || m_afterPager;
+    const bool complete = (!m_paged || m_afterPager) && !m_shownAgain;
     switch (table) {
     case TableEnum::LIST:
         if (m_list.has_value()) {
@@ -840,6 +844,18 @@ void TradeLinesTracker::closeTable()
     case TableEnum::NONE:
         break;
     }
+    dropTable();
+}
+
+bool TradeLinesTracker::startsAgain(const QString &line) const
+{
+    return m_table != TableEnum::NONE && m_paged && !m_afterPager && !m_lines.isEmpty()
+           && m_lines.front() == line;
+}
+
+void TradeLinesTracker::dropTable()
+{
+    m_table = TableEnum::NONE;
     m_list.reset();
     m_listRowText.clear();
     m_teacher.reset();
@@ -851,6 +867,8 @@ void TradeLinesTracker::closeTable()
     m_strangers = 0;
     m_paged = false;
     m_afterPager = false;
+    m_percent = -1;
+    m_shownAgain = false;
 }
 
 bool TradeLinesTracker::readTableLine(const QString &raw, const QString &text)
@@ -1275,7 +1293,11 @@ TradeReplies TradeLinesTracker::receiveLine(const QString &line)
     }
     if (const auto m = g_sessionsLeft.match(text); m.hasMatch()) {
         if (const std::optional<int64_t> left = parseCount(m.captured(1))) {
-            closeTable();
+            if (startsAgain(raw)) {
+                dropTable();
+            } else {
+                closeTable();
+            }
             m_sessionsLeft = left;
             m_sessionsLinePending = true;
             m_sessionsLine = raw;
@@ -1380,9 +1402,11 @@ TradeReplies TradeLinesTracker::receiveLine(const QString &line)
     return out;
 }
 
-void TradeLinesTracker::receivePager(const PagerLine & /*pager*/)
+void TradeLinesTracker::receivePager(const PagerLine &pager)
 {
     if (m_table != TableEnum::NONE) {
+        m_shownAgain = m_shownAgain || (m_paged && m_afterPager && pager.percent <= m_percent);
+        m_percent = pager.percent;
         m_paged = true;
         m_afterPager = false;
     }
@@ -1421,6 +1445,8 @@ void TradeLinesTracker::reset()
     m_lines.clear();
     m_paged = false;
     m_afterPager = false;
+    m_percent = -1;
+    m_shownAgain = false;
     m_listGroup = 0;
     m_list.reset();
     m_teacher.reset();

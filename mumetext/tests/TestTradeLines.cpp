@@ -570,6 +570,21 @@ void TestTradeLines::shopListPagedTest()
     QVERIFY(repeated.lists[0].complete);
     QCOMPARE(repeated.lists[0].rows.size(), size_t{2});
 
+    const TradeReplies again = feed(
+        {"You can buy:",
+         "",
+         " 470. forty-one blood-encrusted helms (flawless, new) up to 4 gold 17 silver.",
+         PAGER,
+         " 513. fourteen great helms (flawless, new) up to 8 gold 15 silver.",
+         PAGER_ONE_PAGE,
+         " 513. fourteen great helms (flawless, new) up to 8 gold 15 silver.",
+         PAGER_ONE_PAGE,
+         " 636. thirty-two reinforced leather helms (flawless, new) up to 4 silver 41 copper.",
+         "",
+         PROMPT});
+    QCOMPARE(again.lists.size(), size_t{1});
+    QVERIFY(!again.lists[0].complete);
+
     // A pager after the list had ended belongs to whatever came next, not to the list.
     const TradeReplies after = feed(
         {"You can buy:",

@@ -175,7 +175,7 @@ public:
     void receiveCommand(const SentCommand &command) override;
     /// Reads one line of MUME's output, colour removed, and returns the events it completes.
     NODISCARD std::vector<ContainerEvent> receiveLine(const QString &line, int64_t now);
-    void receivePager();
+    void receivePager(int percent);
     /// A prompt ends every reply still being gathered.
     NODISCARD std::vector<ContainerEvent> receivePrompt(int64_t now);
     /// Fills in the state known for each container, and remembers `contents` as the room the

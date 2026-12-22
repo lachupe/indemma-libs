@@ -328,9 +328,9 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                                               spoken && !speech.begins);
     if (chunk.pager.has_value()) {
         m_tradeLines.receivePager(*chunk.pager);
-        m_itemTracker.receivePager();
-        m_charTracker.receivePager();
-        m_containerTracker.receivePager();
+        m_itemTracker.receivePager(chunk.pager->percent);
+        m_charTracker.receivePager(chunk.pager->percent);
+        m_containerTracker.receivePager(chunk.pager->percent);
     }
     const bool isRealPrompt = chunk.kind == MudChunkKindEnum::PROMPT;
     m_chunkIsPager = chunk.kind == MudChunkKindEnum::PAGER;

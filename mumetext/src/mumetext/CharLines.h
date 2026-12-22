@@ -115,6 +115,7 @@ struct NODISCARD CharScore final
     /// True when the sheet had its effects list, or ended without one: `effects` and `wounds`
     /// are then the whole truth, even when empty.
     bool effectsKnown = false;
+    bool complete = true;
 
     // The head of the sheet, each left empty or unset when its line was missing or in a
     // wording not known. None of them counts as a figure: a sheet of these alone is not
@@ -325,7 +326,7 @@ private:
 public:
     /// Reads one line of MUME's output, colour removed.
     NODISCARD CharReplies receiveLine(const QString &line);
-    void receivePager();
+    void receivePager(int percent);
     /// A prompt closes whatever is open.
     NODISCARD CharReplies receivePrompt();
     /// For a new session, or when XML mode goes away.

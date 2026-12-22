@@ -355,6 +355,8 @@ private:
     QStringList m_lines;
     bool m_paged = false;
     bool m_afterPager = false;
+    int m_percent = -1;
+    bool m_shownAgain = false;
     /// The "-----" separators seen in the list being read.
     int m_listGroup = 0;
     /// The text of the last row read, joined with the indented lines MUME wrapped it onto.
@@ -424,6 +426,8 @@ private:
     /// next page goes on with the table.
     NODISCARD bool blankClosesTable() const { return m_tableHasRow && !(m_paged && !m_afterPager); }
     void closeTable();
+    void dropTable();
+    NODISCARD bool startsAgain(const QString &line) const;
     void closeTell(TradeReplies &out);
     void closeDeal();
     void openTable(TableEnum table, const QString &line);

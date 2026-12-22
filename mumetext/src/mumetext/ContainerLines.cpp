@@ -375,7 +375,7 @@ std::vector<ContainerEvent> ContainerTracker::receiveLine(const QString &line, c
         const bool nothing = text == QStringLiteral("Nothing.");
         if (m_gathering->paging.ended()) {
             flushInto();
-        } else if (nothing || line_text::isItemLine(text)) {
+        } else if (nothing || (line_text::isItemLine(text) && !g_header.match(text).hasMatch())) {
             m_gathering->paging.receiveRow();
             m_gathering->lines << text;
             if (nothing) {
@@ -432,6 +432,11 @@ std::vector<ContainerEvent> ContainerTracker::receiveLine(const QString &line, c
     // A listing's header.
     const bool inside = text == QStringLiteral("When you look inside, you see:");
     if (const auto header = g_header.match(text); header.hasMatch() || inside) {
+        if (m_gathering.has_value() && m_gathering->paging.waiting()
+            && m_gathering->lines.front() == text) {
+            m_gathering = Gathering{m_gathering->command, R::CONTENTS, {}, {text}, true, false};
+            return events;
+        }
         flushInto();
         const bool here = inside || header.captured(2) == QStringLiteral("here");
         std::optional<Pending> found = take(
@@ -580,10 +585,10 @@ std::vector<ContainerEvent> ContainerTracker::receiveLine(const QString &line, c
     return events;
 }
 
-void ContainerTracker::receivePager()
+void ContainerTracker::receivePager(const int percent)
 {
     if (m_gathering.has_value() && m_gathering->listing) {
-        m_gathering->paging.receivePager();
+        m_gathering->paging.receivePager(percent);
     }
 }
 
@@ -609,7 +614,7 @@ std::vector<ContainerEvent> ContainerTracker::flush(const int64_t now)
     }
     Gathering gathering = std::move(*m_gathering);
     m_gathering.reset();
-    const bool complete = !gathering.paging.waiting();
+    const bool complete = gathering.paging.complete();
     if (!complete && gathering.items.empty()) {
         return events;
     }

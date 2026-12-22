@@ -706,6 +706,10 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
         return out;
     }
 
+    if (m_sheet.has_value() && m_sheetPaging.waiting() && !m_sheetLines.isEmpty()
+        && text == m_sheetLines.front()) {
+        m_sheet.reset();
+    }
     if (m_sheet.has_value()) {
         if (text.isEmpty()) {
             if (!m_sheetInEffects && !m_sheetPaging.waiting()) {
@@ -817,7 +821,7 @@ CharReplies CharLinesTracker::closeStat()
     }
     CharStat stat = std::move(*m_stat);
     m_stat.reset();
-    stat.complete = !m_statPaging.waiting();
+    stat.complete = m_statPaging.complete();
     stat.text = m_statLines.join(QLatin1Char('\n'));
     m_statLines.clear();
     m_statSection = StatSectionEnum::HEAD;
@@ -990,9 +994,8 @@ CharReplies CharLinesTracker::closeSheet()
     }
     CharScore sheet = std::move(*m_sheet);
     m_sheet.reset();
-    if (m_sheetPaging.waiting()) {
-        sheet.effectsKnown = false;
-    }
+    sheet.complete = m_sheetPaging.complete();
+    sheet.effectsKnown = sheet.effectsKnown && sheet.complete;
     while (!m_sheetLines.isEmpty() && m_sheetLines.back().isEmpty()) {
         m_sheetLines.removeLast();
     }
@@ -1015,18 +1018,18 @@ CharReplies CharLinesTracker::closeLanguages()
 {
     CharReplies out;
     if (m_languages.has_value()) {
-        m_languages->complete = !m_languagesPaging.waiting();
+        m_languages->complete = m_languagesPaging.complete();
         out.languages.push_back(std::move(*m_languages));
         m_languages.reset();
     }
     return out;
 }
 
-void CharLinesTracker::receivePager()
+void CharLinesTracker::receivePager(const int percent)
 {
-    m_statPaging.receivePager();
-    m_languagesPaging.receivePager();
-    m_sheetPaging.receivePager();
+    m_statPaging.receivePager(percent);
+    m_languagesPaging.receivePager(percent);
+    m_sheetPaging.receivePager(percent);
     if (!m_sheetLines.isEmpty() && m_sheetLines.back().isEmpty()) {
         m_sheetLines.removeLast();
     }
