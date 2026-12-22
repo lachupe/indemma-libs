@@ -266,6 +266,34 @@ void TestClock::parseWeatherClockSkewTest()
              "9:00am on Highday, the 18th of Halimath, year 3030 of the Third Age.");
 }
 
+void TestClock::parseWeatherNearestHourTest()
+{
+    GameObserver observer;
+    MumeClock clock(observer);
+    const int64_t start = QDateTime::currentSecsSinceEpoch() - 200;
+    clock.parseMumeTime("3pm on Highday, the 18th of Halimath, year 3030 of the Third Age.", start);
+    clock.parseClockTime("The current time is 7:00am.", start);
+    QCOMPARE(clock.getPrecision(), MumeClockPrecisionEnum::MINUTE);
+
+    clock.parseWeather(MumeTimeEnum::UNKNOWN, start + 59);
+    QCOMPARE(clock.toMumeTime(clock.getMumeMoment(start + 59)),
+             "8:00am on Highday, the 18th of Halimath, year 3030 of the Third Age.");
+    clock.parseWeather(MumeTimeEnum::UNKNOWN, start + 59 + 61);
+    QCOMPARE(clock.toMumeTime(clock.getMumeMoment(start + 59 + 61)),
+             "9:00am on Highday, the 18th of Halimath, year 3030 of the Third Age.");
+}
+
+void TestClock::parseWeatherOffTickTest()
+{
+    GameObserver observer;
+    MumeClock clock(observer);
+    const int64_t now = QDateTime::currentSecsSinceEpoch();
+    clock.parseMumeTime("3pm on Highday, the 18th of Halimath, year 3030 of the Third Age.", now);
+    clock.parseClockTime("The current time is 7:00am.", now);
+    clock.parseWeather(MumeTimeEnum::UNKNOWN, now + 25);
+    QCOMPARE(clock.getPrecision(), MumeClockPrecisionEnum::HOUR);
+}
+
 void TestClock::parseWeatherTest()
 {
     GameObserver observer;

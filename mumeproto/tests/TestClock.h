@@ -21,6 +21,8 @@ private Q_SLOTS:
     void getMumeMonthTest();
     void parseWeatherTest();
     void parseWeatherClockSkewTest();
+    void parseWeatherNearestHourTest();
+    void parseWeatherOffTickTest();
     void parseClockTimeTest();
     void precsionTimeoutTest();
     void moonClockTest();

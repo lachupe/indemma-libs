@@ -14,6 +14,8 @@
 #include "mumeproto/gameobserver.h"
 #include "mumeproto/mumeclock.h"
 
+#include <deque>
+#include <iterator>
 #include <utility>
 
 #include <QByteArray>
@@ -54,6 +56,8 @@ private:
     void virt_closePeer() final {}
 };
 
+constexpr size_t MAX_LOG_LINES = 1000;
+
 /// Once per thread, before the first core: the settings and the main-thread checks belong to
 /// the thread that makes the core.
 void enterCore()
@@ -74,7 +78,7 @@ struct MumeCore::Impl final
     // proxy last.
     std::string toMud;
     bool closeRequested = false;
-    std::vector<std::string> log;
+    std::deque<std::string> log;
     GameObserver observer;
     MumeClock clock{getConfig().mumeClock.startEpoch,
                     observer,
@@ -99,14 +103,14 @@ struct MumeCore::Impl final
         QObject::connect(&listener,
                          &ConnectionListener::sig_log,
                          [this](const QString &mod, const QString &msg) {
-                             log.push_back(QString("[%1] %2").arg(mod, msg).toStdString());
+                             note(QString("[%1] %2").arg(mod, msg).toStdString());
                          });
         frontend = std::make_unique<FrontendServer>(observer, listener, nullptr);
         frontend->setClock(clock);
         QObject::connect(frontend.get(),
                          &FrontendServer::sig_log,
                          [this](const QString &mod, const QString &msg) {
-                             log.push_back(QString("[%1] %2").arg(mod, msg).toStdString());
+                             note(QString("[%1] %2").arg(mod, msg).toStdString());
                          });
         // The embedding program is the first frontend, so it drives the session: that starts
         // the proxy, which asks for its connection to MUME (HostMudSocket).
@@ -122,10 +126,18 @@ struct MumeCore::Impl final
 
     DELETE_CTORS_AND_ASSIGN_OPS(Impl);
 
+    void note(std::string line)
+    {
+        log.push_back(std::move(line));
+        while (log.size() > MAX_LOG_LINES) {
+            log.pop_front();
+        }
+    }
+
     NODISCARD HostMudSocket *mudSocket()
     {
         if (mud == nullptr) {
-            log.emplace_back("[core] No session to connect to MUME");
+            note("[core] No session to connect to MUME");
         }
         return mud.data();
     }
@@ -230,16 +242,19 @@ bool MumeCore::loadSyncMap(const std::string_view path, std::string *const error
     if (!ok && error != nullptr) {
         *error = why.toStdString();
     }
-    m_impl->log.emplace_back(ok ? "[core] Position sync: map loaded ("
-                                      + std::to_string(m_impl->frontend->sync().roomCount())
-                                      + " rooms)"
-                                : "[core] Position sync: " + why.toStdString());
+    m_impl->note(ok ? "[core] Position sync: map loaded ("
+                          + std::to_string(m_impl->frontend->sync().roomCount()) + " rooms)"
+                    : "[core] Position sync: " + why.toStdString());
     return ok;
 }
 
 std::vector<std::string> MumeCore::takeLog()
 {
-    return std::exchange(m_impl->log, {});
+    std::deque<std::string> &log = m_impl->log;
+    std::vector<std::string> lines{std::make_move_iterator(log.begin()),
+                                   std::make_move_iterator(log.end())};
+    log.clear();
+    return lines;
 }
 
 } // namespace mmapper

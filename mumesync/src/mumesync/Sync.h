@@ -10,8 +10,7 @@
 // the way MUME moved; an empty set starts a new round from the index (approximate name and
 // description). From MMapper: a server id decides alone; terrain must agree; empty name or
 // description is not compared; exits compared with the explained differences (hidden exits,
-// doors); reverse exits as a second offer; the queue of steps sent ahead, its head dropped on a
-// refusal.
+// doors); reverse exits as a second offer.
 //
 // Showing it (the user, 2026-11-29): one candidate is tracked; several are a guess, the one that
 // matched the most evidence shown first; more than Params::maxCandidates is searching.
@@ -19,7 +18,6 @@
 #include "MapView.h"
 #include "TextMatch.h"
 
-#include <deque>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -124,7 +122,7 @@ private:
     text::TrigramIndex m_nameTrigrams;
     /// For each room and direction, the rooms whose exit that way leads into it.
     std::vector<std::array<std::vector<RoomIndex>, NUM_DIRS>> m_incoming;
-    std::deque<Dir> m_sent;
+    std::vector<Candidate> m_possible;
     Result m_result;
 
 public:
@@ -132,17 +130,12 @@ public:
     /// new Sync after a map reload).
     explicit Sync(const MapView &map, Params params = {});
 
-    /// A direction the player sent ahead (prespam).
-    void onStepSent(Dir dir);
-    /// MUME refused a move (MMapper.Char.Refused `move`): the step sent first did not happen.
-    void onRefused();
     /// A room display.
     const Result &onRoom(const Observation &seen);
     /// Death, the void, rent, reconnect: nothing is known any more.
     void reset();
 
     const Result &result() const { return m_result; }
-    size_t stepsSentAhead() const { return m_sent.size(); }
 
 private:
     /// The evidence `room` matches in `seen`, or nullopt where it contradicts it.

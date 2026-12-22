@@ -119,7 +119,7 @@ public:
     NODISCARD bool receiveEvent(const CombatEvent &event, int64_t now);
     /// The affects a `stat` listed (CharStat::affects). True when the list changed, or when
     /// this is the first thing told since a reset (the list is then known, even if empty).
-    NODISCARD bool receiveStat(const QStringList &listed);
+    NODISCARD bool receiveStat(const QStringList &listed, bool complete = true);
     /// The wounds a `stat` or an `info` with its effects list listed (CharStat::wounds,
     /// CharScore::wounds), which replace the known ones; no wound listed means none. Ends the
     /// bleeding when none is listed, or only bound ones. True when the list changed.

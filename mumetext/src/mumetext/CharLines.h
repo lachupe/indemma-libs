@@ -3,6 +3,7 @@
 // Copyright (C) 2026 The MMapper Authors
 
 #include "LineReader.h"
+#include "PagedListing.h"
 #include "support/macros.h"
 
 #include <array>
@@ -64,6 +65,7 @@ struct NODISCARD CharStat final
     QStringList affects;
     /// The wounds from the same list, whole: "a light wound at the head (clean)".
     QStringList wounds;
+    bool complete = true;
     /// The reply as MUME wrote it, one line per line.
     QString text;
 };
@@ -113,6 +115,7 @@ struct NODISCARD CharScore final
     /// True when the sheet had its effects list, or ended without one: `effects` and `wounds`
     /// are then the whole truth, even when empty.
     bool effectsKnown = false;
+    bool complete = true;
 
     // The head of the sheet, each left empty or unset when its line was missing or in a
     // wording not known. None of them counts as a figure: a sheet of these alone is not
@@ -238,6 +241,7 @@ struct NODISCARD CharLanguage final
 struct NODISCARD CharLanguages final
 {
     std::vector<CharLanguage> rows;
+    bool complete = true;
 };
 
 /// A skill improved by use: "Yes! You're beginning to get the idea." (which names none: the one just
@@ -287,10 +291,7 @@ struct NODISCARD CharReplies final
 /// Gathers the `stat` block and the `info` sheet line by line; `score`'s line and the burden
 /// line are complete in themselves and come out at once.
 ///
-/// `stat` opens on its OB line and closes at the blank line after it (or the prompt). The sheet
-/// opens on any of its lines and closes at the prompt, at the blank line after its effects
-/// list, when a `stat` begins, or after a run of lines that are none of its own. A sheet that
-/// stated no figure is not published.
+/// A sheet that stated no figure is not published.
 /// Which reply the last line read was a line of (CharLinesTracker::lastLineKind()), for the
 /// prioritised Log's tags.
 enum class NODISCARD CharLineKindEnum : uint8_t { NONE, STAT, SCORE, INFO };
@@ -305,9 +306,10 @@ private:
     enum class NODISCARD StatSectionEnum : uint8_t { HEAD, PROXY, AFFECTS };
     StatSectionEnum m_statSection = StatSectionEnum::HEAD;
     bool m_statHasSecondLine = false;
+    PagedListing m_statPaging;
 
-    /// The languages table being read, between its heading and its blank line.
     std::optional<CharLanguages> m_languages;
+    PagedListing m_languagesPaging;
     std::optional<CharScore> m_sheet;
     QStringList m_sheetLines;
     bool m_sheetInEffects = false;
@@ -316,6 +318,7 @@ private:
     bool m_sheetAfterPerception = false;
     bool m_sheetHasFigure = false;
     int m_sheetStrangers = 0;
+    PagedListing m_sheetPaging;
     /// The first part of a sentence MUME wrapped over two lines inside an open reply, held
     /// until its next line completes it (Indemma FIX.219).
     QString m_wrapped;
@@ -323,6 +326,7 @@ private:
 public:
     /// Reads one line of MUME's output, colour removed.
     NODISCARD CharReplies receiveLine(const QString &line);
+    void receivePager(int percent);
     /// A prompt closes whatever is open.
     NODISCARD CharReplies receivePrompt();
     /// For a new session, or when XML mode goes away.
@@ -336,6 +340,9 @@ public:
     NODISCARD CharLineKindEnum lastLineKind() const { return m_lastKind; }
 
 private:
+    NODISCARD CharReplies readLine(QString text);
+    NODISCARD CharReplies closeEnded();
+    NODISCARD CharReplies closeLanguages();
     /// receiveLine() for a whole sentence, its wrapped lines joined.
     NODISCARD CharReplies receiveText(const QString &text);
     /// True when the line is the first part of a sentence wrapped inside an open reply.

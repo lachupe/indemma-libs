@@ -385,6 +385,19 @@ void TestRoomContents::charactersLeftOutTest()
     QCOMPARE(later.objects.size(), size_t{1});
 }
 
+void TestRoomContents::nameInsideAWordTest()
+{
+    RoomContentsTracker tracker;
+    XmlElement player = element(XmlTagEnum::PLAYER, QStringLiteral("Tor"));
+    const RoomContentsSnapshot snapshot = shown(tracker,
+                                                room(QStringLiteral("Market Square"), {player}),
+                                                QStringLiteral("Tor the Dwarf is standing here.\n"
+                                                               "A Torch lies here.\n"
+                                                               "A Hector statue is here.\n"));
+    QCOMPARE(snapshot.objects.size(), size_t{2});
+    QCOMPARE(snapshot.objects.at(0).line, QStringLiteral("A Torch lies here."));
+}
+
 void TestRoomContents::terrainLeftOutTest()
 {
     // MMapper's buffer of dynamic lines takes in the <terrain> text too, which is the ground,
@@ -744,6 +757,23 @@ void TestRoomContents::stateRidesAlongTest()
                                            QStringLiteral("5678"));
     tracker.decorate(elsewhere);
     QVERIFY(!elsewhere.objects.at(0).state.locked.has_value());
+}
+
+void TestRoomContents::stateGoesWithTheObjectTest()
+{
+    ContainerTracker tracker = trackerInRoom();
+    std::ignore = exchange(tracker, QStringLiteral("op 2.chest"), {"It seems to be locked."});
+
+    RoomContentsTracker contents;
+    RoomContentsSnapshot without = shown(contents,
+                                         room(QStringLiteral("The Guard Room")),
+                                         QStringLiteral("A wooden chest stands in the corner.\n"));
+    tracker.decorate(without);
+    RoomContentsSnapshot again = shown(contents,
+                                       room(QStringLiteral("The Guard Room")),
+                                       QStringLiteral("A large stone chest is here.\n"));
+    tracker.decorate(again);
+    QVERIFY(!again.objects.at(0).state.locked.has_value());
 }
 
 void TestRoomContents::expiryTest()

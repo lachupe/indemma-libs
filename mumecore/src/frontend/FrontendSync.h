@@ -42,10 +42,7 @@ public:
 
     /// A room display; nullopt without a map. Otherwise `sync`: how, room, candidates, steps.
     NODISCARD std::optional<QJsonObject> onPosition(const RoomPosition &position);
-    /// MUME refused a move.
     void onRefused();
-    /// A direction sent ahead.
-    void onStepSent(mumesync::Dir dir);
     /// The connection ended, the character died or left: nothing is known.
     void reset();
 

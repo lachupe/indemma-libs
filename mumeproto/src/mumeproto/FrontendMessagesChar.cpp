@@ -20,6 +20,7 @@
 
 using frontend_json::maybeBool;
 using frontend_json::orNull;
+using frontend_json::putCutShort;
 using frontend_json::putNumber;
 using frontend_json::putText;
 using frontend_json::toGmcpJson;
@@ -71,6 +72,7 @@ GmcpMessage makeCharEquipment(const ItemBlock &block)
     }
     obj["owner"] = block.owner;
     obj["items"] = listedItems(block.items, true, block.snapshotId);
+    putCutShort(obj, block.complete);
     return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_CHAR_EQUIPMENT, toGmcpJson(obj)};
 }
 
@@ -84,6 +86,7 @@ GmcpMessage makeCharInventory(const ItemBlock &block)
     obj["owner"] = block.owner.isEmpty() ? QJsonValue{QJsonValue::Null} : QJsonValue{block.owner};
     obj["peek"] = block.peek;
     obj["items"] = listedItems(block.items, false, block.snapshotId);
+    putCutShort(obj, block.complete);
     return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_CHAR_INVENTORY, toGmcpJson(obj)};
 }
 
@@ -103,6 +106,7 @@ GmcpMessage makeCharContainer(const ItemBlock &block)
     obj["where"] = block.where.isEmpty() ? QJsonValue{QJsonValue::Null} : QJsonValue{block.where};
     obj["closed"] = block.closed;
     obj["items"] = listedItems(block.items, false, block.snapshotId);
+    putCutShort(obj, block.complete);
     return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_CHAR_CONTAINER, toGmcpJson(obj)};
 }
 
@@ -140,6 +144,7 @@ GmcpMessage makeCharStat(const CharStat &stat)
     obj["affects"] = QJsonArray::fromStringList(stat.affects);
     obj["wounds"] = QJsonArray::fromStringList(stat.wounds);
     obj["text"] = stat.text;
+    putCutShort(obj, stat.complete);
     return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_CHAR_STAT, toGmcpJson(obj)};
 }
 
@@ -149,6 +154,7 @@ GmcpMessage makeCharScore(const CharScore &score)
         abilityKeys{"str", "int", "wis", "dex", "con", "wil", "per"};
     QJsonObject obj;
     putText(obj, "reply", score.reply);
+    putCutShort(obj, score.complete);
     QJsonObject abilities;
     for (size_t i = 0; i < abilityKeys.size(); ++i) {
         putNumber(abilities, abilityKeys[i], score.abilities[i]);
@@ -269,6 +275,7 @@ GmcpMessage makeCharLanguages(const CharLanguages &languages)
     QJsonObject obj;
     obj["languages"] = rows;
     obj["speaking"] = speaking;
+    putCutShort(obj, languages.complete);
     return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_CHAR_LANGUAGES, toGmcpJson(obj)};
 }
 

@@ -46,6 +46,7 @@ public:
     /// Most completed elements held between drains. The parser drains every line, so this
     /// only matters if a consumer stops collecting.
     static constexpr const size_t MAX_PENDING = 256;
+    static constexpr const size_t MAX_CHILDREN = 1024;
 
 private:
     std::vector<XmlElement> m_open;

@@ -506,7 +506,7 @@ void ItemBlockTracker::receiveCommand(const SentCommand &sent)
 {
     m_commands = std::min(m_commands + 1, 2);
     m_look.reset();
-    if (m_open.has_value()) {
+    if (m_open.has_value() && !m_open->paging.ended()) {
         m_open->block.target.clear();
         m_open->block.listingMode = QStringLiteral("unknown");
     }
@@ -540,20 +540,19 @@ std::vector<ItemBlock> ItemBlockTracker::receiveLine(const QString &line)
 
     if (m_open.has_value()) {
         if (text.isEmpty()) {
-            return close();
+            m_open->paging.receiveBlank();
+            return blocks;
         }
-        if (m_open->overflow) {
-            m_lastClaimed = true;
-            m_lastClaimedOwner = m_open->block.owner;
-            return blocks; // swallowed until the listing ends
-        }
-        if (accept(text)) {
+        if (m_open->paging.ended()) {
+            blocks = close();
+        } else if (m_open->overflow || accept(text)) {
+            m_open->paging.receiveRow();
             m_lastClaimed = true;
             m_lastClaimedOwner = m_open->block.owner;
             return blocks;
+        } else if (!m_open->paging.waiting()) {
+            blocks = close();
         }
-        // A sentence after a listing ends it, and is read on its own below.
-        blocks = close();
     }
     if (text.isEmpty()) {
         return blocks;
@@ -562,24 +561,24 @@ std::vector<ItemBlock> ItemBlockTracker::receiveLine(const QString &line)
     if (text == QStringLiteral("You are using:")) {
         ItemBlock block;
         block.kind = K::EQUIPMENT;
-        open(std::move(block), text);
+        open(blocks, std::move(block), text);
     } else if (text == QStringLiteral("You are carrying:")) {
         ItemBlock block;
         block.kind = K::INVENTORY;
-        open(std::move(block), text);
+        open(blocks, std::move(block), text);
     } else if (text == QStringLiteral("You attempt to peek at the inventory:")) {
         // After a look at someone: the peek follows their equipment in the same reply.
         ItemBlock block;
         block.kind = K::INVENTORY;
         block.peek = true;
         block.owner = m_lastOwner;
-        open(std::move(block), text);
+        open(blocks, std::move(block), text);
     } else if (const auto using_ = g_using.match(text); using_.hasMatch()) {
         ItemBlock block;
         block.kind = K::EQUIPMENT;
         block.owner = withoutLabel(using_.captured(1));
         m_lastOwner = block.owner;
-        open(std::move(block), text);
+        open(blocks, std::move(block), text);
     } else if (const auto header = g_container.match(text); header.hasMatch()) {
         ItemBlock block;
         block.kind = K::CONTAINER;
@@ -607,7 +606,7 @@ std::vector<ItemBlock> ItemBlockTracker::receiveLine(const QString &line)
             block.listingMode = m_look->listingMode;
         }
         m_look.reset();
-        open(std::move(block), text);
+        open(blocks, std::move(block), text);
     } else if (m_look.has_value() && isClosedReply(text, m_look->word)) {
         // A look into a closed container is answered without a header.
         ItemBlock block;
@@ -622,18 +621,21 @@ std::vector<ItemBlock> ItemBlockTracker::receiveLine(const QString &line)
         blocks.push_back(std::move(block));
         m_lastClaimed = true;
     }
-    // A header opened a listing.
-    if (m_open.has_value()) {
-        m_lastClaimed = true;
-        m_lastClaimedOwner = m_open->block.owner;
-    }
     return blocks;
+}
+
+void ItemBlockTracker::receivePager(const int percent)
+{
+    if (m_open.has_value()) {
+        m_open->paging.receivePager(percent);
+    }
 }
 
 std::vector<ItemBlock> ItemBlockTracker::receivePrompt()
 {
     std::vector<ItemBlock> blocks = close();
     m_lastOwner.clear();
+    m_toldEquipment.clear();
     m_look.reset();
     m_commands = 0;
     return blocks;
@@ -646,12 +648,30 @@ void ItemBlockTracker::reset()
     m_open.reset();
     m_look.reset();
     m_lastOwner.clear();
+    m_toldEquipment.clear();
     m_commands = 0;
 }
 
-void ItemBlockTracker::open(ItemBlock block, const QString &header)
+void ItemBlockTracker::open(std::vector<ItemBlock> &blocks, ItemBlock block, const QString &header)
 {
-    m_open = Open{std::move(block), QStringList{header}, false};
+    bool told = false;
+    if (m_open.has_value() && m_open->paging.waiting() && m_open->lines.front() == header) {
+        m_open->block.items.clear();
+        block = std::move(m_open->block);
+        told = m_open->told;
+    } else if (m_open.has_value() && m_open->paging.waiting() && m_open->block.peek
+               && header == m_toldEquipment) {
+        told = true;
+    } else if (m_open.has_value()) {
+        if (block.peek && m_open->block.kind == K::EQUIPMENT) {
+            m_open->paging.receiveLastRow();
+        }
+        blocks = close();
+    }
+    m_open = Open{std::move(block), QStringList{header}};
+    m_open->told = told;
+    m_lastClaimed = true;
+    m_lastClaimedOwner = m_open->block.owner;
 }
 
 bool ItemBlockTracker::accept(const QString &text)
@@ -688,8 +708,12 @@ std::vector<ItemBlock> ItemBlockTracker::close()
     }
     Open open = std::move(*m_open);
     m_open.reset();
-    if (open.overflow) {
+    if (open.overflow || open.told) {
         return blocks;
+    }
+    open.block.complete = open.paging.complete();
+    if (open.block.kind == K::EQUIPMENT && open.block.complete) {
+        m_toldEquipment = open.lines.front();
     }
     open.block.text = open.lines.join(QLatin1Char('\n'));
     blocks.push_back(std::move(open.block));

@@ -384,6 +384,13 @@ int main()
     for (const std::string &line : core.takeLog()) {
         std::printf("log: %s\n", line.c_str());
     }
+    for (int i = 0; i < 3000; ++i) {
+        std::ignore = core.loadSyncMap("no-such-file-" + std::to_string(i), nullptr);
+    }
+    const std::vector<std::string> kept = core.takeLog();
+    check(kept.size() <= 1000 && !kept.empty() && contains(kept.back(), "no-such-file-2999"),
+          "the log nobody takes keeps its last lines only");
+
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

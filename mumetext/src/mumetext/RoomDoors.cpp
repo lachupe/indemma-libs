@@ -442,9 +442,9 @@ size_t RoomDoorTracker::entry(const QString &dir, const QString &name, const boo
         }
         // The same name on another side: a second door.
     }
-    if (dir.isEmpty() && name.isEmpty()) {
+    if (dir.isEmpty()) {
         for (size_t i = 0; i < doors.size(); ++i) {
-            if (doors[i].dir.isEmpty() && doors[i].name.isEmpty()) {
+            if (doors[i].dir.isEmpty() && doors[i].name == name) {
                 return i;
             }
         }

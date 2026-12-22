@@ -3,6 +3,8 @@
 
 #include "LineTags.h"
 
+#include "LineText.h"
+
 #include <array>
 #include <utility>
 
@@ -89,7 +91,7 @@ std::optional<LineTagEnum> commTagOf(const XmlElement &element)
 {
     switch (element.tag) {
     case XmlTagEnum::TELL: {
-        const QString text = element.text.trimmed();
+        const QString text = line_text::plainOf(element.text).trimmed();
         const QString before = text.left(text.indexOf(QStringLiteral(" tells the group '")));
         const bool quoted = before.contains(QLatin1Char('\'')) || before.contains(QLatin1Char('"'));
         if ((before.size() < text.size() && !quoted)
@@ -207,7 +209,7 @@ void tagElements(LineFacts &facts, const std::vector<XmlElement> &elements)
             if (const auto comm = commTagOf(element)) {
                 facts.tags.insert(LineTagEnum::COMM);
                 facts.tags.insert(*comm);
-                const QString text = element.text.trimmed();
+                const QString text = line_text::plainOf(element.text).trimmed();
                 if (*comm == LineTagEnum::COMM_GTELL) {
                     facts.about = LineAboutEnum::GROUP;
                 } else if (*comm == LineTagEnum::COMM_TELL
