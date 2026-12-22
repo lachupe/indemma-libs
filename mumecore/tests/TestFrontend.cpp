@@ -650,6 +650,11 @@ void TestFrontend::gameStateTest()
     QVERIFY(line("Takhr the orkish warden stores your stuff in the safe, and helps you into your "
                  "chamber.")
             == GameStateEnum::RENTED);
+    QVERIFY(line("Takhr the orkish warden stores your stuff in the safe, and helps you to your "
+                 "retirement home.")
+            == GameStateEnum::RENTED);
+    QVERIFY(line("You store your equipment in a hidden crack.") == GameStateEnum::RENTED);
+    QVERIFY(!line("Erienal helps Estel into his private retirement home.").has_value());
     QVERIFY(line("You finish building your camp and crawl into your tent to rest.")
             == GameStateEnum::RENTED);
     QVERIFY(line("Goodbye, friend.. Come back soon!") == GameStateEnum::QUIT);

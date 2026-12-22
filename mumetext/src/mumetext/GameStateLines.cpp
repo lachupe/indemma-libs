@@ -33,7 +33,9 @@ std::optional<GameStateEnum> parseGameStateLine(const QString &line)
 
     // "Erienal stores your stuff in the safe, and helps you into your chamber." The innkeeper
     // is named, and differs from inn to inn.
-    if (text.endsWith(u"stores your stuff in the safe, and helps you into your chamber.")) {
+    if (text.endsWith(u"stores your stuff in the safe, and helps you into your chamber.")
+        || text.endsWith(u"stores your stuff in the safe, and helps you to your retirement home.")
+        || text == u"You store your equipment in a hidden crack.") {
         return GameStateEnum::RENTED;
     }
     // camp rent, for Black Numenoreans; the fire and the cost come before it.
