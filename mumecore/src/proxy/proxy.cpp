@@ -436,6 +436,11 @@ void Proxy::allocMudTelnet()
             getProxy().onSendToMudSocket(bytes);
         }
 
+        NODISCARD bool virt_wantsUnpacked() final
+        {
+            return getProxy().getMudSocket().wantsUnpacked();
+        }
+
         void virt_onUnpacked(const TelnetIacBytes &bytes) final
         {
             getProxy().getMudSocket().noteUnpacked(bytes);

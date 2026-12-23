@@ -47,6 +47,7 @@ private:
     void virt_connectToHost() final;
     void virt_disconnectFromHost() final;
     void virt_sendToMud(const TelnetIacBytes &bytes) final;
+    NODISCARD bool virt_wantsUnpacked() const final { return m_fromMud.has_value(); }
     void virt_noteUnpacked(const TelnetIacBytes &bytes) final;
     NODISCARD bool virt_isConnectedOrConnecting() const final;
 };

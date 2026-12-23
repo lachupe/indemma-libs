@@ -894,8 +894,8 @@ void AbstractTelnet::onReadInternal(const TelnetIacBytes &data)
 
     AppendBuffer cleanData;
     cleanData.reserve(static_cast<int>(data.size()));
-    QByteArray unpacked;
-    unpacked.reserve(data.size());
+    QByteArray kept;
+    QByteArray *const unpacked = virt_wantsUnpacked() ? &kept : nullptr;
 
     int pos = 0;
     while (pos < data.size()) {
@@ -912,7 +912,9 @@ void AbstractTelnet::onReadInternal(const TelnetIacBytes &data)
         // Process character by character
         const auto c = static_cast<uint8_t>(data.at(pos));
         ++pos;
-        unpacked.append(static_cast<char>(c));
+        if (unpacked != nullptr) {
+            unpacked->append(static_cast<char>(c));
+        }
         onReadInternal2(cleanData, c);
 
         if (m_recvdCompress) {
@@ -937,8 +939,8 @@ void AbstractTelnet::onReadInternal(const TelnetIacBytes &data)
         sendToMapper(cleanData, m_recvdGA); // without GO-AHEAD
         cleanData.clear();
     }
-    if (!unpacked.isEmpty()) {
-        virt_receiveUnpacked(TelnetIacBytes{unpacked});
+    if (!kept.isEmpty()) {
+        virt_receiveUnpacked(TelnetIacBytes{kept});
     }
 }
 
@@ -1089,7 +1091,7 @@ void AbstractTelnet::onReadInternal2(AppendBuffer &cleanData, const uint8_t c)
 int AbstractTelnet::onReadInternalInflate(const char *const data,
                                           const int length,
                                           AppendBuffer &cleanData,
-                                          QByteArray &unpacked)
+                                          QByteArray *const unpacked)
 {
 #ifdef MMAPPER_NO_ZLIB
     (void) data;
@@ -1136,7 +1138,9 @@ int AbstractTelnet::onReadInternalInflate(const char *const data,
         }
 
         const int outLen = CHUNK - static_cast<int>(stream.avail_out);
-        unpacked.append(out, outLen);
+        if (unpacked != nullptr) {
+            unpacked->append(out, outLen);
+        }
         for (auto i = 0; i < outLen; ++i) {
             // Process character by character
             const auto c = static_cast<uint8_t>(out[i]);

@@ -526,6 +526,11 @@ void MudTelnet::virt_sendRawData(const TelnetIacBytes &data)
     m_outputs.onSendToSocket(data);
 }
 
+bool MudTelnet::virt_wantsUnpacked() const
+{
+    return m_outputs.wantsUnpacked();
+}
+
 void MudTelnet::virt_receiveUnpacked(const TelnetIacBytes &data)
 {
     m_outputs.onUnpacked(data);
