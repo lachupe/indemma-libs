@@ -249,7 +249,12 @@ void MumeCore::keepFromMud(const bool keep)
 
 std::string MumeCore::takeFromMud()
 {
-    return m_impl->fromMud ? std::exchange(m_impl->fromMud->bytes, {}) : std::string{};
+    if (!m_impl->fromMud) {
+        return {};
+    }
+    KeptFromMud &kept = *m_impl->fromMud;
+    kept.at += static_cast<int64_t>(kept.bytes.size());
+    return std::exchange(kept.bytes, {});
 }
 
 int64_t MumeCore::fromMudAt() const

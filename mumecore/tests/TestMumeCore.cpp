@@ -347,6 +347,7 @@ struct Placed final
     mmapper::MumeCore core;
     int64_t now = 60000;
     std::string sent;
+    int gaveNothing = 0;
     std::vector<mmapper::MumeCore::Package> made;
 
     Placed()
@@ -373,9 +374,10 @@ struct Placed final
         core.feedFromMud(read);
         const int64_t at = core.fromMudAt();
         const std::string kept = core.takeFromMud();
-        if (!kept.empty() && at != static_cast<int64_t>(sent.size())) {
-            check(false, "the kept bytes say where they begin");
+        if (at != static_cast<int64_t>(sent.size())) {
+            check(false, "every read says where it begins, also one that gave nothing");
         }
+        gaveNothing += kept.empty() ? 1 : 0;
         sent += kept;
         take();
     }
@@ -439,6 +441,26 @@ void originTest()
     }
 
     check(true, "every cut of a session was traced");
+
+#ifndef MMAPPER_NO_ZLIB
+    const std::string offered = bytes({IAC, WILL, GMCP, IAC, WILL, COMPRESS2});
+    const std::string startsMccp = bytes({IAC, SB, COMPRESS2, IAC, SE});
+    const std::string packed = startsMccp + deflateAll(whole);
+    for (const size_t size : {size_t{1}, size_t{2}, size_t{7}, size_t{50}}) {
+        Placed placed;
+        placed.feed(offered);
+        for (size_t at = 0; at < packed.size(); at += size) {
+            placed.feed(std::string_view(packed).substr(at, size));
+        }
+        const std::string reads = " (compressed, reads of " + std::to_string(size) + ")";
+        check(placed.sent == offered + startsMccp + whole, "every byte is kept" + reads);
+        check(placed.bytesOf("MMapper.Terminal.Output", "cave troll") == blow
+                  && placed.bytesOf("Char.Vitals", "77") == vitals
+                  && placed.bytesOf("MMapper.Log.Line", "one") == tellFirst + tellLast,
+              "every line names its bytes" + reads);
+        check(size > 1 || placed.gaveNothing > 0, "some reads gave nothing yet" + reads);
+    }
+#endif
 
     Placed quiet;
     quiet.feed(bytes({IAC, WILL, GMCP}) + gmcp(R"(Char.Name {"name":"Tester"})")
