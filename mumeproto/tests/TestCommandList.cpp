@@ -488,6 +488,19 @@ void TestCommandList::itemWordsTest()
     mume.line("Ok.");
     mume.prompt();
     QCOMPARE(mume.state("o"), QStringLiteral("done: order"));
+
+    mume.send("quaff potion", "q");
+    mume.line("Ok.");
+    mume.line("You feel a made-up warmth.");
+    mume.prompt();
+    QCOMPARE(mume.state("q"), QStringLiteral("done: order"));
+
+    mume.send("draw bow", "d");
+    mume.line("You remove a plain test blade.");
+    mume.observer.observeItemEvent(event(ItemActionEnum::REMOVE));
+    mume.line("You swiftly draw a test bow from across your back.");
+    mume.prompt();
+    QCOMPARE(mume.state("d"), QStringLiteral("done: words"));
 }
 
 void TestCommandList::keeperMoneyTest()

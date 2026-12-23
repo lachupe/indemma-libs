@@ -23,7 +23,7 @@ struct NODISCARD Verb final
     bool barePrompt = false;
 };
 
-constexpr std::array<Verb, 48> g_verbs{{
+constexpr std::array<Verb, 50> g_verbs{{
     {"bash", 3, W::NONE, false, true},
     {"butcher", 3, W::ITEM},
     {"buy", 2, W::BUY, true},
@@ -32,6 +32,7 @@ constexpr std::array<Verb, 48> g_verbs{{
     {"consider", 3, W::ITEM_REFUSAL},
     {"cook", 3, W::ITEM_REFUSAL},
     {"dismount", 4, W::NONE, false, true},
+    {"draw", 3, W::ITEM_REFUSAL},
     {"drink", 2, W::ITEM},
     {"drop", 3, W::ITEM, true},
     {"eat", 3, W::ITEM},
@@ -52,6 +53,7 @@ constexpr std::array<Verb, 48> g_verbs{{
     {"practice", 2, W::PRACTISE, true},
     {"practise", 2, W::PRACTISE, true},
     {"put", 1, W::ITEM},
+    {"quaff", 3, W::ITEM_REFUSAL},
     {"quit", 4, W::QUIT, true},
     {"read", 3, W::ITEM_REFUSAL},
     {"recite", 3, W::ITEM_REFUSAL},

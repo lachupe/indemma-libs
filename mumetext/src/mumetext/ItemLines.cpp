@@ -120,6 +120,8 @@ const QRegularExpression g_stopUsing{QStringLiteral(R"(^You stop using (.+)\.$)"
 const QRegularExpression g_takeOff{QStringLiteral(R"(^You take (.+) off (?:the|your) (\S+)\.$)")};
 const QRegularExpression g_removeFrom{QStringLiteral(
     R"(^You remove (.+?) from (your keyring|.+?)(?: and put into your inventory)?\.$)")};
+const QRegularExpression g_remove{QStringLiteral(R"(^You remove (.+)\.$)")};
+const QRegularExpression g_drawn{QStringLiteral(R"(^You (?:[a-z]+ly )?(?:draw|wield) .+)")};
 const QRegularExpression g_getFrom{QStringLiteral(R"(^You get (?!a shock )(.+) from (.+)\.$)")};
 const QRegularExpression g_get{QStringLiteral(R"(^You get (?!a shock )(.+)\.$)")};
 const QRegularExpression g_drop{QStringLiteral(R"(^You drop (.+)\.$)")};
@@ -371,6 +373,9 @@ std::optional<ItemEvent> parseItemEvent(const QString &line)
             ItemEvent result = event(A::GET, m.captured(1), text);
             result.container = m.captured(2);
             return result;
+        }
+        if (const auto m = g_remove.match(text); m.hasMatch()) {
+            return event(A::REMOVE, m.captured(1), text);
         }
         if (const auto m = g_getFrom.match(text); m.hasMatch()) {
             ItemEvent result = event(A::GET, m.captured(1), text);
@@ -728,6 +733,9 @@ std::optional<bool> itemEventReply(const QString &action, const ItemEvent &event
     if (action == mumetext::text::toQStringUtf8(to_string_view(event.action))) {
         return true;
     }
+    if (action == QStringLiteral("draw") && event.action == ItemActionEnum::WIELD) {
+        return true;
+    }
     return std::nullopt;
 }
 
@@ -739,8 +747,10 @@ std::optional<bool> itemLineReply(const QString &action, const QString &text)
                               && text.startsWith(QStringLiteral("You drink ")));
     const bool butchered = action == QStringLiteral("butcher")
                            && text.startsWith(QStringLiteral("You produce "));
+    const bool quaffed = action == QStringLiteral("quaff") && text == QStringLiteral("Ok.");
+    const bool drawn = action == QStringLiteral("draw") && g_drawn.match(text).hasMatch();
     const bool opening = action == QStringLiteral("open") || action == QStringLiteral("close");
-    if (consumed || butchered
+    if (consumed || butchered || quaffed || drawn
         || (opening
             && (text == QStringLiteral("Ok.") || text == QStringLiteral("It is already open.")
                 || text == QStringLiteral("It is already closed.")
@@ -805,7 +815,8 @@ std::optional<ItemCommandObservation> ItemCommandTracker::accept(const SentComma
                             QStringLiteral("snuff"),     QStringLiteral("fill"),
                             QStringLiteral("lock"),      QStringLiteral("unlock"),
                             QStringLiteral("pour"),      QStringLiteral("empty"),
-                            QStringLiteral("recite"),    QStringLiteral("whet")};
+                            QStringLiteral("recite"),    QStringLiteral("whet"),
+                            QStringLiteral("quaff"),     QStringLiteral("draw")};
     if (sent.id.isEmpty() || !verbs.contains(verb) || m_pending.size() >= 64) {
         return std::nullopt;
     }

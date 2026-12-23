@@ -549,7 +549,7 @@ void TestFrontend::sessionStateTest()
     // MMapper keeps no map, so the state names none.
     QVERIFY(!payloadOf(connected).contains(QStringLiteral("mapLoaded")));
     QVERIFY(!payloadOf(connected).contains(QStringLiteral("mapName")));
-    QCOMPARE(payloadOf(connected)["itemCommands"].toInt(), 7);
+    QCOMPARE(payloadOf(connected)["itemCommands"].toInt(), 8);
     // Trade operations are offered, and MUME's viewer setting is not known until MMapper or
     // the player sets it.
     QCOMPARE(payloadOf(connected)["trade"].toInt(), 1);

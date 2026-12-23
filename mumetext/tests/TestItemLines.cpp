@@ -544,6 +544,10 @@ void TestItemLines::itemEventTest()
     e = eventOf(QStringLiteral("You stop using an engraved broadsword."));
     QCOMPARE(e.action, A::REMOVE);
     QCOMPARE(e.item, QStringLiteral("an engraved broadsword"));
+    e = eventOf(QStringLiteral("You remove a plain test blade."));
+    QCOMPARE(e.action, A::REMOVE);
+    QCOMPARE(e.item, QStringLiteral("a plain test blade"));
+    QVERIFY(e.container.isEmpty());
     e = eventOf(QStringLiteral("You take a water skin off the belt."));
     QCOMPARE(e.action, A::REMOVE);
     QCOMPARE(e.item, QStringLiteral("a water skin"));
@@ -832,7 +836,9 @@ void TestItemLines::queryAndTimeoutTest()
                                 QStringLiteral("unlock"),
                                 QStringLiteral("empty"),
                                 QStringLiteral("recite"),
-                                QStringLiteral("whet")}) {
+                                QStringLiteral("whet"),
+                                QStringLiteral("quaff"),
+                                QStringLiteral("draw")}) {
         ItemCommandTracker action;
         QVERIFY(action.accept(identified(verb + QStringLiteral(" inventory.item"))).has_value());
         action.receiveLine(QStringLiteral("Unrecognised server wording."));
@@ -935,6 +941,38 @@ void TestItemLines::queryAndTimeoutTest()
     const auto bulk = commands.finish(true);
     QCOMPARE(bulk.front().successes, 700);
     QCOMPARE(bulk.front().status, QStringLiteral("observed"));
+}
+
+void TestItemLines::quaffAndDrawTest()
+{
+    ItemCommandTracker quaff;
+    std::ignore = quaff.accept(identified(QStringLiteral("quaff potion")));
+    quaff.receiveLine(QStringLiteral("Ok."));
+    quaff.receiveLine(QStringLiteral("You feel a made-up warmth."));
+    auto done = quaff.finish(true);
+    QCOMPARE(done.front().action, QStringLiteral("quaff"));
+    QCOMPARE(done.front().status, QStringLiteral("observed"));
+    std::ignore = quaff.accept(identified(QStringLiteral("quaff potion")));
+    quaff.receiveEvent(eventOf(QStringLiteral("You don't have a potion.")));
+    QCOMPARE(quaff.finish(true).front().status, QStringLiteral("refused"));
+
+    for (const QString &line : {QStringLiteral("You swiftly draw a test bow from across your back."),
+                                QStringLiteral("You swiftly draw a test bow."),
+                                QStringLiteral("You awkwardly wield a test axe, ready to test.")}) {
+        ItemCommandTracker draw;
+        std::ignore = draw.accept(identified(QStringLiteral("draw weapon")));
+        const QString removed = QStringLiteral("You remove a plain test blade.");
+        draw.receiveLine(removed);
+        draw.receiveEvent(eventOf(removed));
+        draw.receiveLine(line);
+        done = draw.finish(true);
+        QCOMPARE(done.front().action, QStringLiteral("draw"));
+        QVERIFY2(done.front().status == QStringLiteral("observed"), qPrintable(line));
+    }
+    ItemCommandTracker wielded;
+    std::ignore = wielded.accept(identified(QStringLiteral("draw axe")));
+    wielded.receiveEvent(eventOf(QStringLiteral("You wield a test axe.")));
+    QCOMPARE(wielded.finish(true).front().status, QStringLiteral("observed"));
 }
 
 void TestItemLines::examineStacksTest()
