@@ -5,6 +5,7 @@
 #include "../global/macros.h"
 #include "../proxy/MudSocket.h"
 
+#include <optional>
 #include <string>
 
 #include <QByteArray>
@@ -22,6 +23,7 @@ private:
 
     MumeSocketOutputs &m_outputs;
     std::string &m_toMud;
+    std::optional<std::string> &m_fromMud;
     bool &m_closeRequested;
     StateEnum m_state = StateEnum::Unconnected;
 
@@ -29,6 +31,7 @@ public:
     explicit HostMudSocket(QObject *parent,
                            MumeSocketOutputs &outputs,
                            std::string &toMud,
+                           std::optional<std::string> &fromMud,
                            bool &closeRequested);
     ~HostMudSocket() final;
 
@@ -44,5 +47,6 @@ private:
     void virt_connectToHost() final;
     void virt_disconnectFromHost() final;
     void virt_sendToMud(const TelnetIacBytes &bytes) final;
+    void virt_noteUnpacked(const TelnetIacBytes &bytes) final;
     NODISCARD bool virt_isConnectedOrConnecting() const final;
 };

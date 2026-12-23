@@ -68,6 +68,11 @@ public:
     /// Bytes to write to MUME, in order (telnet negotiation, GMCP, the player's lines); empties
     /// the queue. What is queued when the stream closes is dropped.
     [[nodiscard]] std::string takeToMud();
+    /// Keep MUME's bytes for takeFromMud(), or stop and drop what is kept. Off at first.
+    void keepFromMud(bool keep);
+    /// What MUME sent since the last call while kept: exact and in order, MCCP undone, telnet,
+    /// GMCP and XML as they came. What the core could not decompress is not in it.
+    [[nodiscard]] std::string takeFromMud();
     /// True once if the core asked to close the stream to MUME since the last call.
     [[nodiscard]] bool takeCloseRequest();
 

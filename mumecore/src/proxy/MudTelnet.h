@@ -22,6 +22,7 @@ public:
         virt_onAnalyzeMudStream(bytes, goAhead);
     }
     void onSendToSocket(const TelnetIacBytes &bytes) { virt_onSendToSocket(bytes); }
+    void onUnpacked(const TelnetIacBytes &bytes) { virt_onUnpacked(bytes); }
     void onRelayEchoMode(const bool echo) { virt_onRelayEchoMode(echo); }
     void onRelayGmcpFromMudToUser(const GmcpMessage &msg) { virt_onRelayGmcpFromMudToUser(msg); }
     void onSendMSSPToUser(const TelnetMsspBytes &bytes) { virt_onSendMSSPToUser(bytes); }
@@ -36,6 +37,7 @@ public:
 private:
     virtual void virt_onAnalyzeMudStream(const RawBytes &, bool goAhead) = 0;
     virtual void virt_onSendToSocket(const TelnetIacBytes &) = 0;
+    virtual void virt_onUnpacked(const TelnetIacBytes &) = 0;
     virtual void virt_onRelayEchoMode(bool) = 0;
     virtual void virt_onRelayGmcpFromMudToUser(const GmcpMessage &) = 0;
     virtual void virt_onSendMSSPToUser(const TelnetMsspBytes &) = 0;
@@ -69,6 +71,7 @@ private:
     void virt_onNewEnvironEnabled() final;
     void virt_onGmcpEnabled() final;
     void virt_sendRawData(const TelnetIacBytes &data) final;
+    void virt_receiveUnpacked(const TelnetIacBytes &data) final;
 
 private:
     void receiveGmcpModule(const GmcpModule &, bool);

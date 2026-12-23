@@ -436,6 +436,11 @@ void Proxy::allocMudTelnet()
             getProxy().onSendToMudSocket(bytes);
         }
 
+        void virt_onUnpacked(const TelnetIacBytes &bytes) final
+        {
+            getProxy().getMudSocket().noteUnpacked(bytes);
+        }
+
         void virt_onRelayEchoMode(const bool echo) final
         {
             // forwarded (to user)

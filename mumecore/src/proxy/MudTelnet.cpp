@@ -526,6 +526,11 @@ void MudTelnet::virt_sendRawData(const TelnetIacBytes &data)
     m_outputs.onSendToSocket(data);
 }
 
+void MudTelnet::virt_receiveUnpacked(const TelnetIacBytes &data)
+{
+    m_outputs.onUnpacked(data);
+}
+
 void MudTelnet::receiveGmcpModule(const GmcpModule &mod, const bool enabled)
 {
     if (enabled) {

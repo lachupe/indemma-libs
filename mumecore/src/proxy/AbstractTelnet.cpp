@@ -894,13 +894,16 @@ void AbstractTelnet::onReadInternal(const TelnetIacBytes &data)
 
     AppendBuffer cleanData;
     cleanData.reserve(static_cast<int>(data.size()));
+    QByteArray unpacked;
+    unpacked.reserve(data.size());
 
     int pos = 0;
     while (pos < data.size()) {
         if (m_inflateTelnet) {
             const int remaining = onReadInternalInflate(data.getQByteArray().data() + pos,
                                                         static_cast<int>(data.size()) - pos,
-                                                        cleanData);
+                                                        cleanData,
+                                                        unpacked);
             pos = static_cast<int>(data.length()) - remaining;
             // Continue because there might be additional chunks left to inflate
             continue;
@@ -909,6 +912,7 @@ void AbstractTelnet::onReadInternal(const TelnetIacBytes &data)
         // Process character by character
         const auto c = static_cast<uint8_t>(data.at(pos));
         ++pos;
+        unpacked.append(static_cast<char>(c));
         onReadInternal2(cleanData, c);
 
         if (m_recvdCompress) {
@@ -932,6 +936,9 @@ void AbstractTelnet::onReadInternal(const TelnetIacBytes &data)
     if (!cleanData.isEmpty()) {
         sendToMapper(cleanData, m_recvdGA); // without GO-AHEAD
         cleanData.clear();
+    }
+    if (!unpacked.isEmpty()) {
+        virt_receiveUnpacked(TelnetIacBytes{unpacked});
     }
 }
 
@@ -1081,12 +1088,14 @@ void AbstractTelnet::onReadInternal2(AppendBuffer &cleanData, const uint8_t c)
 
 int AbstractTelnet::onReadInternalInflate(const char *const data,
                                           const int length,
-                                          AppendBuffer &cleanData)
+                                          AppendBuffer &cleanData,
+                                          QByteArray &unpacked)
 {
 #ifdef MMAPPER_NO_ZLIB
     (void) data;
     (void) length;
     (void) cleanData;
+    (void) unpacked;
     abandonCompression("this build has no zlib");
     return 0;
 #else
@@ -1127,6 +1136,7 @@ int AbstractTelnet::onReadInternalInflate(const char *const data,
         }
 
         const int outLen = CHUNK - static_cast<int>(stream.avail_out);
+        unpacked.append(out, outLen);
         for (auto i = 0; i < outLen; ++i) {
             // Process character by character
             const auto c = static_cast<uint8_t>(out[i]);

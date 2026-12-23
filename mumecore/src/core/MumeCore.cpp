@@ -16,6 +16,8 @@
 
 #include <deque>
 #include <iterator>
+#include <optional>
+#include <string>
 #include <utility>
 
 #include <QByteArray>
@@ -77,6 +79,7 @@ struct MumeCore::Impl final
     // What the proxy's socket and log write to outlives the session slot, which deletes the
     // proxy last.
     std::string toMud;
+    std::optional<std::string> fromMud;
     bool closeRequested = false;
     std::deque<std::string> log;
     GameObserver observer;
@@ -96,7 +99,11 @@ struct MumeCore::Impl final
         });
         listener.setMudSocketFactory([this](QObject *const parent, MumeSocketOutputs &outputs)
                                          -> std::unique_ptr<MudSocket> {
-            auto socket = std::make_unique<HostMudSocket>(parent, outputs, toMud, closeRequested);
+            auto socket = std::make_unique<HostMudSocket>(parent,
+                                                          outputs,
+                                                          toMud,
+                                                          fromMud,
+                                                          closeRequested);
             mud = socket.get();
             return socket;
         });
@@ -189,6 +196,20 @@ std::string MumeCore::takeToMud()
 {
     core_timers::runDue();
     return std::exchange(m_impl->toMud, {});
+}
+
+void MumeCore::keepFromMud(const bool keep)
+{
+    if (!keep) {
+        m_impl->fromMud.reset();
+    } else if (!m_impl->fromMud) {
+        m_impl->fromMud.emplace();
+    }
+}
+
+std::string MumeCore::takeFromMud()
+{
+    return m_impl->fromMud ? std::exchange(*m_impl->fromMud, {}) : std::string{};
 }
 
 bool MumeCore::takeCloseRequest()

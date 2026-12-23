@@ -235,6 +235,7 @@ private:
     virtual void virt_receiveMudServerStatus(const TelnetMsspBytes &) {}
     virtual void virt_receiveNewEnviron(const TelnetNewEnvironBytes &) {}
     virtual void virt_receiveWindowSize(int, int) {}
+    virtual void virt_receiveUnpacked(const TelnetIacBytes &) {}
     virtual void virt_sendRawData(const TelnetIacBytes &data) = 0;
     virtual void virt_sendToMapper(const RawBytes &, bool goAhead) = 0;
 
@@ -289,7 +290,7 @@ private:
     void processTelnetSubnegotiation(const AppendBuffer &payload);
 
 private:
-    NODISCARD int onReadInternalInflate(const char *, int, AppendBuffer &);
+    NODISCARD int onReadInternalInflate(const char *, int, AppendBuffer &, QByteArray &unpacked);
     void resetCompress();
     void abandonCompression(const char *why);
     void processGA(AppendBuffer &cleanData);

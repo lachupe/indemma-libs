@@ -76,6 +76,8 @@ public:
     void connectionFailed(std::string_view reason);
     void feedFromMud(std::string_view bytes);      // raw telnet, MCCP-compressed or not
     [[nodiscard]] std::string takeToMud();         // telnet negotiation, GMCP, typed lines
+    void keepFromMud(bool keep);                   // keep MUME's bytes, MCCP undone, for takeFromMud()
+    [[nodiscard]] std::string takeFromMud();       // those bytes, exact, telnet and GMCP unread
     [[nodiscard]] bool takeCloseRequest();         // the core asked to close the stream
 
     // The caller as the driving frontend.

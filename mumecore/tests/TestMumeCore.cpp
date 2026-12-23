@@ -580,12 +580,18 @@ int main()
     seen.clear();
 #ifndef MMAPPER_NO_ZLIB
     core.connected();
-    core.feedFromMud(bytes({IAC, WILL, GMCP, IAC, WILL, COMPRESS2}));
+    core.feedFromMud("a line before anyone listens\r\n");
+    check(core.takeFromMud().empty(), "MUME's bytes are not kept unless asked for");
+    core.keepFromMud(true);
+    const std::string offered = bytes({IAC, WILL, GMCP, IAC, WILL, COMPRESS2});
+    core.feedFromMud(offered);
     const std::string toMud2 = core.takeToMud();
     check(contains(toMud2, bytes({IAC, DO, COMPRESS2})), "the core answers IAC DO COMPRESS2");
     check(contains(toMud2, "Core.Hello"), "the second connection negotiates GMCP again");
-    const std::string compressed = bytes({IAC, SB, COMPRESS2, IAC, SE})
-                                   + deflateAll(session(12350));
+    const std::string startsMccp = bytes({IAC, SB, COMPRESS2, IAC, SE});
+    const std::string odd = "caf\xe9 \xff\xff \x01\x1b[0m\r\n" + std::string(1, '\0');
+    const std::string plain = session(12350) + odd;
+    const std::string compressed = startsMccp + deflateAll(plain);
     for (size_t i = 0; i < compressed.size(); i += 53) {
         core.feedFromMud(std::string_view(compressed).substr(i, 53));
     }
@@ -596,6 +602,12 @@ int main()
           "MCCP: Map.Position carries the server id 12350");
     check(seen.has("MMapper.Terminal.Output", "Gandalf tells the group"),
           "MCCP: Terminal.Output carries the inflated text");
+    check(core.takeFromMud() == offered + startsMccp + plain,
+          "MUME's bytes come out exact: decompressed, telnet, GMCP and odd bytes as they were");
+    check(core.takeFromMud().empty(), "and are taken once");
+    core.keepFromMud(false);
+    core.feedFromMud(PROMPT);
+    check(core.takeFromMud().empty(), "stopped, nothing is kept");
 #endif
 
     for (const std::string &line : core.takeLog()) {
