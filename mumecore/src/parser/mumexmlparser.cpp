@@ -9,6 +9,7 @@
 #include "../global/AnsiOstream.h"
 #include "../global/Consts.h"
 #include "../global/CoreTimer.h"
+#include "../global/MudOrigin.h"
 #include "../global/PrintUtils.h"
 #include "../global/TextUtils.h"
 #include "../global/entities.h"
@@ -61,6 +62,13 @@ void appendCodepoint(QString &qs, char32_t c)
         auto sv = builder.get_string_view();
         qs += QStringView{sv.data(), static_cast<int>(sv.size())};
     }
+}
+
+NODISCARD LineFacts placedFacts(LineFacts facts)
+{
+    facts.from = mud_origin::current().from;
+    facts.to = mud_origin::current().to;
+    return facts;
 }
 
 } // namespace
@@ -225,10 +233,26 @@ void MumeXmlParser::slot_parseNewMudInput(const TelnetData &data)
     if (isPromptOrTwiddlers) {
         m_commonData.lastPrompt = QString::fromUtf8(data.line.getQByteArray());
     }
-    parse(data, isPromptOrTwiddlers);
+    if (m_sincePrompt > data.from) {
+        m_sincePrompt = -1;
+    }
+    {
+        const mud_origin::Scope scope{
+            MudOrigin{MudCauseEnum::LINE, data.from, data.to, m_sincePrompt}};
+        parse(data, isPromptOrTwiddlers);
+    }
+    if (data.type == TelnetDataEnum::Prompt && !m_chunkIsPager) {
+        m_sincePrompt = data.to;
+    }
     if (m_chunkIsPager) {
         m_commonData.lastPrompt = previousPrompt;
     }
+}
+
+void MumeXmlParser::observeFacts(const LineFacts &facts)
+{
+    const mud_origin::Scope scope{mud_origin::placed(facts.from, facts.to)};
+    m_observer.observeLineFacts(facts);
 }
 
 void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
@@ -239,6 +263,7 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
     m_descriptionSpans.clear();
     m_lineFlags.remove(LineFlagEnum::NONE);
 
+    const bool elementWasOpen = m_xmlTracker.hasOpenElements();
     std::string_view utf8 = mmqt::toStdStringViewRaw(data.line.getQByteArray());
     // Don't transliterate: this text is shown to the user, and map data is sanitized separately.
     charset::foreach_codepoint_utf8_unfriendly(utf8, [this](const char32_t c) {
@@ -303,13 +328,13 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
             m_observer.observeMudLine(MudLine{plain, MudLineMarkEnum::PLAIN});
             m_chunkFrame.hold(plain,
                               QuietTrafficEnum::REPLY,
-                              [this, plain, hidden](const bool answer) {
+                              mud_origin::kept([this, plain, hidden](const bool answer) {
                                   if (answer) {
                                       m_observer.observeQuietLine(plain);
                                   } else {
                                       m_observer.observeTerminalHidden(hidden);
                                   }
-                              });
+                              }));
             m_lineToUser.clear();
             m_descriptionSpans.clear();
         }
@@ -321,20 +346,27 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
     // The elements that closed on this chunk, taken here because a quiet command's window asks
     // what they say of the line before the line is sent anywhere; published further down.
     std::vector<XmlElement> elements = m_xmlTracker.take();
+    // Outermost elements close in the order they opened, so only the first can be of an earlier line.
+    const bool closesEarlier = elementWasOpen && !elements.empty();
+    const int64_t firstElementFrom = closesEarlier ? m_elementFrom : data.from;
+    if (!elementWasOpen || closesEarlier) {
+        m_elementFrom = data.from;
+    }
     if (!isGoAhead && !m_lineToUser.isEmpty() && (!spoken || speech.begins)) {
         if (const auto remote = m_watchRoom.receiveLine(chunkText)) {
             m_observer.observeMudLine(MudLine{chunkText, MudLineMarkEnum::OTHER});
             m_chunkFrame.hold(chunkText,
                               QuietTrafficEnum::OTHER,
-                              [this,
-                               text = m_lineToUser,
-                               isGoAhead,
-                               facts = remoteLineFacts(*remote, m_lineToUser)](bool) {
+                              mud_origin::kept([this,
+                                                text = m_lineToUser,
+                                                isGoAhead,
+                                                facts = placedFacts(
+                                                    remoteLineFacts(*remote, m_lineToUser))](bool) {
                                   sendToUser(SendToUserSourceEnum::FromMud, text, isGoAhead);
                                   for (const LineFacts &record : m_lineTagger.finish(facts, false)) {
-                                      m_observer.observeLineFacts(record);
+                                      observeFacts(record);
                                   }
-                              });
+                              }));
             return;
         }
     }
@@ -631,6 +663,8 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         lookKind = LineKindEnum::COMBAT;
     }
     for (const XmlElement &xml : elements) {
+        const mud_origin::Scope scope{
+            mud_origin::placed(&xml == &elements.front() ? firstElementFrom : data.from, data.to)};
         if (!chunk.held) {
             m_observer.observeSentToUserXml(xml);
         }
@@ -775,28 +809,31 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         tagElements(facts, elements);
         facts.text = m_lineToUser;
         facts.plain = chunk.plain.trimmed();
+        facts.from = data.from;
+        facts.to = data.to;
         for (const XmlTagEnum tag : m_xmlTracker.openTags()) {
             commOpen = commOpen || toXmlCategory(tag) == XmlCategoryEnum::COMMUNICATION;
         }
         if (!chunk.held) {
             for (const LineFacts &record : m_lineTagger.finish(std::move(facts), commOpen)) {
-                m_observer.observeLineFacts(record);
+                observeFacts(record);
             }
         }
     }
     if (chunk.held) {
         m_chunkFrame.hold(chunk,
                           traffic,
-                          [this,
-                           text = m_lineToUser,
-                           spans = m_descriptionSpans,
-                           statLine,
-                           isGoAhead,
-                           plain = chunk.plain,
-                           elements = std::move(elements),
-                           wantsFacts,
-                           facts = std::move(facts),
-                           commOpen](const bool answer) {
+                          mud_origin::kept([this,
+                                            text = m_lineToUser,
+                                            spans = m_descriptionSpans,
+                                            statLine,
+                                            isGoAhead,
+                                            plain = chunk.plain,
+                                            elements = std::move(elements),
+                                            firstElementFrom,
+                                            wantsFacts,
+                                            facts = std::move(facts),
+                                            commOpen](const bool answer) {
                               if (answer) {
                                   m_observer.observeQuietLine(plain);
                               } else if (!text.isEmpty()) {
@@ -806,15 +843,20 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                                   sendToUser(SendToUserSourceEnum::FromMud, text, isGoAhead);
                               }
                               for (const XmlElement &xml : elements) {
+                                  const mud_origin::Scope scope{
+                                      mud_origin::placed(&xml == &elements.front()
+                                                             ? firstElementFrom
+                                                             : mud_origin::current().from,
+                                                         mud_origin::current().to)};
                                   m_observer.observeSentToUserXml(xml);
                               }
                               if (answer || !wantsFacts) {
                                   return;
                               }
                               for (const LineFacts &record : m_lineTagger.finish(facts, commOpen)) {
-                                  m_observer.observeLineFacts(record);
+                                  observeFacts(record);
                               }
-                          });
+                          }));
     }
     // Last of all: sig2_realPrompt, once every reader of this prompt has published.
     m_chunkFrame.end();

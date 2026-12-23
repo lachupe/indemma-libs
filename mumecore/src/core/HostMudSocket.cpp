@@ -6,7 +6,7 @@
 HostMudSocket::HostMudSocket(QObject *const parent,
                              MumeSocketOutputs &outputs,
                              std::string &toMud,
-                             std::optional<std::string> &fromMud,
+                             std::optional<KeptFromMud> &fromMud,
                              bool &closeRequested)
     : MudSocket(parent)
     , m_outputs{outputs}
@@ -77,11 +77,14 @@ void HostMudSocket::virt_sendToMud(const TelnetIacBytes &bytes)
     m_toMud.append(raw.constData(), static_cast<size_t>(raw.size()));
 }
 
-void HostMudSocket::virt_noteUnpacked(const TelnetIacBytes &bytes)
+void HostMudSocket::virt_noteUnpacked(const TelnetIacBytes &bytes, const int64_t at)
 {
     if (m_fromMud) {
         const QByteArray &raw = bytes.getQByteArray();
-        m_fromMud->append(raw.constData(), static_cast<size_t>(raw.size()));
+        if (m_fromMud->bytes.empty()) {
+            m_fromMud->at = at;
+        }
+        m_fromMud->bytes.append(raw.constData(), static_cast<size_t>(raw.size()));
     }
 }
 

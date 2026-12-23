@@ -121,6 +121,9 @@ private:
     LineTagger m_lineTagger;
     /// The chunk being parsed was the pager line, not a prompt.
     bool m_chunkIsPager = false;
+    /// Where the lines since the last real prompt begin, and where the element still open does.
+    int64_t m_sincePrompt = -1;
+    int64_t m_elementFrom = -1;
     /// When the player's own spell goes off, which MUME marks only by sending the prompt
     /// again. See OwnCastTracker.
     OwnCastTracker m_ownCastTracker;
@@ -145,6 +148,7 @@ public:
 
 private:
     void parse(const TelnetData &, bool isGoAhead);
+    void observeFacts(const LineFacts &facts);
 
 public:
     void slot_parseNewMudInput(const TelnetData &data);

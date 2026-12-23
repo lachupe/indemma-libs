@@ -171,8 +171,7 @@ public:
             IN_VAR,
             /// VAL
             IN_VAL
-        } state
-            = MSSPStateEnum::BEGIN;
+        } state = MSSPStateEnum::BEGIN;
 
         AppendBuffer buffer;
 
@@ -452,7 +451,7 @@ void MudTelnet::virt_sendToMapper(const RawBytes &data, const bool goAhead)
         qDebug() << "MudTelnet::virt_sendToMapper" << data;
     }
 
-    m_outputs.onAnalyzeMudStream(data, goAhead);
+    m_outputs.onAnalyzeMudStream(data, goAhead, cleanPlaces());
 }
 
 void MudTelnet::virt_receiveEchoMode(const bool toggle)
@@ -531,9 +530,9 @@ bool MudTelnet::virt_wantsUnpacked() const
     return m_outputs.wantsUnpacked();
 }
 
-void MudTelnet::virt_receiveUnpacked(const TelnetIacBytes &data)
+void MudTelnet::virt_receiveUnpacked(const TelnetIacBytes &data, const int64_t at)
 {
-    m_outputs.onUnpacked(data);
+    m_outputs.onUnpacked(data, at);
 }
 
 void MudTelnet::receiveGmcpModule(const GmcpModule &mod, const bool enabled)

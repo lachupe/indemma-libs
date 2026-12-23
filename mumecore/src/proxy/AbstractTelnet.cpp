@@ -324,6 +324,9 @@ void AbstractTelnet::reset()
     resetCompress();
     m_compressFailed = false;
     m_subnegOverflow = false;
+    m_readUnpacked = 0;
+    m_sequenceFrom = -1;
+    m_places = {};
 }
 
 void AbstractTelnet::submitOverTelnet(const QString &s, const bool goAhead)
@@ -549,6 +552,7 @@ void AbstractTelnet::sendTerminalTypeRequest()
 void AbstractTelnet::processTelnetCommand(const AppendBuffer &command)
 {
     assert(!command.isEmpty());
+    const mud_origin::Scope scope{sequenceOrigin()};
 
     auto &myOptionState = m_options.myOptionState;
     auto &hisOptionState = m_options.hisOptionState;
@@ -691,6 +695,7 @@ void AbstractTelnet::processTelnetCommand(const AppendBuffer &command)
 
 void AbstractTelnet::processTelnetSubnegotiation(const AppendBuffer &payload)
 {
+    const mud_origin::Scope scope{sequenceOrigin()};
     auto &myOptionState = m_options.myOptionState;
     auto &hisOptionState = m_options.hisOptionState;
 
@@ -895,7 +900,14 @@ void AbstractTelnet::onReadInternal(const TelnetIacBytes &data)
     AppendBuffer cleanData;
     cleanData.reserve(static_cast<int>(data.size()));
     QByteArray kept;
-    QByteArray *const unpacked = virt_wantsUnpacked() ? &kept : nullptr;
+    m_keepsPlaces = virt_wantsUnpacked();
+    if (!m_keepsPlaces) {
+        m_readUnpacked = 0;
+        m_sequenceFrom = -1;
+        m_places = {};
+    }
+    const int64_t first = m_readUnpacked;
+    QByteArray *const unpacked = m_keepsPlaces ? &kept : nullptr;
 
     int pos = 0;
     while (pos < data.size()) {
@@ -936,11 +948,10 @@ void AbstractTelnet::onReadInternal(const TelnetIacBytes &data)
 
     // some data left to send - do it now!
     if (!cleanData.isEmpty()) {
-        sendToMapper(cleanData, m_recvdGA); // without GO-AHEAD
-        cleanData.clear();
+        passOn(cleanData); // without GO-AHEAD
     }
     if (!kept.isEmpty()) {
-        virt_receiveUnpacked(TelnetIacBytes{kept});
+        virt_receiveUnpacked(TelnetIacBytes{kept}, first);
     }
 }
 
@@ -974,22 +985,28 @@ void AbstractTelnet::onReadInternal2(AppendBuffer &cleanData, const uint8_t c)
     auto &state = m_state;
     auto &commandBuffer = m_commandBuffer;
     auto &subnegBuffer = m_subnegBuffer;
+    if (m_keepsPlaces) {
+        ++m_readUnpacked;
+    }
     switch (state) {
     case TelnetStateEnum::NORMAL:
         if (c == TN_IAC) {
+            if (m_keepsPlaces) {
+                m_sequenceFrom = m_readUnpacked - 1;
+            }
             // this is IAC, previous character was regular data
             state = TelnetStateEnum::IAC;
             commandBuffer.append(c);
         } else {
             // plaintext
-            cleanData.append(c);
+            appendClean(cleanData, c);
         }
         break;
     case TelnetStateEnum::IAC:
         // seq. of two IACs
         if (c == TN_IAC) {
             state = TelnetStateEnum::NORMAL;
-            cleanData.append(c);
+            appendClean(cleanData, c);
             commandBuffer.clear();
         }
         // IAC DO/DONT/WILL/WONT
@@ -1186,7 +1203,28 @@ void AbstractTelnet::processGA(AppendBuffer &cleanData)
         return;
     }
 
-    sendToMapper(cleanData, m_recvdGA); // with GO-AHEAD
-    cleanData.clear();
+    passOn(cleanData); // with GO-AHEAD
     m_recvdGA = false;
+}
+
+void AbstractTelnet::passOn(AppendBuffer &cleanData)
+{
+    m_places.end = m_keepsPlaces ? m_readUnpacked : -1;
+    sendToMapper(cleanData, m_recvdGA);
+    cleanData.clear();
+    m_places.at.clear();
+}
+
+void AbstractTelnet::appendClean(AppendBuffer &cleanData, const uint8_t c)
+{
+    cleanData.append(c);
+    if (m_keepsPlaces) {
+        m_places.at.push_back(m_readUnpacked - 1);
+    }
+}
+
+MudOrigin AbstractTelnet::sequenceOrigin() const
+{
+    return m_keepsPlaces ? MudOrigin{MudCauseEnum::TELNET, m_sequenceFrom, m_readUnpacked}
+                         : mud_origin::current();
 }

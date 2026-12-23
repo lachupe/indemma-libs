@@ -10,6 +10,7 @@
 
 #include "../src/core/MumeCore.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <string>
@@ -336,6 +337,135 @@ void rentOfferTest()
     check(game.seen.has("MMapper.Inn.Offer", "27 copper"), "the price said at the rent is told");
 }
 
+void check(const bool ok, const std::string &what)
+{
+    check(ok, what.c_str());
+}
+
+struct Placed final
+{
+    mmapper::MumeCore core;
+    int64_t now = 60000;
+    std::string sent;
+    std::vector<mmapper::MumeCore::Package> made;
+
+    Placed()
+    {
+        core.tick(now);
+        core.sendFromFrontend("Core.Hello", R"({"client":"places"})");
+        core.sendFromFrontend("Core.Supports.Set",
+                              R"(["Char 1","Comm 1","Room 1","MMapper.Terminal 1","MMapper.Log 1",)"
+                              R"("MMapper.Xml 1","MMapper.Command 1","MMapper.Char 1",)"
+                              R"("MMapper.Session 1","MMapper.Input 1"])");
+        core.keepFromMud(true);
+        core.connected();
+        take();
+        made.clear();
+    }
+    void take()
+    {
+        for (auto &package : core.takePackages()) {
+            made.push_back(std::move(package));
+        }
+    }
+    void feed(const std::string_view read)
+    {
+        core.feedFromMud(read);
+        const int64_t at = core.fromMudAt();
+        const std::string kept = core.takeFromMud();
+        if (!kept.empty() && at != static_cast<int64_t>(sent.size())) {
+            check(false, "the kept bytes say where they begin");
+        }
+        sent += kept;
+        take();
+    }
+    std::string bytesOf(const std::string_view name, const std::string_view words) const
+    {
+        for (const auto &package : made) {
+            if (package.name == name && contains(package.json, words)) {
+                if (package.cause != "line" && package.cause != "telnet") {
+                    return "cause " + package.cause;
+                }
+                if (package.from < 0 || package.to < package.from
+                    || package.to > static_cast<int64_t>(sent.size())) {
+                    return "no place";
+                }
+                return sent.substr(static_cast<size_t>(package.from),
+                                   static_cast<size_t>(package.to - package.from));
+            }
+        }
+        return "no package";
+    }
+};
+
+void originTest()
+{
+    const std::string blow = "<hit>A cave troll bashes you!</hit>\r\n";
+    const std::string vitals = gmcp(R"(Char.Vitals {"hp":77})");
+    const std::string tellFirst = "<tell>Gandalf tells you 'one\r\n";
+    const std::string tellLast = "two'</tell>\r\n";
+    const std::string plain = "Nothing is here.\n";
+    const std::string whole = bytes({IAC, WILL, GMCP}) + "Before.\r\n" + PROMPT + blow + vitals
+                              + tellFirst + tellLast + plain + PROMPT;
+    for (size_t cut = 0; cut <= whole.size(); ++cut) {
+        Placed placed;
+        placed.feed(std::string_view(whole).substr(0, cut));
+        placed.feed(std::string_view(whole).substr(cut));
+        const std::string at = " (cut at " + std::to_string(cut) + ")";
+        const auto same =
+            [&](const char *const name, const char *const words, const std::string &wanted) {
+                const std::string got = placed.bytesOf(name, words);
+                if (got != wanted) {
+                    check(false, std::string(name) + " " + words + at + ": " + got);
+                }
+            };
+        if (placed.sent != whole) {
+            check(false, "every byte is kept" + at);
+        }
+        same("MMapper.Terminal.Output", "cave troll", blow);
+        same("MMapper.Xml.Element", "cave troll", blow);
+        same("Char.Vitals", "77", vitals);
+        same("MMapper.Terminal.Output", "two", tellLast);
+        same("MMapper.Xml.Element", "one", tellFirst + tellLast);
+        same("MMapper.Log.Line", "one", tellFirst + tellLast);
+        same("MMapper.Terminal.Output", "Nothing is here", plain);
+        same("MMapper.Terminal.Output", "HP:Fine", PROMPT);
+        for (const auto &package : placed.made) {
+            if (package.from > static_cast<int64_t>(whole.find(blow)) && package.cause == "line"
+                && package.since != static_cast<int64_t>(whole.find(blow))) {
+                check(false, "the lines since the last prompt begin at the blow" + at);
+            }
+        }
+    }
+
+    check(true, "every cut of a session was traced");
+
+    Placed quiet;
+    quiet.feed(bytes({IAC, WILL, GMCP}) + gmcp(R"(Char.Name {"name":"Tester"})")
+               + gmcp(R"(Room.Info {"id":12345,"name":"A Shop","exits":{}})") + PROMPT);
+    quiet.made.clear();
+    quiet.core.sendFromFrontend("MMapper.Input.Quiet", R"({"id":"q-1","text":"prac"})");
+    std::ignore = quiet.core.takeToMud();
+    quiet.take();
+    check(!quiet.made.empty() && quiet.made.front().cause == "frontend",
+          "what a command caused says so");
+    const std::string other = "<weather>It starts to rain.</weather>\r\n";
+    quiet.feed("You have 1 practice session left.\r\n" + other + PROMPT);
+    check(quiet.bytesOf("MMapper.Terminal.Output", "starts to rain") == other,
+          "a line held back for a quiet command keeps its place: "
+              + quiet.bytesOf("MMapper.Terminal.Output", "starts to rain"));
+
+    Placed off;
+    off.core.keepFromMud(false);
+    off.feed(whole);
+    check(std::all_of(off.made.begin(),
+                      off.made.end(),
+                      [](const auto &package) {
+                          return package.cause.empty() && package.from < 0 && package.to < 0;
+                      }),
+          "no place and no cause while nobody asks");
+}
+
 } // namespace
 
 int main()
@@ -625,6 +755,7 @@ int main()
     logTest();
     markupTest();
     rentOfferTest();
+    originTest();
 
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

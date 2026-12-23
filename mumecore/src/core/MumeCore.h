@@ -41,6 +41,14 @@ public:
     {
         std::string name;
         std::string json;
+        /// What it was made from, while MUME's bytes are kept (keepFromMud): "line", "telnet"
+        /// (GMCP among it), "timer", "frontend", "link"; empty otherwise. The places count in
+        /// the bytes of takeFromMud(), `to` one past the last; -1 is unknown. `since` is where
+        /// the lines after the last real prompt begin.
+        std::string cause;
+        int64_t from = -1;
+        int64_t to = -1;
+        int64_t since = -1;
     };
 
 private:
@@ -73,6 +81,9 @@ public:
     /// What MUME sent since the last call while kept: exact and in order, MCCP undone, telnet,
     /// GMCP and XML as they came. What the core could not decompress is not in it.
     [[nodiscard]] std::string takeFromMud();
+    /// The place of the first byte the next takeFromMud() returns, counted since the connection
+    /// began or keeping did.
+    [[nodiscard]] int64_t fromMudAt() const;
     /// True once if the core asked to close the stream to MUME since the last call.
     [[nodiscard]] bool takeCloseRequest();
 

@@ -5,6 +5,7 @@
 // Author: Nils Schimmelmann <nschimme@gmail.com> (Jahara)
 
 #include "../global/Array.h"
+#include "../global/MudOrigin.h"
 #include "TaggedBytes.h"
 #include "TextCodec.h"
 #include "mumeproto/GmcpMessage.h"
@@ -76,9 +77,9 @@ struct NODISCARD AppendBuffer : public RawBytes
         : RawBytes{rhs}
     {}
 
-    using RawBytes ::RawBytes;
-    using RawBytes ::size;
-    using RawBytes ::operator=;
+    using RawBytes::RawBytes;
+    using RawBytes::size;
+    using RawBytes::operator=;
 
     void append(const uint8_t c) { RawBytes::append(static_cast<char>(c)); }
     void operator+=(const uint8_t c) { RawBytes::operator+=(static_cast<char>(c)); }
@@ -176,6 +177,12 @@ private:
     bool m_subnegOverflow = false;
     static constexpr qsizetype MAX_SUBNEG_BYTES = 4 * 1024 * 1024;
     bool m_debug = false;
+    /// While the unpacked bytes are wanted: how many were read, where the telnet sequence being
+    /// read began, and the places of the text collected.
+    bool m_keepsPlaces = false;
+    int64_t m_readUnpacked = 0;
+    int64_t m_sequenceFrom = -1;
+    MudPlaces m_places;
 
 public:
     explicit AbstractTelnet(TextCodecStrategyEnum strategy, TelnetTermTypeBytes defaultTermType);
@@ -236,7 +243,7 @@ private:
     virtual void virt_receiveNewEnviron(const TelnetNewEnvironBytes &) {}
     virtual void virt_receiveWindowSize(int, int) {}
     NODISCARD virtual bool virt_wantsUnpacked() const { return false; }
-    virtual void virt_receiveUnpacked(const TelnetIacBytes &) {}
+    virtual void virt_receiveUnpacked(const TelnetIacBytes &, int64_t /*at*/) {}
     virtual void virt_sendRawData(const TelnetIacBytes &data) = 0;
     virtual void virt_sendToMapper(const RawBytes &, bool goAhead) = 0;
 
@@ -276,6 +283,8 @@ protected:
     /** send a telnet option */
     void sendTelnetOption(unsigned char type, unsigned char subnegBuffer);
     void reset();
+    /// Of the text sendToMapper() is passing on.
+    NODISCARD const MudPlaces &cleanPlaces() const { return m_places; }
     void onReadInternal(const TelnetIacBytes &);
     void setTerminalType(const TelnetTermTypeBytes &terminalType) { m_termType = terminalType; }
 
@@ -295,4 +304,7 @@ private:
     void resetCompress();
     void abandonCompression(const char *why);
     void processGA(AppendBuffer &cleanData);
+    void passOn(AppendBuffer &cleanData);
+    void appendClean(AppendBuffer &cleanData, uint8_t c);
+    NODISCARD MudOrigin sequenceOrigin() const;
 };

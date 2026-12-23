@@ -424,10 +424,12 @@ void Proxy::allocMudTelnet()
         NODISCARD GameObserver &getGameObserver() { return getProxy().getGameObserver(); }
 
     private:
-        void virt_onAnalyzeMudStream(const RawBytes &bytes, bool goAhead) final
+        void virt_onAnalyzeMudStream(const RawBytes &bytes,
+                                     bool goAhead,
+                                     const MudPlaces &places) final
         {
             // inbound (from mud)
-            getMudTelnetFilter().receive(bytes, goAhead);
+            getMudTelnetFilter().receive(bytes, goAhead, places);
         }
 
         void virt_onSendToSocket(const TelnetIacBytes &bytes) final
@@ -441,9 +443,9 @@ void Proxy::allocMudTelnet()
             return getProxy().getMudSocket().wantsUnpacked();
         }
 
-        void virt_onUnpacked(const TelnetIacBytes &bytes) final
+        void virt_onUnpacked(const TelnetIacBytes &bytes, const int64_t at) final
         {
-            getProxy().getMudSocket().noteUnpacked(bytes);
+            getProxy().getMudSocket().noteUnpacked(bytes, at);
         }
 
         void virt_onRelayEchoMode(const bool echo) final

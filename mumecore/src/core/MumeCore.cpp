@@ -7,6 +7,7 @@
 #include "../frontend/FrontendPeer.h"
 #include "../frontend/FrontendServer.h"
 #include "../global/CoreTimer.h"
+#include "../global/MudOrigin.h"
 #include "../global/thread_utils.h"
 #include "../proxy/MudSocket.h"
 #include "../proxy/connectionlistener.h"
@@ -28,13 +29,42 @@
 
 namespace {
 
+NODISCARD const char *nameOf(const MudCauseEnum cause)
+{
+    switch (cause) {
+    case MudCauseEnum::NOTHING:
+        break;
+    case MudCauseEnum::LINE:
+        return "line";
+    case MudCauseEnum::TELNET:
+        return "telnet";
+    case MudCauseEnum::TIMER:
+        return "timer";
+    case MudCauseEnum::FRONTEND:
+        return "frontend";
+    case MudCauseEnum::LINK:
+        return "link";
+    }
+    return "";
+}
+
+void runDue()
+{
+    const mud_origin::Scope scope{MudOrigin{MudCauseEnum::TIMER}};
+    core_timers::runDue();
+}
+
 /// The embedding program as the driving frontend: its frames are queued for takePackages().
 class NODISCARD InProcessPeer final : public FrontendPeer
 {
 private:
     std::vector<mmapper::MumeCore::Package> m_packages;
+    const std::optional<KeptFromMud> &m_fromMud;
 
 public:
+    explicit InProcessPeer(const std::optional<KeptFromMud> &fromMud)
+        : m_fromMud{fromMud}
+    {}
     NODISCARD std::vector<mmapper::MumeCore::Package> take()
     {
         return std::exchange(m_packages, {});
@@ -51,6 +81,13 @@ private:
         } else {
             package.name = utf8.left(space).toStdString();
             package.json = utf8.mid(space + 1).toStdString();
+        }
+        if (m_fromMud) {
+            const MudOrigin &origin = mud_origin::current();
+            package.cause = nameOf(origin.cause);
+            package.from = origin.from;
+            package.to = origin.to;
+            package.since = origin.since;
         }
         m_packages.push_back(std::move(package));
     }
@@ -79,7 +116,7 @@ struct MumeCore::Impl final
     // What the proxy's socket and log write to outlives the session slot, which deletes the
     // proxy last.
     std::string toMud;
-    std::optional<std::string> fromMud;
+    std::optional<KeptFromMud> fromMud;
     bool closeRequested = false;
     std::deque<std::string> log;
     GameObserver observer;
@@ -89,7 +126,7 @@ struct MumeCore::Impl final
                     nullptr};
     ConnectionListener listener{clock, observer, nullptr};
     QPointer<HostMudSocket> mud;
-    InProcessPeer peer;
+    InProcessPeer peer{fromMud};
     std::unique_ptr<FrontendServer> frontend;
 
     Impl()
@@ -97,16 +134,16 @@ struct MumeCore::Impl final
         QObject::connect(&clock, &MumeClock::sig_startEpochChanged, [](const int64_t startEpoch) {
             setConfig().mumeClock.startEpoch = startEpoch;
         });
-        listener.setMudSocketFactory([this](QObject *const parent, MumeSocketOutputs &outputs)
-                                         -> std::unique_ptr<MudSocket> {
-            auto socket = std::make_unique<HostMudSocket>(parent,
-                                                          outputs,
-                                                          toMud,
-                                                          fromMud,
-                                                          closeRequested);
-            mud = socket.get();
-            return socket;
-        });
+        listener.setMudSocketFactory(
+            [this](QObject *const parent, MumeSocketOutputs &outputs) -> std::unique_ptr<MudSocket> {
+                auto socket = std::make_unique<HostMudSocket>(parent,
+                                                              outputs,
+                                                              toMud,
+                                                              fromMud,
+                                                              closeRequested);
+                mud = socket.get();
+                return socket;
+            });
         QObject::connect(&listener,
                          &ConnectionListener::sig_log,
                          [this](const QString &mod, const QString &msg) {
@@ -122,7 +159,7 @@ struct MumeCore::Impl final
         // The embedding program is the first frontend, so it drives the session: that starts
         // the proxy, which asks for its connection to MUME (HostMudSocket).
         frontend->addPeer(peer);
-        core_timers::runDue();
+        runDue();
     }
 
     ~Impl()
@@ -161,25 +198,28 @@ MumeCore::~MumeCore() = default;
 void MumeCore::connected()
 {
     if (HostMudSocket *const socket = m_impl->mudSocket()) {
+        const mud_origin::Scope scope{MudOrigin{MudCauseEnum::LINK}};
         socket->hostConnected();
     }
-    core_timers::runDue();
+    runDue();
 }
 
 void MumeCore::disconnected()
 {
     if (HostMudSocket *const socket = m_impl->mudSocket()) {
+        const mud_origin::Scope scope{MudOrigin{MudCauseEnum::LINK}};
         socket->hostDisconnected();
     }
-    core_timers::runDue();
+    runDue();
 }
 
 void MumeCore::connectionFailed(const std::string_view reason)
 {
     if (HostMudSocket *const socket = m_impl->mudSocket()) {
+        const mud_origin::Scope scope{MudOrigin{MudCauseEnum::LINK}};
         socket->hostFailed(QString::fromUtf8(reason.data(), static_cast<qsizetype>(reason.size())));
     }
-    core_timers::runDue();
+    runDue();
 }
 
 void MumeCore::feedFromMud(const std::string_view bytes)
@@ -189,12 +229,12 @@ void MumeCore::feedFromMud(const std::string_view bytes)
             socket->hostData(QByteArray(bytes.data(), static_cast<qsizetype>(bytes.size())));
         }
     }
-    core_timers::runDue();
+    runDue();
 }
 
 std::string MumeCore::takeToMud()
 {
-    core_timers::runDue();
+    runDue();
     return std::exchange(m_impl->toMud, {});
 }
 
@@ -209,7 +249,12 @@ void MumeCore::keepFromMud(const bool keep)
 
 std::string MumeCore::takeFromMud()
 {
-    return m_impl->fromMud ? std::exchange(*m_impl->fromMud, {}) : std::string{};
+    return m_impl->fromMud ? std::exchange(m_impl->fromMud->bytes, {}) : std::string{};
+}
+
+int64_t MumeCore::fromMudAt() const
+{
+    return m_impl->fromMud ? m_impl->fromMud->at : 0;
 }
 
 bool MumeCore::takeCloseRequest()
@@ -224,8 +269,11 @@ void MumeCore::sendFromFrontend(const std::string_view name, const std::string_v
         frame.append(' ');
         frame.append(json.data(), static_cast<qsizetype>(json.size()));
     }
-    m_impl->frontend->receiveFrame(m_impl->peer, QString::fromUtf8(frame));
-    core_timers::runDue();
+    {
+        const mud_origin::Scope scope{MudOrigin{MudCauseEnum::FRONTEND}};
+        m_impl->frontend->receiveFrame(m_impl->peer, QString::fromUtf8(frame));
+    }
+    runDue();
 }
 
 void MumeCore::typeLine(const std::string_view line)
@@ -239,12 +287,13 @@ void MumeCore::typeLine(const std::string_view line)
 
 std::vector<MumeCore::Package> MumeCore::takePackages()
 {
-    core_timers::runDue();
+    runDue();
     return m_impl->peer.take();
 }
 
 void MumeCore::tick(const int64_t nowMs)
 {
+    const mud_origin::Scope scope{MudOrigin{MudCauseEnum::TIMER}};
     core_timers::advanceTo(nowMs);
 }
 

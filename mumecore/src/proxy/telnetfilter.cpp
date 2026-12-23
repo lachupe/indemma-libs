@@ -64,7 +64,7 @@ void TelnetLineFilter::fwd(const TelnetDataEnum type)
 
     if (m_callback != nullptr) {
         try {
-            m_callback(TelnetData{m_buffer, type});
+            m_callback(TelnetData{m_buffer, type, m_from, m_to});
         } catch (...) {
             m_buffer.clear();
             throw;
@@ -73,11 +73,18 @@ void TelnetLineFilter::fwd(const TelnetDataEnum type)
     m_buffer.clear();
 }
 
-void TelnetLineFilter::receive(const RawBytes &input, const bool goAhead)
+void TelnetLineFilter::receive(const RawBytes &input, const bool goAhead, const MudPlaces &places)
 {
     using namespace char_consts;
 
+    size_t index = 0;
     for (const char c : input) {
+        const int64_t place = index < places.at.size() ? places.at[index] : -1;
+        ++index;
+        if (m_buffer.isEmpty()) {
+            m_from = place;
+        }
+        m_to = place < 0 ? -1 : place + 1;
         switch (c) {
         case C_BACKSPACE:
             m_buffer += c;
@@ -106,6 +113,7 @@ void TelnetLineFilter::receive(const RawBytes &input, const bool goAhead)
     if (!m_buffer.isEmpty() && goAhead) {
         // This should work fine with utf8 as long as a multibyte codepoints aren't split
         // by an IAC GA.
+        m_to = places.end;
         fwd(TelnetDataEnum::Prompt);
     }
 }

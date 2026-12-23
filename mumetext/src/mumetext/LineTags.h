@@ -129,6 +129,9 @@ struct NODISCARD LineFacts final
     QStringList names;
     LineAboutEnum about = LineAboutEnum::UNKNOWN;
     QString watch;
+    /// The place of its bytes in what MUME sent, over all lines of a joined message; -1 unknown.
+    int64_t from = -1;
+    int64_t to = -1;
 };
 
 /// Communication kinds, from MUME's elements (`<tell>`, `<narrate>`, ...). A `<tell>` to the

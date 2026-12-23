@@ -266,6 +266,7 @@ std::vector<LineFacts> LineTagger::finish(LineFacts facts, const bool commOpen)
                                               : held.plain + QLatin1Char(' ') + facts.plain;
         }
         held.tags.bits |= facts.tags.bits;
+        held.to = facts.to;
         for (const QString &name : facts.names) {
             if (!held.names.contains(name)) {
                 held.names.append(name);

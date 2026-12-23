@@ -63,7 +63,10 @@ public:
     void sendToMud(const TelnetIacBytes &bytes) { virt_sendToMud(bytes); }
     /// What MUME sent, after MCCP and before telnet is read: for a host that shows the stream.
     NODISCARD bool wantsUnpacked() const { return virt_wantsUnpacked(); }
-    void noteUnpacked(const TelnetIacBytes &bytes) { virt_noteUnpacked(bytes); }
+    void noteUnpacked(const TelnetIacBytes &bytes, const int64_t at)
+    {
+        virt_noteUnpacked(bytes, at);
+    }
     NODISCARD bool isConnectedOrConnecting() const { return virt_isConnectedOrConnecting(); }
 
 private:
@@ -71,6 +74,6 @@ private:
     virtual void virt_disconnectFromHost() = 0;
     virtual void virt_sendToMud(const TelnetIacBytes &bytes) = 0;
     NODISCARD virtual bool virt_wantsUnpacked() const { return false; }
-    virtual void virt_noteUnpacked(const TelnetIacBytes &) {}
+    virtual void virt_noteUnpacked(const TelnetIacBytes &, int64_t /*at*/) {}
     NODISCARD virtual bool virt_isConnectedOrConnecting() const = 0;
 };

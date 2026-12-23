@@ -17,13 +17,13 @@ struct NODISCARD MudTelnetOutputs
     virtual ~MudTelnetOutputs();
 
 public:
-    void onAnalyzeMudStream(const RawBytes &bytes, const bool goAhead)
+    void onAnalyzeMudStream(const RawBytes &bytes, const bool goAhead, const MudPlaces &places)
     {
-        virt_onAnalyzeMudStream(bytes, goAhead);
+        virt_onAnalyzeMudStream(bytes, goAhead, places);
     }
     void onSendToSocket(const TelnetIacBytes &bytes) { virt_onSendToSocket(bytes); }
     NODISCARD bool wantsUnpacked() { return virt_wantsUnpacked(); }
-    void onUnpacked(const TelnetIacBytes &bytes) { virt_onUnpacked(bytes); }
+    void onUnpacked(const TelnetIacBytes &bytes, const int64_t at) { virt_onUnpacked(bytes, at); }
     void onRelayEchoMode(const bool echo) { virt_onRelayEchoMode(echo); }
     void onRelayGmcpFromMudToUser(const GmcpMessage &msg) { virt_onRelayGmcpFromMudToUser(msg); }
     void onSendMSSPToUser(const TelnetMsspBytes &bytes) { virt_onSendMSSPToUser(bytes); }
@@ -36,10 +36,10 @@ public:
     void onMumeClientError(const QString &errmsg) { virt_onMumeClientError(errmsg); }
 
 private:
-    virtual void virt_onAnalyzeMudStream(const RawBytes &, bool goAhead) = 0;
+    virtual void virt_onAnalyzeMudStream(const RawBytes &, bool goAhead, const MudPlaces &) = 0;
     virtual void virt_onSendToSocket(const TelnetIacBytes &) = 0;
     NODISCARD virtual bool virt_wantsUnpacked() = 0;
-    virtual void virt_onUnpacked(const TelnetIacBytes &) = 0;
+    virtual void virt_onUnpacked(const TelnetIacBytes &, int64_t at) = 0;
     virtual void virt_onRelayEchoMode(bool) = 0;
     virtual void virt_onRelayGmcpFromMudToUser(const GmcpMessage &) = 0;
     virtual void virt_onSendMSSPToUser(const TelnetMsspBytes &) = 0;
@@ -74,7 +74,7 @@ private:
     void virt_onGmcpEnabled() final;
     void virt_sendRawData(const TelnetIacBytes &data) final;
     NODISCARD bool virt_wantsUnpacked() const final;
-    void virt_receiveUnpacked(const TelnetIacBytes &data) final;
+    void virt_receiveUnpacked(const TelnetIacBytes &data, int64_t at) final;
 
 private:
     void receiveGmcpModule(const GmcpModule &, bool);

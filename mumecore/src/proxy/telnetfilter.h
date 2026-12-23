@@ -5,6 +5,7 @@
 // Author: Marek Krejza <krejza@gmail.com> (Caligor)
 // Author: Nils Schimmelmann <nschimme@gmail.com> (Jahara)
 
+#include "../global/MudOrigin.h"
 #include "../global/macros.h"
 #include "TaggedBytes.h"
 
@@ -16,6 +17,8 @@ struct NODISCARD TelnetData final
 {
     RawBytes line;
     TelnetDataEnum type = TelnetDataEnum::Empty;
+    int64_t from = -1;
+    int64_t to = -1;
 };
 
 class NODISCARD TelnetLineFilter final
@@ -26,6 +29,8 @@ public:
 
 private:
     RawBytes m_buffer;
+    int64_t m_from = -1;
+    int64_t m_to = -1;
     Callback m_callback;
     OptionBackspacesEnum m_reportBackspaces = OptionBackspacesEnum::No;
 
@@ -42,7 +47,7 @@ private:
     void fwd(TelnetDataEnum);
 
 public:
-    void receive(const RawBytes &input, bool goAhead);
+    void receive(const RawBytes &input, bool goAhead, const MudPlaces &places = {});
 };
 
 namespace test {
