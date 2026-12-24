@@ -35,6 +35,11 @@ private Q_SLOTS:
     static void ownCastTest();
     static void ownCastTrackerTest();
     static void bashVariantsTest();
+    static void specialLinesTest();
+    static void kickLinesTest();
+    static void specialLinesSpokenTest();
+    static void rideLinesTest();
+    static void rideLinesSpokenTest();
     static void ownDeathAndConditionTest();
     static void refusedMovesTest();
     static void animalPartsTest();

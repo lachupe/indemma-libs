@@ -92,6 +92,7 @@ GmcpMessage makeCombatEvent(const CombatEvent &event)
     putText(obj, "severity", event.severity);
     putText(obj, "effect", event.effect);
     putText(obj, "detail", event.detail);
+    putText(obj, "direction", event.direction);
     return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_COMBAT_EVENT, toGmcpJson(obj)};
 }
 

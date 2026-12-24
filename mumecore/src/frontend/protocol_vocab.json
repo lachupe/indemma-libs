@@ -726,6 +726,14 @@
    {
     "name": "SKILL",
     "wire": "skill"
+   },
+   {
+    "name": "SPECIAL",
+    "wire": "special"
+   },
+   {
+    "name": "RIDE",
+    "wire": "ride"
    }
   ],
   "CombatPhaseEnum": [

@@ -351,6 +351,8 @@ std::optional<CharRefused> refusedFromCombat(const CombatEvent &event)
         case CombatKindEnum::DEATH:
         case CombatKindEnum::SELF:
         case CombatKindEnum::AFFECT:
+        case CombatKindEnum::SPECIAL:
+        case CombatKindEnum::RIDE:
             break;
         }
     }

@@ -40,7 +40,8 @@ enum class NODISCARD CombatKindEnum : uint8_t {
     /// crossbow loaded again
     REFUSED,
     /// knocked down by a bash, or bashing someone; a bash dodged, which puts the one who
-    /// tried it on the ground instead; and the player getting over being bashed
+    /// tried it on the ground instead; and the player getting over being bashed. A creature's tail
+    /// that knocks somebody down is a bash with detail "tail"
     BASH,
     /// stabbed in the back by somebody who was not visible until then, or stabbing somebody so;
     /// and the backstab's start, its failure and its refusal
@@ -63,7 +64,16 @@ enum class NODISCARD CombatKindEnum : uint8_t {
     /// somebody stepping in to take a fight off somebody else: the actor rescued the target
     RESCUE,
     ASSIST,
-    SKILL
+    SKILL,
+    /// a creature's own attack told in one line that is neither a blow nor a spell: the web a
+    /// spider weaves, a wraith's wind and shriek, a lion's roar, a wolf's howl (and the howl
+    /// heard from another room), a whip. The detail says which: web-start, web, wind, shriek,
+    /// roar, howl, far-howl, whip, tail. The creature is the actor, who it is aimed at the target.
+    SPECIAL,
+    /// somebody getting on or off a mount, told in one line. The detail says which: mount,
+    /// dismount, unseated (the mount fell or died under the rider). The rider is the actor
+    /// ("you" for the player), the mount the target.
+    RIDE
 };
 
 /// A blow stopped by a block or by somebody stepping in to take it is a PARRY, with detail
@@ -118,6 +128,9 @@ struct NODISCARD CombatEvent final
     /// without its article: "vicious bow", "crossbow".
     QString effect;
     QString detail;
+    /// For a sound heard from another room, the way it came from: "north", "south", "east",
+    /// "west", "up", "down".
+    QString direction;
     /// The line as it was recognised, twiddlers and a trailing "[Damage:N]" removed.
     QString text;
     /// Not sent to a frontend. The line is the caster's own view but names no caster ("The

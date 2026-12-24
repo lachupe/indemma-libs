@@ -121,6 +121,15 @@ const QRegularExpression g_atBayFailed{QStringLiteral(
 // ("bites your arm") is a blow of the ordinary kind, so the target may hold no apostrophe.
 const QRegularExpression g_bite{QStringLiteral(
     R"(^(?<a>.+?) (?:(?<q>deeply) )?(?<v>bites|stings) (?:(?<you>you)|(?!your )(?<t>[^']+?))[.!]$)")};
+// A kick names no part, and MUME tells its three ends in a line of their own: "*X* kicks Y, who
+// staggers back from the impact and pain.", "X kicks Y really hard, killing him.", "You kick X to
+// death.", with "You land a kick on X, the force causing him to stagger back." and "X lands a solid
+// kick on you." beside them. A kick that killed has the detail "kill", which only describes the blow: the death itself comes from the DEATH event of the line that tells it.
+const QRegularExpression g_kick{QStringLiteral(
+    R"(^(?:(?<a>.+?) kicks (?<t>.+?)(?:, who staggers back from the impact and pain| really hard, (?<k>killing) (?:him|her|it))|You kick (?<yt>.+?) (?<yk>to) death|You land a kick on (?<lt>.+?), the force causing (?:him|her|it) to stagger back|(?<la>.+?) lands a solid kick on (?<lyou>you))\.$)")};
+// "A troll mother tries a kick at Maren but misses.", "Your kick at *Runvok the Sindarin Elf* misses."
+const QRegularExpression g_kickMiss{QStringLiteral(
+    R"(^(?:(?<a>.+?) tries a kick at (?<t>.+?) but misses|(?<ayou>Your) kick at (?<yt>.+?) misses)\.$)")};
 // A called shot at a gap in the armour; the blow itself follows on a line of its own: "*an Orc*
 // strikes for a weakness in your armour!", "You aim for a gap in *a Hobbit*'s armour!", "You
 // strike for a weakness in a giant termite's chitinous armour!"
@@ -568,6 +577,87 @@ const QRegularExpression g_yourBash{
 // "The cave-worm whips its tail around, sending Beat sprawling!"
 const QRegularExpression g_tailBash{QStringLiteral(
     R"(^(?<a>.+?) whips (?:his|her|its) tail around, sending (?<t>.+?) sprawling!$)")};
+// "The scaly beast slaps its tail at Brannick and sends him sprawling." Tried before g_bash,
+// which would read "The scaly beast slaps its tail at Brannick and" as the one who sends.
+const QRegularExpression g_tailSlap{QStringLiteral(
+    R"(^(?<a>.+?) slaps (?:his|her|its) tail at (?:(?<you>you)|(?<t>.+?)) and sends (?:you|him|her|it|them) sprawling[.!]$)")};
+
+// A creature's own attack that is neither a blow nor a spell, told in one line: the web a spider
+// weaves, the wind a wraith breathes, the howl of a wolf. `detail` is the name the sounds use;
+// the group `you` says the player is the target, `t` names somebody else.
+struct NODISCARD SpecialLine final
+{
+    QRegularExpression pattern;
+    const char *detail;
+};
+
+const SpecialLine g_specials[] = {
+    {QRegularExpression{QStringLiteral(
+         R"(^(?<a>.+?) looks maliciously at (?<you>you) and starts threading webs!$)")},
+     "web-start"},
+    {QRegularExpression{QStringLiteral(
+         R"(^(?<a>.+?) quickly begins to weave a tight, sticky web around (?:(?<you>your)|(?<t>.+?)'s?) body!$)")},
+     "web"},
+    {QRegularExpression{QStringLiteral(R"(^(?<a>.+?) breathes a black and withering wind!$)")},
+     "wind"},
+    {QRegularExpression{QStringLiteral(R"(^(?<a>.+?) utters a piercing shriek\.$)")}, "shriek"},
+    {QRegularExpression{QStringLiteral(
+         R"(^(?<a>.+?) issues a thundering roar as it lands a massive paw on (?:(?<you>you)|(?<t>.+?))!$)")},
+     "roar"},
+    {QRegularExpression{QStringLiteral(
+         R"(^(?<a>.+?) turns (?:his|her|its) muzzle upwards and starts a long, wolfish howl!$)")},
+     "howl"},
+    {QRegularExpression{QStringLiteral(
+         R"(^(?<a>.+?) entangles (?:(?<you>you)|(?<t>.+?)) with (?:his|her|its) great whip, tearing (?:your|his|her|its) flesh!$)")},
+     "whip"},
+    {QRegularExpression{QStringLiteral(
+         R"(^(?<a>.+?) slaps (?:his|her|its) tail around, making the ground tremble\.$)")},
+     "tail"},
+};
+// "You hear the long howl of a wolf from the east." (north, south, west, above, below; some
+// lines are in capitals). Nobody is named; `direction` is the way, as the death cry heard from
+// the next room gives it.
+const QRegularExpression g_farHowl{
+    QStringLiteral(
+        R"(^You hear the long howl of a wolf from (?:the )?(?<d>north|south|east|west|above|below)\.$)"),
+    QRegularExpression::CaseInsensitiveOption};
+// Getting on and off a mount, told by MUME as the one line of the act. `detail` is the name the
+// sounds use: mount, dismount, or unseated (the mount fell or died under its rider). The group
+// `a` names somebody else; a line with none is the player's own. `m` is the mount.
+struct NODISCARD RideLine final
+{
+    QRegularExpression pattern;
+    const char *detail;
+};
+
+const RideLine g_rides[] = {
+    {QRegularExpression{QStringLiteral(
+         R"(^You pick up (?<m>.+?)'s reins,? and start riding (?:him|her|it)\.$)")},
+     "mount"},
+    {QRegularExpression{QStringLiteral(
+         R"(^You grab on to (?<m>.+?)'s fur,? and start riding (?:him|her|it)\.$)")},
+     "mount"},
+    {QRegularExpression{QStringLiteral(R"(^You are now riding (?<m>.+?)\.$)")}, "mount"},
+    {QRegularExpression{QStringLiteral(
+         R"(^(?<a>.+?) picks up (?<m>.+?)'s reins,? and starts riding (?:him|her|it)\.$)")},
+     "mount"},
+    {QRegularExpression{QStringLiteral(
+         R"(^(?<a>.+?) grabs on to (?<m>.+?)'s fur,? and starts riding (?:him|her|it)\.$)")},
+     "mount"},
+    {QRegularExpression{QStringLiteral(
+         R"(^(?<a>.+?) mounts on (?<m>.+?), and begins riding (?:him|her|it)\.$)")},
+     "mount"},
+    {QRegularExpression{QStringLiteral(
+         R"(^You stop riding (?<m>.+?) as (?:he|she|it) falls\.$)")},
+     "unseated"},
+    {QRegularExpression{QStringLiteral(R"(^You stop riding (?<m>.+?)\.$)")}, "dismount"},
+    {QRegularExpression{QStringLiteral(
+         R"(^(?<a>.+?) dismounts from (?<m>.+?) as (?:he|she|it) falls to the ground\.$)")},
+     "unseated"},
+    {QRegularExpression{QStringLiteral(
+         R"(^(?<a>.+?) dismounts from (?<m>.+?), and stops riding (?:him|her|it)\.$)")},
+     "dismount"},
+};
 // A bash that missed floors the one who tried it, whoever tells it: the one who dodged, a
 // bystander, or the one who fell.
 const QRegularExpression g_bashDodged{QStringLiteral(
@@ -1332,6 +1422,16 @@ NODISCARD QString base(const QString &word)
     return word;
 }
 
+/// A direction as the exits name it: "above" is "up", "below" is "down", the compass points as
+/// they are, in lower case.
+NODISCARD QString directionOf(const QString &way)
+{
+    const QString lower = way.toLower();
+    return lower == QStringLiteral("above")   ? QStringLiteral("up")
+           : lower == QStringLiteral("below") ? QStringLiteral("down")
+                                              : lower;
+}
+
 NODISCARD CombatEvent make(const CombatKindEnum kind, const QString &text)
 {
     CombatEvent event;
@@ -1387,6 +1487,41 @@ std::optional<CombatEvent> parseCombatLine(const QString &raw)
         }
         event.effect = m.captured(u"item");
         event.detail = QStringLiteral("shimmer");
+        return event;
+    }
+    for (const SpecialLine &special : g_specials) {
+        if ((m = special.pattern.match(line)).hasMatch()) {
+            CombatEvent event = make(CombatKindEnum::SPECIAL, line);
+            event.actor = who(m.captured(u"a"));
+            if (!m.captured(u"you").isEmpty()) {
+                event.target = QStringLiteral("you");
+            } else if (m.capturedStart(u"t") >= 0) {
+                event.target = who(m.captured(u"t"));
+            }
+            event.detail = QString::fromLatin1(special.detail);
+            return event;
+        }
+    }
+    for (const RideLine &ride : g_rides) {
+        if ((m = ride.pattern.match(line)).hasMatch()) {
+            CombatEvent event = make(CombatKindEnum::RIDE, line);
+            event.actor = m.capturedStart(u"a") >= 0 ? who(m.captured(u"a")) : QStringLiteral("you");
+            event.target = who(m.captured(u"m"));
+            event.detail = QString::fromLatin1(ride.detail);
+            return event;
+        }
+    }
+    if ((m = g_farHowl.match(line)).hasMatch()) {
+        CombatEvent event = make(CombatKindEnum::SPECIAL, line);
+        event.detail = QStringLiteral("far-howl");
+        event.direction = directionOf(m.captured(u"d"));
+        return event;
+    }
+    if ((m = g_tailSlap.match(line)).hasMatch()) {
+        CombatEvent event = make(CombatKindEnum::BASH, line);
+        event.actor = who(m.captured(u"a"));
+        event.target = m.captured(u"you").isEmpty() ? who(m.captured(u"t")) : QStringLiteral("you");
+        event.detail = QStringLiteral("tail");
         return event;
     }
     if ((m = g_defended.match(line)).hasMatch()) {
@@ -1487,6 +1622,39 @@ std::optional<CombatEvent> parseCombatLine(const QString &raw)
                                  QStringLiteral("you"),
                                  who(m.captured(u"t")));
         event.verb = m.captured(u"v");
+        return event;
+    }
+    if ((m = g_kick.match(line)).hasMatch()) {
+        const bool killed = !m.captured(u"k").isEmpty() || !m.captured(u"yk").isEmpty();
+        QString actor;
+        QString target;
+        if (!m.captured(u"a").isEmpty()) {
+            actor = who(m.captured(u"a"));
+            target = who(m.captured(u"t"));
+        } else if (!m.captured(u"yt").isEmpty()) {
+            actor = QStringLiteral("you");
+            target = who(m.captured(u"yt"));
+        } else if (!m.captured(u"lt").isEmpty()) {
+            actor = QStringLiteral("you");
+            target = who(m.captured(u"lt"));
+        } else {
+            actor = who(m.captured(u"la"));
+            target = QStringLiteral("you");
+        }
+        CombatEvent event = blow(BlowOutcomeEnum::HIT, line, actor, target);
+        event.verb = QStringLiteral("kick");
+        if (killed) {
+            event.detail = QStringLiteral("kill");
+        }
+        return event;
+    }
+    if ((m = g_kickMiss.match(line)).hasMatch()) {
+        const bool yours = !m.captured(u"ayou").isEmpty();
+        CombatEvent event = blow(BlowOutcomeEnum::MISS,
+                                 line,
+                                 yours ? QStringLiteral("you") : who(m.captured(u"a")),
+                                 who(m.captured(yours ? u"yt" : u"t")));
+        event.verb = QStringLiteral("kick");
         return event;
     }
     if ((m = g_bite.match(line)).hasMatch()) {
@@ -1730,6 +1898,7 @@ std::optional<CombatEvent> parseCombatLine(const QString &raw)
         CombatEvent event = make(CombatKindEnum::BASH, line);
         event.actor = who(m.captured(u"a"));
         event.target = who(m.captured(u"t"));
+        event.detail = QStringLiteral("tail");
         return event;
     }
     if ((m = g_bashDodged.match(line)).hasMatch() || (m = g_bashEvaded.match(line)).hasMatch()) {
@@ -1847,10 +2016,7 @@ std::optional<CombatEvent> parseCombatLine(const QString &raw)
     }
     if ((m = g_deathCryAway.match(line)).hasMatch()) {
         CombatEvent event = make(CombatKindEnum::DEATH, line);
-        const QString way = m.captured(u"d");
-        event.detail = way == QStringLiteral("above")   ? QStringLiteral("up")
-                       : way == QStringLiteral("below") ? QStringLiteral("down")
-                                                        : way;
+        event.detail = directionOf(m.captured(u"d"));
         return event;
     }
     if (g_victimShocked.match(line).hasMatch()) {
@@ -2089,6 +2255,10 @@ std::string_view to_string_view(const CombatKindEnum kind)
         return "assist";
     case CombatKindEnum::SKILL:
         return "skill";
+    case CombatKindEnum::SPECIAL:
+        return "special";
+    case CombatKindEnum::RIDE:
+        return "ride";
     }
     return "unknown";
 }

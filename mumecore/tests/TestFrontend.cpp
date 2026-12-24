@@ -977,6 +977,37 @@ void TestFrontend::combatEventTest()
     QCOMPARE(dodgedObj["actor"].toString(), QStringLiteral("an ugly forest troll"));
     QCOMPARE(dodgedObj["target"].toString(), QStringLiteral("you"));
 
+    const std::optional<CombatEvent> howl = parseCombatLine(
+        QStringLiteral("You hear the long howl of a wolf from above."));
+    QVERIFY(howl.has_value());
+    QCOMPARE(frontend_messages::makeCombatEvent(*howl).toRawBytes(),
+             QByteArray(R"(MMapper.Combat.Event {"detail":"far-howl","direction":"up",)"
+                        R"("kind":"special","text":"You hear the long howl of a wolf from above."})"));
+    const std::optional<CombatEvent> web = parseCombatLine(QStringLiteral(
+        "A great, dark spider quickly begins to weave a tight, sticky web around your body!"));
+    QVERIFY(web.has_value());
+    const QJsonObject webObj = payloadOf(frontend_messages::makeCombatEvent(*web));
+    QCOMPARE(webObj["kind"].toString(), QStringLiteral("special"));
+    QCOMPARE(webObj["detail"].toString(), QStringLiteral("web"));
+    QCOMPARE(webObj["actor"].toString(), QStringLiteral("A great, dark spider"));
+    QCOMPARE(webObj["target"].toString(), QStringLiteral("you"));
+    QVERIFY(!webObj.contains("direction"));
+
+    const std::optional<CombatEvent> mount = parseCombatLine(
+        QStringLiteral("You pick up a pack horse's reins and start riding him."));
+    QVERIFY(mount.has_value());
+    QCOMPARE(frontend_messages::makeCombatEvent(*mount).toRawBytes(),
+             QByteArray(R"(MMapper.Combat.Event {"actor":"you","detail":"mount","kind":"ride",)"
+                        R"("target":"a pack horse","text":"You pick up a pack horse's reins and start riding him."})"));
+    const std::optional<CombatEvent> unseated = parseCombatLine(
+        QStringLiteral("Halvard dismounts from a pack horse as he falls to the ground."));
+    QVERIFY(unseated.has_value());
+    const QJsonObject unseatedObj = payloadOf(frontend_messages::makeCombatEvent(*unseated));
+    QCOMPARE(unseatedObj["kind"].toString(), QStringLiteral("ride"));
+    QCOMPARE(unseatedObj["detail"].toString(), QStringLiteral("unseated"));
+    QCOMPARE(unseatedObj["actor"].toString(), QStringLiteral("Halvard"));
+    QCOMPARE(unseatedObj["target"].toString(), QStringLiteral("a pack horse"));
+
     // The player's own spell going off has no line of its own: an empty text, no actor words.
     OwnCastTracker tracker;
     tracker.receiveEvent(*parseCombatLine(QStringLiteral("You start to concentrate...")));

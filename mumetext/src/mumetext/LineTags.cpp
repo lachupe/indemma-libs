@@ -181,6 +181,12 @@ void tagCombat(LineFacts &facts, const CombatEvent &event)
     case CombatKindEnum::SKILL:
         facts.tags.insert(LineTagEnum::COMBAT_SKILL);
         break;
+    case CombatKindEnum::SPECIAL:
+        facts.tags.insert(LineTagEnum::COMBAT_SPECIAL);
+        break;
+    case CombatKindEnum::RIDE:
+        facts.tags.insert(LineTagEnum::COMBAT_RIDE);
+        break;
     }
     const bool you = event.actor == QStringLiteral("you") || event.target == QStringLiteral("you")
                      || event.kind == CombatKindEnum::SELF;

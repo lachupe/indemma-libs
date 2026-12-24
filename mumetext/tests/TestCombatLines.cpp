@@ -412,6 +412,343 @@ void TestCombatLines::ownCastTrackerTest()
     QVERIFY(!tracker.receiveTwiddler(QByteArray("/\b")).has_value());
 }
 
+void TestCombatLines::specialLinesTest()
+{
+    struct Case final
+    {
+        const char *line;
+        const char *actor;
+        const char *target;
+        const char *detail;
+    };
+    const Case cases[] = {
+        {"A great, dark spider looks maliciously at you and starts threading webs!",
+         "A great, dark spider",
+         "you",
+         "web-start"},
+        {"A great, dark spider (DEAD) looks maliciously at you and starts threading webs!",
+         "A great, dark spider",
+         "you",
+         "web-start"},
+        {"A great, dark spider quickly begins to weave a tight, sticky web around your body!",
+         "A great, dark spider",
+         "you",
+         "web"},
+        {"A great, dark spider (DEAD) quickly begins to weave a tight, sticky web around your body!",
+         "A great, dark spider",
+         "you",
+         "web"},
+        {"A great, dark spider (DEAD) quickly begins to weave a tight, sticky web around "
+         "Os\xc3\xa1w\xc3\xab's body!",
+         "A great, dark spider",
+         "Os\xc3\xa1w\xc3\xab",
+         "web"},
+        {"An ebon wraith breathes a black and withering wind!", "An ebon wraith", "", "wind"},
+        {"An ebon wraith utters a piercing shriek.", "An ebon wraith", "", "shriek"},
+        {"A cave-lion issues a thundering roar as it lands a massive paw on you!",
+         "A cave-lion",
+         "you",
+         "roar"},
+        {"A cave-lion issues a thundering roar as it lands a massive paw on *X the Orc*!",
+         "A cave-lion",
+         "*X the Orc*",
+         "roar"},
+        {"A cave-lion issues a thundering roar as it lands a massive paw on Yelvrik (H)!",
+         "A cave-lion",
+         "Yelvrik",
+         "roar"},
+        {"A cave-lion issues a thundering roar as it lands a massive paw on *Orsolo the Black "
+         "N\xc3\xbamen\xc3\xb3rean*!",
+         "A cave-lion",
+         "*Orsolo the Black N\xc3\xbamen\xc3\xb3rean*",
+         "roar"},
+        {"A pack leader turns his muzzle upwards and starts a long, wolfish howl!",
+         "A pack leader",
+         "",
+         "howl"},
+        {"A pack leader (KAKS) turns his muzzle upwards and starts a long, wolfish howl!",
+         "A pack leader",
+         "",
+         "howl"},
+        {"A black wolf turns its muzzle upwards and starts a long, wolfish howl!",
+         "A black wolf",
+         "",
+         "howl"},
+        {"A huge, black wolf turns its muzzle upwards and starts a long, wolfish howl!",
+         "A huge, black wolf",
+         "",
+         "howl"},
+        {"The Balrog entangles you with its great whip, tearing your flesh!",
+         "The Balrog",
+         "you",
+         "whip"},
+        {"The scaly beast slaps its tail around, making the ground tremble.",
+         "The scaly beast",
+         "",
+         "tail"},
+    };
+    for (const Case &c : cases) {
+        const CombatEvent e = parsed(c.line);
+        QVERIFY2(e.kind == CombatKindEnum::SPECIAL, c.line);
+        QCOMPARE(e.actor, QString::fromUtf8(c.actor));
+        QCOMPARE(e.target, QString::fromUtf8(c.target));
+        QCOMPARE(e.detail, QString::fromLatin1(c.detail));
+        QVERIFY(e.direction.isEmpty());
+    }
+
+    const std::pair<const char *, const char *> howls[] = {
+        {"You hear the long howl of a wolf from the east.", "east"},
+        {"You hear the long howl of a wolf from the north.", "north"},
+        {"You hear the long howl of a wolf from the south.", "south"},
+        {"You hear the long howl of a wolf from the west.", "west"},
+        {"You hear the long howl of a wolf from the WEST.", "west"},
+        {"You hear the long howl of a wolf from above.", "up"},
+        {"You hear the long howl of a wolf from below.", "down"},
+    };
+    for (const auto &[line, way] : howls) {
+        const CombatEvent e = parsed(line);
+        QCOMPARE(e.kind, CombatKindEnum::SPECIAL);
+        QCOMPARE(e.detail, QString("far-howl"));
+        QCOMPARE(e.direction, QString::fromLatin1(way));
+        QVERIFY(e.actor.isEmpty());
+        QVERIFY(e.target.isEmpty());
+    }
+
+    const CombatEvent youTail = parsed("The scaly beast slaps its tail at you and sends you sprawling.");
+    QCOMPARE(youTail.kind, CombatKindEnum::BASH);
+    QCOMPARE(youTail.actor, QString("The scaly beast"));
+    QCOMPARE(youTail.target, QString("you"));
+    QCOMPARE(youTail.detail, QString("tail"));
+    const CombatEvent otherTail = parsed(
+        "The scaly beast slaps its tail at Brannick and sends him sprawling.");
+    QCOMPARE(otherTail.kind, CombatKindEnum::BASH);
+    QCOMPARE(otherTail.actor, QString("The scaly beast"));
+    QCOMPARE(otherTail.target, QString("Brannick"));
+    QCOMPARE(otherTail.detail, QString("tail"));
+    const CombatEvent labelled = parsed(
+        "The scaly beast (k) slaps its tail at a huge tarantula (tt) and sends her sprawling.");
+    QCOMPARE(labelled.kind, CombatKindEnum::BASH);
+    QCOMPARE(labelled.actor, QString("The scaly beast"));
+    QCOMPARE(labelled.target, QString("a huge tarantula"));
+    QCOMPARE(labelled.detail, QString("tail"));
+    QCOMPARE(parsed("The cave-worm whips its tail around, sending Wixbrand sprawling!").detail,
+             QString("tail"));
+    QVERIFY(parsed("Maric (K) sends a demon wolf sprawling with a powerful bash.").detail.isEmpty());
+
+    QCOMPARE(to_string_view(CombatKindEnum::SPECIAL), std::string_view("special"));
+    LineFacts facts;
+    tagCombat(facts, parsed("An ebon wraith utters a piercing shriek."));
+    QVERIFY(facts.tags.contains(LineTagEnum::COMBAT_SPECIAL));
+    QVERIFY(facts.tags.contains(LineTagEnum::COMBAT));
+}
+
+void TestCombatLines::kickLinesTest()
+{
+    struct Case final
+    {
+        const char *line;
+        BlowOutcomeEnum outcome;
+        const char *actor;
+        const char *target;
+        const char *detail;
+    };
+    const BlowOutcomeEnum hit = BlowOutcomeEnum::HIT;
+    const Case cases[] = {
+        {"You kick *an Elf* to death.", hit, "you", "*an Elf*", "kill"},
+        {"You kick a great, wild boar to death.", hit, "you", "a great, wild boar", "kill"},
+        {"You kick *a noble Half-Elf* (o) to death.", hit, "you", "*a noble Half-Elf*", "kill"},
+        {"You kick *a noble Elf* (dead) to death.", hit, "you", "*a noble Elf*", "kill"},
+        {"You kick *Ketch the Zaugurz Orc* (DEAD) to death.", hit, "you", "*Ketch the Zaugurz Orc*", "kill"},
+        {"Hobart kicks *Wendell the Rohirric Man* really hard, killing him.", hit, "Hobart", "*Wendell the Rohirric Man*", "kill"},
+        {"Pellam (MAT) kicks a dark wraith really hard, killing him.", hit, "Pellam", "a dark wraith", "kill"},
+        {"*Brakka the Zaugurz Orc* kicks Quorvexa really hard, killing her.", hit, "*Brakka the Zaugurz Orc*", "Quorvexa", "kill"},
+        {"Dunmore kicks *Kestrin the Half-Elf*, who staggers back from the impact and pain.", hit, "Dunmore", "*Kestrin the Half-Elf*", ""},
+        {"A troll mother kicks Maren, who staggers back from the impact and pain.", hit, "A troll mother", "Maren", ""},
+        {"Tobbin kicks a mother eagle, who staggers back from the impact and pain.", hit, "Tobbin", "a mother eagle", ""},
+        {"You land a kick on a large troll, the force causing him to stagger back.", hit, "you", "a large troll", ""},
+        {"A troll mother lands a solid kick on you.", hit, "A troll mother", "you", ""},
+        {"A troll mother tries a kick at Maren but misses.", BlowOutcomeEnum::MISS, "A troll mother", "Maren", ""},
+        {"*a Man* tries a kick at Og\xc3\xbalakk (ug) but misses.", BlowOutcomeEnum::MISS, "*a Man*", "Og\xc3\xbalakk", ""},
+        {"Your kick at *Runvok the Sindarin Elf* misses.", BlowOutcomeEnum::MISS, "you", "*Runvok the Sindarin Elf*", ""},
+        {"*Pim the Stoor Hobbit* tries to kick you, but you manage to avoid his foot.", BlowOutcomeEnum::DODGE, "*Pim the Stoor Hobbit*", "you", ""},
+    };
+    for (const Case &c : cases) {
+        const CombatEvent e = parsed(c.line);
+        QVERIFY2(e.kind == CombatKindEnum::BLOW, c.line);
+        QVERIFY2(e.outcome == c.outcome, c.line);
+        QCOMPARE(e.actor, QString::fromUtf8(c.actor));
+        QCOMPARE(e.target, QString::fromUtf8(c.target));
+        QCOMPARE(e.verb, QString("kick"));
+        QCOMPARE(e.detail, QString::fromLatin1(c.detail));
+        QVERIFY(e.part.isEmpty() && e.severity.isEmpty() && e.effect.isEmpty());
+    }
+    for (const char *line :
+         {"Bob says 'You kick the orc to death.'",
+          "Bob tells you 'Hobart kicks Wendell really hard, killing him.'",
+          "Bob narrates 'Dunmore kicks Kestrin, who staggers back from the impact and pain.'",
+          "Bob yells 'A troll mother lands a solid kick on you.'",
+          "Bob says 'You land a kick on a large troll, the force causing him to stagger back.'",
+          "Bob says 'A troll mother tries a kick at Maren but misses.'",
+          "Bob says 'Your kick at Runvok misses.'",
+          "Kick whom?",
+          "A hungry warg has been kicked out of the group!",
+          "You cannot kick someone you aren't fighting!"}) {
+        const std::optional<CombatEvent> e = parseCombatLine(QString::fromUtf8(line));
+        QVERIFY2(!e.has_value(), line);
+    }
+}
+
+void TestCombatLines::specialLinesSpokenTest()
+{
+    for (const char *line :
+         {"Brannock says 'An ebon wraith utters a piercing shriek.'",
+          "Brannock says 'An ebon wraith breathes a black and withering wind!'",
+          "Brannock tells you 'A cave-lion issues a thundering roar as it lands a massive paw on you!'",
+          "Brannock narrates 'A pack leader turns his muzzle upwards and starts a long, wolfish howl!'",
+          "Brannock says 'You hear the long howl of a wolf from the east.'",
+          "Brannock says 'The scaly beast slaps its tail at you and sends you sprawling.'",
+          "Brannock says 'The Balrog entangles you with its great whip, tearing your flesh!'",
+          "Brannock says 'A great, dark spider looks maliciously at you and starts threading webs!'",
+          "Brannock says 'A great, dark spider quickly begins to weave a tight, sticky web around your body!'",
+          "Brannock says 'The scaly beast slaps its tail around, making the ground tremble.'"}) {
+        const std::optional<CombatEvent> e = parseCombatLine(QString::fromUtf8(line));
+        QVERIFY2(!e.has_value(), line);
+    }
+}
+
+void TestCombatLines::rideLinesTest()
+{
+    struct Case final
+    {
+        const char *line;
+        const char *actor;
+        const char *target;
+        const char *detail;
+    };
+    const Case cases[] = {
+        {"You pick up a pack horse's reins and start riding him.", "you", "a pack horse", "mount"},
+        {"You pick up a mountain mule's reins and start riding him.", "you", "a mountain mule", "mount"},
+        {"You pick up a trained horse (minu)'s reins and start riding him.",
+         "you",
+         "a trained horse",
+         "mount"},
+        {"You pick up a warhorse (mine)'s reins and start riding him.", "you", "a warhorse", "mount"},
+        {"You pick up a horse of the Rohirrim's reins and start riding him.",
+         "you",
+         "a horse of the Rohirrim",
+         "mount"},
+        {"You pick up a hungry warg's reins, and start riding it.", "you", "a hungry warg", "mount"},
+        {"You pick up a trained horse (my)'s reins, and start riding him.",
+         "you",
+         "a trained horse",
+         "mount"},
+        {"You grab on to a hungry warg's fur and start riding it.", "you", "a hungry warg", "mount"},
+        {"You grab on to a hungry warg (wa)'s fur and start riding it.",
+         "you",
+         "a hungry warg",
+         "mount"},
+        {"You are now riding a pack horse.", "you", "a pack horse", "mount"},
+        {"*a Man* picks up a warhorse's reins and starts riding him.", "*a Man*", "a warhorse", "mount"},
+        {"Quillan (B) grabs on to a hungry warg's fur and starts riding it.",
+         "Quillan",
+         "a hungry warg",
+         "mount"},
+        {"A citizen mercenary (bob) picks up a pack horse's reins and starts riding him.",
+         "A citizen mercenary",
+         "a pack horse",
+         "mount"},
+        {"*Garrow the Black N\xc3\xbamen\xc3\xb3rean* picks up a pack horse's reins, and starts riding it.",
+         "*Garrow the Black N\xc3\xbamen\xc3\xb3rean*",
+         "a pack horse",
+         "mount"},
+        {"Rusk (fi) mounts on a trained horse, and begins riding him.",
+         "Rusk",
+         "a trained horse",
+         "mount"},
+        {"*a Dwarf* mounts on a dales-pony, and begins riding him.", "*a Dwarf*", "a dales-pony", "mount"},
+        {"You stop riding a pack horse.", "you", "a pack horse", "dismount"},
+        {"You stop riding a trained horse (mine).", "you", "a trained horse", "dismount"},
+        {"You stop riding Gwaihir the Windlord.", "you", "Gwaihir the Windlord", "dismount"},
+        {"You stop riding a dales-pony as he falls.", "you", "a dales-pony", "unseated"},
+        {"You stop riding a horse of the Rohirrim (mine) as he falls.",
+         "you",
+         "a horse of the Rohirrim",
+         "unseated"},
+        {"Ansel dismounts from a trained horse, and stops riding him.",
+         "Ansel",
+         "a trained horse",
+         "dismount"},
+        {"Fennick dismounts from a hungry warg, and stops riding it.",
+         "Fennick",
+         "a hungry warg",
+         "dismount"},
+        {"Harkon (st) dismounts from a horse of the Rohirrim, and stops riding him.",
+         "Harkon",
+         "a horse of the Rohirrim",
+         "dismount"},
+        {"*a Dwarf* dismounts from a mountain mule, and stops riding him.",
+         "*a Dwarf*",
+         "a mountain mule",
+         "dismount"},
+        {"Halvard dismounts from a pack horse as he falls to the ground.",
+         "Halvard",
+         "a pack horse",
+         "unseated"},
+        {"Orlem dismounts from a slavering warg as it falls to the ground.",
+         "Orlem",
+         "a slavering warg",
+         "unseated"},
+    };
+    for (const Case &c : cases) {
+        const CombatEvent e = parsed(c.line);
+        QVERIFY2(e.kind == CombatKindEnum::RIDE, c.line);
+        QCOMPARE(e.actor, QString::fromUtf8(c.actor));
+        QCOMPARE(e.target, QString::fromUtf8(c.target));
+        QCOMPARE(e.detail, QString::fromLatin1(c.detail));
+        QCOMPARE(e.phase, CombatPhaseEnum::NONE);
+    }
+
+    QCOMPARE(to_string_view(CombatKindEnum::RIDE), std::string_view("ride"));
+    LineFacts facts;
+    tagCombat(facts, parsed("You stop riding a pack horse."));
+    QVERIFY(facts.tags.contains(LineTagEnum::COMBAT_RIDE));
+    QVERIFY(facts.tags.contains(LineTagEnum::COMBAT));
+
+    for (const char *line : {"You cannot ride there.",
+                             "You are already riding.",
+                             "What do you want to ride?",
+                             "A pack horse snorts and refuses to let you mount!",
+                             "A slavering warg snarls and refuses to let you mount!",
+                             "A hungry warg is standing here, ridden by you.",
+                             "A horse is standing here, ridden by *an Orc*.",
+                             "ZBLAM! A trained horse (minu) doesn't want you riding him anymore.",
+                             "A pack horse throws you off in panic!",
+                             "A pack horse (bill) stops following you."}) {
+        const std::optional<CombatEvent> e = parseCombatLine(QString::fromUtf8(line));
+        QVERIFY2(!e.has_value() || e->kind != CombatKindEnum::RIDE, line);
+    }
+}
+
+void TestCombatLines::rideLinesSpokenTest()
+{
+    for (const char *line :
+         {"Brannock says 'You pick up a pack horse's reins and start riding him.'",
+          "Brannock says 'Ansel dismounts from a trained horse, and stops riding him.'",
+          "Brannock says 'You stop riding a pack horse.'",
+          "Brannock tells you 'You grab on to a hungry warg's fur and start riding it.'",
+          "Brannock tells you 'Rusk mounts on a trained horse, and begins riding him.'",
+          "Brannock narrates 'Halvard dismounts from a pack horse as he falls to the ground.'",
+          "Brannock narrates 'Tom picks up a warhorse's reins and starts riding him.'",
+          "Brannock yells 'You are now riding a pack horse.'",
+          "Brannock exclaims 'Tom grabs on to a hungry warg's fur and starts riding it.'",
+          "Brannock says to the group 'You stop riding a dales-pony as he falls.'",
+          "[Brannock] You stop riding a pack horse.",
+          "Brannock tells the group 'Ansel dismounts from a trained horse, and stops riding him.'"}) {
+        const std::optional<CombatEvent> e = parseCombatLine(QString::fromUtf8(line));
+        QVERIFY2(!e.has_value() || e->kind != CombatKindEnum::RIDE, line);
+    }
+}
+
 void TestCombatLines::bashVariantsTest()
 {
     const CombatEvent tail = parsed("The cave-worm whips its tail around, sending Beat sprawling!");

@@ -41,6 +41,8 @@
     X(COMBAT_RESCUE, "combat.rescue") \
     X(COMBAT_ASSIST, "combat.assist") \
     X(COMBAT_SKILL, "combat.skill") \
+    X(COMBAT_SPECIAL, "combat.special") \
+    X(COMBAT_RIDE, "combat.ride") \
     X(COMBAT_HIT, "combat.hit") \
     X(COMBAT_PARRY, "combat.parry") \
     X(COMBAT_DODGE, "combat.dodge") \
