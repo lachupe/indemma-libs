@@ -5,7 +5,7 @@
         "echo": true,
         "game": "playing",
         "hidden": 2,
-        "itemCommands": 7,
+        "itemCommands": 8,
         "log": 1,
         "packages": [
             "Account.Reply.prompt",

@@ -30,6 +30,7 @@ private Q_SLOTS:
     static void duplicateContainerTest();
     static void commandObservationTest();
     static void queryAndTimeoutTest();
+    void quaffAndDrawTest();
     void examineStacksTest();
     void ownContainerHeadersTest();
     static void itemEventTest();
