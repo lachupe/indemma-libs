@@ -920,12 +920,6 @@
    "source": "mumetext"
   },
   {
-   "id": "d.k.combat.refused.mana",
-   "kind": "combat.refused.mana",
-   "priority": 3,
-   "source": "mumetext"
-  },
-  {
    "id": "d.k.combat.refused.door",
    "kind": "combat.refused.door",
    "priority": 0,
@@ -11026,6 +11020,7 @@
     "score"
    ],
    "priority": 4,
+   "route": "screen",
    "note": "Flee failed",
    "source": "situation-rules.json"
   },

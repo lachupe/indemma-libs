@@ -132,28 +132,30 @@ NODISCARD QString affectClassOf(const QString &detail)
         || name == u"strength" || name == u"breath of briskness" || name == u"sense life"
         || name == u"shroud" || name == u"detect magic" || name == u"night vision"
         || name == u"detect invisibility" || name == u"detect evil"
-        || name == u"protection from evil" || name == u"watch room") {
+        || name == u"protection from evil" || name == u"watch room" || name == u"shadow-veil") {
         return QStringLiteral("spell");
     }
     if (name == u"battle glory" || name == u"orkish draught" || name == u"miruvor"
         || name == u"antidote" || name == u"blood of sauron" || name == u"second wind"
         || name == u"anger" || name == u"shadow-link" || name == u"spectral health"
         || name == u"heightened senses" || name == u"dark aura" || name == u"haste tea"
-        || name == u"shadow-veil" || name == u"haste") {
+        || name == u"haste") {
         return QStringLiteral("boon");
     }
     if (name == u"tiredness" || name == u"haggardness" || name == u"lethargy"
         || name == u"depression" || name == u"disorientation" || name == u"disease"
         || name == u"chill touch" || name == u"smother" || name == u"winded"
-        || name == u"torpor" || name == u"heavy burden" || name == u"daze") {
+        || name == u"torpor" || name == u"heavy burden" || name == u"daze"
+        || name == u"faded senses" || name == u"faded dark aura"
+        || name == u"haste recovery") {
         return QStringLiteral("trouble");
     }
     if (name == u"poison" || name == u"blindness" || name == u"sleep" || name == u"paralysis"
         || name == u"paralysed" || name == u"entangled" || name == u"bleeding"
-        || name == u"panic") {
+        || name == u"panic" || name == u"blindfolded") {
         return QStringLiteral("condition");
     }
-    if (name == u"hungry" || name == u"thirsty") {
+    if (name == u"hunger" || name == u"thirst" || name == u"hungry" || name == u"thirsty") {
         return QStringLiteral("need");
     }
     if (name == u"wound") {
@@ -205,9 +207,6 @@ QString combatLineKindOf(const CombatEvent &event)
     case CombatKindEnum::REFUSED:
         if (event.detail == u"thrown") {
             return QStringLiteral("combat.refused.thrown");
-        }
-        if (event.detail == u"mana") {
-            return QStringLiteral("combat.refused.mana");
         }
         if (event.detail == u"climb-failed" || event.detail == u"swim-failed"
             || event.detail == u"deep-water") {

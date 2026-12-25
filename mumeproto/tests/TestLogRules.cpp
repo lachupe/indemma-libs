@@ -939,7 +939,10 @@ void TestLogRules::unifiedKindsAndNoLeaksTest()
 
     QCOMPARE(rankParsed(QStringLiteral("Alas, you cannot go that way...")).priority, 0);
     QCOMPARE(rankParsed(QStringLiteral("Wimpy set to: 18")).priority, 0);
-    QCOMPARE(rankParsed(QStringLiteral("You are hungry.")).priority, 0);
+    const LogResult hungry = rankParsed(QStringLiteral("You are hungry."));
+    QCOMPARE(hungry.priority, 0);
+    QVERIFY(hungry.rule != nullptr);
+    QCOMPARE(hungry.rule->id, QStringLiteral("d.k.affect.need"));
     QCOMPARE(rankParsed(QStringLiteral("A rooster crows from the west.")).priority, 0);
     QCOMPARE(rankParsed(QStringLiteral("A hungry warg is dead! R.I.P.")).priority, 0);
     QCOMPARE(rankParsed(QStringLiteral("Woden begins some strange incantations..."),
@@ -963,6 +966,21 @@ void TestLogRules::unifiedKindsAndNoLeaksTest()
                                 {QStringLiteral("quiet"), QStringLiteral("items")},
                                 "other");
     QCOMPARE(rules.classify(quietItems, calm).priority, 0);
+
+    QVERIFY(rules
+                .setRule(QJsonObject{{"text", "<worn on body> a blue shirt (used)"},
+                                     {"priority", 5}},
+                         QString{})
+                .ok);
+    QCOMPARE(rules.classify(quietItems, calm).priority, 5);
+
+    LogRuleSet regexEdge;
+    QVERIFY(regexEdge.loadDefaults(R"({"version":1,"rules":[
+      {"id":"r.cls","regex":"foo[]|bar]|baz","priority":5},
+      {"id":"r.ci","regex":"alpha|(?i)Beta","priority":6}
+    ]})"));
+    QCOMPARE(regexEdge.classify(lineOf("foo]"), calm).priority, 5);
+    QCOMPARE(regexEdge.classify(lineOf("BETA"), calm).priority, 6);
 }
 
 void TestLogRules::roomTagsTest()

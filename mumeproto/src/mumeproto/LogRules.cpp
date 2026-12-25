@@ -207,6 +207,12 @@ NODISCARD std::vector<QString> regexAnyLiterals(const QString &re,
         if (c == QLatin1Char('[')) {
             inClass = true;
             current += c;
+            if (i + 1 < size && body.at(i + 1) == QLatin1Char('^')) {
+                current += body.at(++i);
+            }
+            if (i + 1 < size && body.at(i + 1) == QLatin1Char(']')) {
+                current += body.at(++i);
+            }
             continue;
         }
         if (c == QLatin1Char('(')) {
@@ -235,7 +241,7 @@ NODISCARD std::vector<QString> regexAnyLiterals(const QString &re,
     for (const QString &branch : branches) {
         Qt::CaseSensitivity branchCase = caseSensitivity;
         const QString lit = regexLiteral(branch, branchCase);
-        if (lit.size() < 3) {
+        if (branchCase != caseSensitivity || lit.size() < 3) {
             return {};
         }
         literals.push_back(lit);

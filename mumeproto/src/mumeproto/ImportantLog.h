@@ -65,6 +65,7 @@ private:
     {
         QString plain;
         LineTagSet tags;
+        QString kind;
         QStringList names;
         int priority = LogRuleSet::UNKNOWN_PRIORITY;
         QString route;

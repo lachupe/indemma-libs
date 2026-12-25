@@ -131,7 +131,8 @@ void ImportantLog::receiveFacts(const LineFacts &facts)
     const QString ruleId = result.rule != nullptr ? result.rule->id : QString{};
     ++m_seq;
 
-    m_recent.push_back(Ranked{facts.plain, facts.tags, facts.names, result.priority, route, ruleId});
+    m_recent.push_back(
+        Ranked{facts.plain, facts.tags, facts.kind, facts.names, result.priority, route, ruleId});
     while (m_recent.size() > KEPT_LINES) {
         m_recent.pop_front();
     }
@@ -403,6 +404,7 @@ ImportantLog::Reply ImportantLog::handle(const GmcpMessage &msg, const bool driv
             line.plain = sample.trimmed();
             if (const Ranked *ranked = findRecent(sample)) {
                 line.tags = ranked->tags;
+                line.kind = ranked->kind;
             }
             samplePriority = m_rules.classify(line, context()).priority;
         }
