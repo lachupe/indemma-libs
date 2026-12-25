@@ -176,6 +176,7 @@ private:
     /// The subnegotiation being read passed MAX_SUBNEG_BYTES; it is dropped at its IAC SE.
     bool m_subnegOverflow = false;
     static constexpr qsizetype MAX_SUBNEG_BYTES = 4 * 1024 * 1024;
+    static constexpr int MAX_INFLATE_BYTES = 4 * 1024 * 1024;
     bool m_debug = false;
     /// While the unpacked bytes are wanted: how many were read, where the telnet sequence being
     /// read began, and the places of the text collected.

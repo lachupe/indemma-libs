@@ -1060,7 +1060,11 @@ void AbstractTelnet::onReadInternal2(AppendBuffer &cleanData, const uint8_t c)
         // seq. of two IACs
         if (c == TN_IAC) {
             state = TelnetStateEnum::SUBNEG;
-            subnegBuffer.append(c);
+            if (subnegBuffer.size() < MAX_SUBNEG_BYTES) {
+                subnegBuffer.append(c);
+            } else {
+                m_subnegOverflow = true;
+            }
             commandBuffer.clear();
         }
         // IAC DO/DONT/WILL/WONT
@@ -1082,6 +1086,7 @@ void AbstractTelnet::onReadInternal2(AppendBuffer &cleanData, const uint8_t c)
         // IAC SB within IAC SB - error - ignored
         else if (c == TN_SB) {
             state = TelnetStateEnum::NORMAL;
+            m_subnegOverflow = false;
             commandBuffer.clear();
             subnegBuffer.clear();
         }
@@ -1124,6 +1129,7 @@ int AbstractTelnet::onReadInternalInflate(const char *const data,
     auto &stream = deref(m_zstream_pimpl).zstream;
     stream.avail_in = static_cast<uint32_t>(length);
     stream.next_in = reinterpret_cast<const Bytef *>(data);
+    int totalOut = 0;
 
     /* decompress until deflate stream ends */
     do {
@@ -1155,6 +1161,11 @@ int AbstractTelnet::onReadInternalInflate(const char *const data,
         }
 
         const int outLen = CHUNK - static_cast<int>(stream.avail_out);
+        totalOut += outLen;
+        if (totalOut > MAX_INFLATE_BYTES) {
+            abandonCompression("MCCP2 stream over the size cap");
+            return 0;
+        }
         if (unpacked != nullptr) {
             unpacked->append(out, outLen);
         }

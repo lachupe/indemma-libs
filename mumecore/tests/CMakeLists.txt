@@ -224,3 +224,18 @@ set_target_properties(
   COMPILE_FLAGS "${WARNING_FLAGS}"
 )
 add_test(NAME TestNetRobust COMMAND TestNetRobust)
+
+add_executable(FuzzCoreInput FuzzCoreInput.cpp)
+target_link_libraries(FuzzCoreInput mumecore Qt6::Core)
+if(WITH_ZLIB)
+    target_include_directories(FuzzCoreInput SYSTEM PRIVATE ${ZLIB_INCLUDE_DIRS})
+    target_link_libraries(FuzzCoreInput ${ZLIB_LIBRARIES})
+endif()
+set_target_properties(
+  FuzzCoreInput PROPERTIES
+  CXX_STANDARD 20
+  CXX_STANDARD_REQUIRED ON
+  CXX_EXTENSIONS OFF
+  COMPILE_FLAGS "${WARNING_FLAGS}"
+)
+add_test(NAME FuzzCoreInput COMMAND FuzzCoreInput)
