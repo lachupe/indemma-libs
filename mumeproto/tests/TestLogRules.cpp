@@ -967,6 +967,27 @@ void TestLogRules::unifiedKindsAndNoLeaksTest()
                                 "other");
     QCOMPARE(rules.classify(quietItems, calm).priority, 0);
 
+    LogLine weatherLine = lineOf("The moon disappears beyond the western horizon.",
+                                 {QStringLiteral("weather")});
+    QCOMPARE(rules.classify(weatherLine, calm).priority, 0);
+
+    LogContext trollCtx;
+    trollCtx.race = QStringLiteral("troll");
+    LogLine trollSun = lineOf("The sun rises in the east.", {QStringLiteral("weather")});
+    QCOMPARE(rules.classify(trollSun, trollCtx).priority, 4);
+
+    LogLine keeperTell = lineOf("The innkeeper tells you 'It will cost you 20 copper pennies per day.'",
+                                {QStringLiteral("comm"), QStringLiteral("comm.tell"), QStringLiteral("inn")});
+    keeperTell.kind = QStringLiteral("inn.keeper_tell");
+    QCOMPARE(rules.classify(keeperTell, calm).priority, 0);
+
+    QCOMPARE(rankParsed(QStringLiteral("An experienced Dúnadan officer opens the irongate.")).priority,
+             0);
+    QCOMPARE(rankParsed(QStringLiteral("An experienced Dúnadan officer closes the irongate.")).priority,
+             3);
+    QCOMPARE(rankParsed(QStringLiteral("Unread messages:")).priority, 0);
+    QCOMPARE(rankParsed(QStringLiteral("Tundur the Lamplighter lights a street-lamp.")).priority, 0);
+
     QVERIFY(rules
                 .setRule(QJsonObject{{"text", "<worn on body> a blue shirt (used)"},
                                      {"priority", 5}},

@@ -814,6 +814,10 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
     bool commOpen = false;
     if (wantsFacts) {
         tagElements(facts, elements);
+        if (keeper) {
+            facts.tags.insert(LineTagEnum::INN);
+            facts.kind = QStringLiteral("inn.keeper_tell");
+        }
         facts.text = m_lineToUser;
         facts.plain = chunk.plain.trimmed();
         facts.from = data.from;

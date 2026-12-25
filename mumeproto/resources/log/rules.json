@@ -307,6 +307,14 @@
    "source": "section 37"
   },
   {
+   "id": "d.tag.weather",
+   "tags": [
+    "weather"
+   ],
+   "priority": 0,
+   "source": "section 37"
+  },
+  {
    "id": "d.tag.combat.flee.you",
    "tags": [
     "combat.flee"
@@ -436,6 +444,12 @@
   {
    "id": "d.k.login.banner",
    "kind": "login.banner",
+   "priority": 0,
+   "source": "mumetext"
+  },
+  {
+   "id": "d.k.inn.keeper_tell",
+   "kind": "inn.keeper_tell",
    "priority": 0,
    "source": "mumetext"
   },
@@ -1013,7 +1027,12 @@
    "id": "d.ok.rooster",
    "text": "A rooster crows <O>.",
    "priority": 0,
-   "source": "plain reply"
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
   },
   {
    "id": "d.ok.rooster2",
@@ -1037,19 +1056,34 @@
    "id": "d.ok.cant_find",
    "text": "You can't find any <O>.",
    "priority": 0,
-   "source": "plain reply"
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
   },
   {
    "id": "d.ok.remount",
    "text": "You find and remount <O>, and begin to ride again.",
    "priority": 0,
-   "source": "plain reply"
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
   },
   {
    "id": "d.ok.wimpy",
    "text": "Wimpy set to: <#>",
    "priority": 0,
-   "source": "plain reply"
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
   },
   {
    "id": "d.ok.wimpy_off",
@@ -1073,7 +1107,12 @@
    "id": "d.ok.door_closed",
    "text": "The <O> seems to be closed.",
    "priority": 0,
-   "source": "plain reply"
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
   },
   {
    "id": "d.ok.cant_ride",
@@ -1085,13 +1124,23 @@
    "id": "d.ok.stop_riding",
    "text": "You stop riding <O>.",
    "priority": 0,
-   "source": "plain reply"
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
   },
   {
    "id": "d.ok.start_riding",
    "text": "You pick up <O>'s reins and start riding <O>.",
    "priority": 0,
-   "source": "plain reply"
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
   },
   {
    "id": "d.ok.fighting_life",
@@ -1109,7 +1158,12 @@
    "id": "d.ok.assist_fail",
    "text": "Alas! You failed to reach <O> through the melee.",
    "priority": 0,
-   "source": "plain reply"
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
   },
   {
    "id": "d.ok.shadow_whisper",
@@ -1121,13 +1175,334 @@
    "id": "d.ok.stops_following",
    "text": "<N> stops following <N>.",
    "priority": 0,
-   "source": "plain reply"
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
   },
   {
    "id": "d.ok.you_stop_following",
    "text": "You stop following <N>.",
    "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
+  },
+  {
+   "id": "d.ok.news_unread",
+   "text": "Unread messages:",
+   "priority": 0,
    "source": "plain reply"
+  },
+  {
+   "id": "d.ok.news_arda",
+   "text": "News of Arda <#>",
+   "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
+  },
+  {
+   "id": "d.ok.news_look_board",
+   "text": "Use \"look board\" to see a list of messages you have not read yet.",
+   "priority": 0,
+   "source": "plain reply"
+  },
+  {
+   "id": "d.ok.news_msg",
+   "text": "Message <#> : <O>",
+   "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
+  },
+  {
+   "id": "d.ok.news_edited",
+   "text": "Edited on <O>",
+   "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
+  },
+  {
+   "id": "d.ok.news_board",
+   "text": "News board - <#> messages <O>",
+   "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
+  },
+  {
+   "id": "d.ok.chess_cols",
+   "text": "a  b  c  d  e  f  g  h",
+   "priority": 0,
+   "source": "plain reply"
+  },
+  {
+   "id": "d.ok.box_bar",
+   "text": "│*│",
+   "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
+  },
+  {
+   "id": "d.ok.box_top",
+   "text": "╭*╮",
+   "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
+  },
+  {
+   "id": "d.ok.box_bot",
+   "text": "╰*╯",
+   "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
+  },
+  {
+   "id": "d.ok.box_rule",
+   "text": "───*",
+   "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
+  },
+  {
+   "id": "d.ok.whois_male",
+   "text": "<N> is a male <O>.",
+   "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
+  },
+  {
+   "id": "d.ok.whois_female",
+   "text": "<N> is a female <O>.",
+   "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
+  },
+  {
+   "id": "d.ok.whois_login_m",
+   "text": "He last logged in <O>",
+   "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
+  },
+  {
+   "id": "d.ok.whois_login_f",
+   "text": "She last logged in <O>",
+   "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
+  },
+  {
+   "id": "d.ok.whois_age_m",
+   "text": "He is <#> years, <O>",
+   "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
+  },
+  {
+   "id": "d.ok.whois_age_f",
+   "text": "She is <#> years, <O>",
+   "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
+  },
+  {
+   "id": "d.ok.whois_welcome_m",
+   "text": "He is welcome in <O>",
+   "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
+  },
+  {
+   "id": "d.ok.whois_welcome_f",
+   "text": "She is welcome in <O>",
+   "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
+  },
+  {
+   "id": "d.ok.whois_eq_m",
+   "text": "His equipment weighs <O>",
+   "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
+  },
+  {
+   "id": "d.ok.whois_eq_f",
+   "text": "Her equipment weighs <O>",
+   "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
+  },
+  {
+   "id": "d.ok.whois_reroll_m",
+   "text": "He will be able to get a full reroll <O>",
+   "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
+  },
+  {
+   "id": "d.ok.whois_reroll_f",
+   "text": "She will be able to get a full reroll <O>",
+   "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
+  },
+  {
+   "id": "d.ok.whois_lim_m",
+   "text": "He can get a limited reroll now.",
+   "priority": 0,
+   "source": "plain reply"
+  },
+  {
+   "id": "d.ok.whois_lim_f",
+   "text": "She can get a limited reroll now.",
+   "priority": 0,
+   "source": "plain reply"
+  },
+  {
+   "id": "d.ok.whois_reset_m",
+   "text": "He can get a <O> reset now.",
+   "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
+  },
+  {
+   "id": "d.ok.whois_reset_f",
+   "text": "She can get a <O> reset now.",
+   "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
+  },
+  {
+   "id": "d.ok.lamplighter",
+   "text": "<N> lights a street-lamp.",
+   "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
+  },
+  {
+   "id": "d.ok.looks_over",
+   "text": "<N> looks you over.",
+   "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
+  },
+  {
+   "id": "d.ok.good_job",
+   "text": "Good job!",
+   "priority": 0,
+   "source": "plain reply"
+  },
+  {
+   "id": "d.ok.door_opened",
+   "text": "<N> opens the <O>.",
+   "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
   },
   {
    "id": "d.t.g0005",
@@ -2006,18 +2381,6 @@
    "note": "shudder variant"
   },
   {
-   "id": "d.t.g1497",
-   "text": "<N> closes <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "someone closes a door"
-  },
-  {
    "id": "d.t.g1505",
    "text": "The door closes quietly.",
    "notTags": [
@@ -2102,18 +2465,6 @@
    "note": "follow noise"
   },
   {
-   "id": "d.t.g1544",
-   "text": "Morthan <N> closes <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "someone closes door"
-  },
-  {
    "id": "d.t.g1547",
    "text": "<N> the <N> locks <O>.",
    "notTags": [
@@ -2124,18 +2475,6 @@
    "priority": 0,
    "source": "triage",
    "note": "someone locks door"
-  },
-  {
-   "id": "d.t.g1548",
-   "text": "<N> the <N> closes <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "someone closes door"
   },
   {
    "id": "d.t.g1549",
@@ -2244,18 +2583,6 @@
    "priority": 0,
    "source": "triage",
    "note": "mob disappears, kill"
-  },
-  {
-   "id": "d.t.g1669",
-   "text": "An experienced <N> officer closes <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "officer closes gate"
   },
   {
    "id": "d.t.g1674",
@@ -2618,18 +2945,6 @@
    "note": "lock picking nearby"
   },
   {
-   "id": "d.t.g1878",
-   "text": "A <N> tower-guard closes <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "tower-guard closes"
-  },
-  {
    "id": "d.t.g1879",
    "text": "A wight bodyguard disappears into nothing.",
    "notTags": [
@@ -2894,18 +3209,6 @@
    "note": "unlocks"
   },
   {
-   "id": "d.t.g2123",
-   "text": "<N>.n closes <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "closes"
-  },
-  {
    "id": "d.t.g2136",
    "text": "An elite D.nadan soldier locks <O>.",
    "notTags": [
@@ -3072,18 +3375,6 @@
    "priority": 0,
    "source": "triage",
    "note": "locks gate"
-  },
-  {
-   "id": "d.t.g2302",
-   "text": "A brown-skinned <N> closes <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "closes"
   },
   {
    "id": "d.t.g2309",
@@ -3372,18 +3663,6 @@
    "priority": 0,
    "source": "triage",
    "note": "kill message"
-  },
-  {
-   "id": "d.t.g2532",
-   "text": "<N> r closes <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "closes"
   },
   {
    "id": "d.t.g2535",
@@ -3686,18 +3965,6 @@
    "note": "rallying soldiers"
   },
   {
-   "id": "d.t.g2691",
-   "text": "A <N> warrior closes <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "closes"
-  },
-  {
    "id": "d.t.g2693",
    "text": "A brown-skinned <N> locks <O>.",
    "notTags": [
@@ -3708,18 +3975,6 @@
    "priority": 0,
    "source": "triage",
    "note": "locks"
-  },
-  {
-   "id": "d.t.g2700",
-   "text": "An <N> orc-guard closes <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "closes"
   },
   {
    "id": "d.t.g2701",
@@ -5016,18 +5271,6 @@
    "priority": 0,
    "source": "triage",
    "note": "enemy battle cry"
-  },
-  {
-   "id": "d.t.g3687",
-   "text": "A <N> outrider closes <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "closes"
   },
   {
    "id": "d.t.g3688",
@@ -8022,7 +8265,7 @@
   },
   {
    "id": "d.s.door_closed_by",
-   "regex": "\\S+ (?:closes|opens) the",
+   "regex": "\\S+ closes the",
    "notTags": [
     "comm",
     "room",
