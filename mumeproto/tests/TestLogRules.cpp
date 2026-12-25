@@ -895,6 +895,76 @@ void TestLogRules::reportedCombatLinesTest()
     QVERIFY2(wrong.isEmpty(), qPrintable(wrong.join(u'\n')));
 }
 
+void TestLogRules::unifiedKindsAndNoLeaksTest()
+{
+    QFile file{QStringLiteral(MMAPPER_LOG_RULES_JSON)};
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    LogRuleSet rules;
+    QVERIFY(rules.loadDefaults(file.readAll()));
+    QCOMPARE(rules.toRulesJson()["inactive"].toArray().size(), 0);
+
+    const LogContext calm;
+    const auto rankParsed = [&rules, &calm](const QString &raw, const QString &aboutOverride = {}) {
+        Tagging tagging;
+        tagging.line(raw);
+        LogLine line;
+        line.plain = tagging.records.back().plain;
+        line.tags = tagging.records.back().tags;
+        line.kind = tagging.records.back().kind;
+        line.about = !aboutOverride.isEmpty()
+                         ? aboutOverride
+                         : (tagging.records.back().about == LineAboutEnum::YOU
+                                ? QStringLiteral("you")
+                                : QStringLiteral("other"));
+        return rules.classify(line, calm);
+    };
+
+    QVERIFY(rankParsed(QStringLiteral("You feel less protected.")).priority >= 3);
+    QVERIFY(rankParsed(QStringLiteral("The light of Aman fades away from you.")).priority >= 3);
+    QVERIFY(rankParsed(QStringLiteral("You are paralyzed!")).priority >= 3);
+    QVERIFY(rankParsed(QStringLiteral("You feel yourself exposed.")).priority >= 3);
+    QVERIFY(rankParsed(QStringLiteral("The detect invisible wears off.")).priority >= 3);
+    QVERIFY(rankParsed(QStringLiteral("An orc sends you sprawling with a powerful bash.")).priority
+            >= 3);
+    QVERIFY(rankParsed(QStringLiteral(
+                           "An orc's fireball completely envelops you, causing infernal pain."))
+                .priority
+            >= 3);
+    QVERIFY(rankParsed(QStringLiteral("The light of your torch is becoming faint...")).priority
+            >= 3);
+
+    const LogResult fled = rankParsed(QStringLiteral("You flee head over heels."));
+    QCOMPARE(fled.priority, 4);
+    QCOMPARE(fled.route, LogRouteEnum::SCREEN);
+
+    QCOMPARE(rankParsed(QStringLiteral("Alas, you cannot go that way...")).priority, 0);
+    QCOMPARE(rankParsed(QStringLiteral("Wimpy set to: 18")).priority, 0);
+    QCOMPARE(rankParsed(QStringLiteral("You are hungry.")).priority, 0);
+    QCOMPARE(rankParsed(QStringLiteral("A rooster crows from the west.")).priority, 0);
+    QCOMPARE(rankParsed(QStringLiteral("A hungry warg is dead! R.I.P.")).priority, 0);
+    QCOMPARE(rankParsed(QStringLiteral("Woden begins some strange incantations..."),
+                        QStringLiteral("group"))
+                 .priority,
+             0);
+    QVERIFY(rankParsed(QStringLiteral("An orc begins some strange incantations..."),
+                       QStringLiteral("other"))
+                .priority
+            >= 3);
+
+    LogLine roomWolf = lineOf("A grey wolf is here, snarling aggressively.",
+                              {QStringLiteral("room")});
+    QCOMPARE(rules.classify(roomWolf, calm).priority, 0);
+
+    LogLine statHp = lineOf("127/430 hits, 21/55 mana, and 157/160 moves.",
+                            {QStringLiteral("stat")});
+    QCOMPARE(rules.classify(statHp, calm).priority, 0);
+
+    LogLine quietItems = lineOf("<worn on body>       a blue shirt (used)",
+                                {QStringLiteral("quiet"), QStringLiteral("items")},
+                                "other");
+    QCOMPARE(rules.classify(quietItems, calm).priority, 0);
+}
+
 void TestLogRules::roomTagsTest()
 {
     Tagging t;

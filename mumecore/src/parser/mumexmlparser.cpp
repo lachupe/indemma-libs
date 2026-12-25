@@ -503,6 +503,12 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                 facts.tags.insert(LineTagEnum::LOGIN);
             }
         }
+        if (isLoginBannerLine(plain)) {
+            facts.tags.insert(LineTagEnum::LOGIN);
+            if (facts.kind.isEmpty()) {
+                facts.kind = QStringLiteral("login.banner");
+            }
+        }
         // A rent, camp rent or quit, or MUME's menu: the character has left the game with the
         // connection still open, which nothing in GMCP says. Prompts too, for "Account> ".
         if (const auto gameState = parseGameStateLine(plain)) {
@@ -557,6 +563,7 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                 }
                 if (const auto need = parseNeedLine(plain)) {
                     m_observer.observeCharNeedLine(*need);
+                    facts.kind = QStringLiteral("affect.need");
                 }
                 if (auto refused = refusalOfLine(plain, combatLine)) {
                     if (refused->action == QStringLiteral("move")) {

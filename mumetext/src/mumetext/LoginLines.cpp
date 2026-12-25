@@ -74,6 +74,46 @@ QString parseLoginRefusalLine(const QString &line)
     return QString{};
 }
 
+bool isLoginBannerLine(const QString &line)
+{
+    const QString t = line.trimmed();
+    if (t.isEmpty()) {
+        return false;
+    }
+    if (t.startsWith(u"***  MUME") || t == u"In progress at FIRE"
+        || t == u"(Free Internet Roleplay Experiences)"
+        || t.startsWith(u"Hosted at HEIG-VD")
+        || t.startsWith(u"Adapted from J.R.R. Tolkien")
+        || t.startsWith(u"maintained by CryHavoc")
+        || t.startsWith(u"Original code DikuMUD")
+        || t.startsWith(u"S. Hammer, T. Madsen")
+        || t.startsWith(u"If you have never played MUME")
+        || t == u"or ? for help."
+        || t.startsWith(u"MUME: Multi-Users in Middle-earth")
+        || t.startsWith(u"Type \"news next\"")
+        || t.startsWith(u"Welcome to the land of Middle-earth")
+        || t == u"Never forget! Try to role-play..."
+        || t.startsWith(u"Your default tongue is ")
+        || t.startsWith(u"MUME has a community Discord")
+        || t == u"Free rent."
+        || t.startsWith(u"Last login ")
+        || t.startsWith(u"You shake off your daze")) {
+        return true;
+    }
+    if (t == u"~~~" || t.startsWith(u"~~ ") || t.startsWith(u"----|_----|")
+        || t.startsWith(u"_ _ _/\\") || t.startsWith(u"]-I-I--I-I-[")
+        || t.startsWith(u"\\_`   '__/") || t.startsWith(u"[&] `__")
+        || t.startsWith(u"|__   ,|") || t.startsWith(u"___| ___ ,|__")
+        || t.startsWith(u"I_I__I_I__I_I") || t.startsWith(u"\\-\\--|-|--/-/")
+        || t.startsWith(u"|[] `    '|_") || t.startsWith(u"/ \\  [] ` .|")
+        || t.startsWith(u"<===>") || t.startsWith(u"| []|` ` []")
+        || t.startsWith(u"\\T/    1--") || t.startsWith(u"__/|' v .")
+        || t.startsWith(u"..   . ")) {
+        return true;
+    }
+    return false;
+}
+
 std::optional<LoginPrompt> LoginLinesTracker::receiveLine(const QString &line)
 {
     const QString text = line.trimmed();

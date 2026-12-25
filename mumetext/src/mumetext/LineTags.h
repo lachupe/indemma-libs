@@ -126,6 +126,7 @@ struct NODISCARD LineFacts final
     /// Colour removed, trimmed; the lines of a joined message are joined by a space.
     QString plain;
     LineTagSet tags;
+    QString kind;
     /// The names the readers found in it: a blow's actor and target, a speaker. "you" is never
     /// one of them.
     QStringList names;
@@ -143,6 +144,7 @@ NODISCARD std::optional<LineTagEnum> commTagOf(const XmlElement &element);
 /// The tags of a fight's event: `combat`, `combat.<kind>` and, for a blow, `combat.<outcome>`;
 /// its actor and target go into the names, "you" into `about`.
 void tagCombat(LineFacts &facts, const CombatEvent &event);
+NODISCARD QString combatLineKindOf(const CombatEvent &event);
 
 /// The tag of a line the item tracker claimed (`items`), and whose listing it was: the player's
 /// own ("you", every container included) goes into `about`, someone else's name into the names,

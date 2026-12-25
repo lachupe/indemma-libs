@@ -3,6 +3,7 @@
 
 #include "LineTags.h"
 
+#include "CharAffects.h"
 #include "LineText.h"
 
 #include <array>
@@ -122,6 +123,190 @@ std::optional<LineTagEnum> commTagOf(const XmlElement &element)
     return std::nullopt;
 }
 
+namespace {
+
+NODISCARD QString affectClassOf(const QString &detail)
+{
+    const QString name = charAffectName(detail);
+    if (name == u"armour" || name == u"shield" || name == u"sanctuary" || name == u"bless"
+        || name == u"strength" || name == u"breath of briskness" || name == u"sense life"
+        || name == u"shroud" || name == u"detect magic" || name == u"night vision"
+        || name == u"detect invisibility" || name == u"detect evil"
+        || name == u"protection from evil" || name == u"watch room") {
+        return QStringLiteral("spell");
+    }
+    if (name == u"battle glory" || name == u"orkish draught" || name == u"miruvor"
+        || name == u"antidote" || name == u"blood of sauron" || name == u"second wind"
+        || name == u"anger" || name == u"shadow-link" || name == u"spectral health"
+        || name == u"heightened senses" || name == u"dark aura" || name == u"haste tea"
+        || name == u"shadow-veil" || name == u"haste") {
+        return QStringLiteral("boon");
+    }
+    if (name == u"tiredness" || name == u"haggardness" || name == u"lethargy"
+        || name == u"depression" || name == u"disorientation" || name == u"disease"
+        || name == u"chill touch" || name == u"smother" || name == u"winded"
+        || name == u"torpor" || name == u"heavy burden" || name == u"daze") {
+        return QStringLiteral("trouble");
+    }
+    if (name == u"poison" || name == u"blindness" || name == u"sleep" || name == u"paralysis"
+        || name == u"paralysed" || name == u"entangled" || name == u"bleeding"
+        || name == u"panic") {
+        return QStringLiteral("condition");
+    }
+    if (name == u"hungry" || name == u"thirsty") {
+        return QStringLiteral("need");
+    }
+    if (name == u"wound") {
+        return QStringLiteral("wound");
+    }
+    if (name == u"heal") {
+        return QStringLiteral("heal");
+    }
+    return QStringLiteral("other");
+}
+
+NODISCARD QString affectPhaseOf(const CombatPhaseEnum phase)
+{
+    switch (phase) {
+    case CombatPhaseEnum::UP:
+        return QStringLiteral("got");
+    case CombatPhaseEnum::REFRESH:
+        return QStringLiteral("refreshed");
+    case CombatPhaseEnum::DOWN:
+        return QStringLiteral("lost");
+    default:
+        return QStringLiteral("got");
+    }
+}
+
+} // namespace
+
+QString combatLineKindOf(const CombatEvent &event)
+{
+    switch (event.kind) {
+    case CombatKindEnum::BLOW:
+        if (event.effect == u"shatter" && event.target == u"you") {
+            return QStringLiteral("combat.blow.shatter");
+        }
+        return QStringLiteral("combat.blow");
+    case CombatKindEnum::FLEE:
+        switch (event.phase) {
+        case CombatPhaseEnum::ESCAPED:
+            return QStringLiteral("combat.flee.escaped");
+        case CombatPhaseEnum::FAILED:
+            return QStringLiteral("combat.flee.failed");
+        case CombatPhaseEnum::ATTEMPT:
+            return QStringLiteral("combat.flee.attempt");
+        case CombatPhaseEnum::DISENGAGED:
+            return QStringLiteral("combat.flee.disengaged");
+        default:
+            return QStringLiteral("combat.flee");
+        }
+    case CombatKindEnum::REFUSED:
+        if (event.detail == u"thrown") {
+            return QStringLiteral("combat.refused.thrown");
+        }
+        if (event.detail == u"mana") {
+            return QStringLiteral("combat.refused.mana");
+        }
+        if (event.detail == u"climb-failed" || event.detail == u"swim-failed"
+            || event.detail == u"deep-water") {
+            return QStringLiteral("combat.refused.hazard");
+        }
+        if (event.detail == u"door-closed") {
+            return QStringLiteral("combat.refused.door");
+        }
+        if (event.detail == u"cannot-ride" || event.detail == u"mount-refuses") {
+            return QStringLiteral("combat.refused.mount");
+        }
+        if (event.detail == u"fighting" || event.detail == u"while-fighting") {
+            return QStringLiteral("combat.refused.fighting");
+        }
+        if (event.detail == u"no-exit") {
+            return QStringLiteral("combat.refused.no_exit");
+        }
+        return QStringLiteral("combat.refused.other");
+    case CombatKindEnum::BASH:
+        if (event.phase == CombatPhaseEnum::DODGED) {
+            return QStringLiteral("combat.bash.dodged");
+        }
+        if (event.phase == CombatPhaseEnum::RECOVERED) {
+            return QStringLiteral("combat.bash.recovered");
+        }
+        return QStringLiteral("combat.bash.landed");
+    case CombatKindEnum::BACKSTAB:
+        return QStringLiteral("combat.backstab");
+    case CombatKindEnum::CONDITION:
+        if (event.detail == u"bleeding") {
+            return QStringLiteral("affect.bleeding.got");
+        }
+        if (event.detail == u"blind" || event.detail == u"poisoned" || event.detail == u"entangled"
+            || event.detail == u"paralysed" || event.detail == u"paralyzed"
+            || event.detail == u"sleep") {
+            return QStringLiteral("affect.condition.got");
+        }
+        return QStringLiteral("combat.condition");
+    case CombatKindEnum::DEATH:
+        return QStringLiteral("combat.death");
+    case CombatKindEnum::CAST:
+        switch (event.phase) {
+        case CombatPhaseEnum::STARTED:
+            return QStringLiteral("combat.cast.started");
+        case CombatPhaseEnum::DONE:
+            return QStringLiteral("combat.cast.done");
+        case CombatPhaseEnum::BROKEN:
+            return QStringLiteral("combat.cast.broken");
+        case CombatPhaseEnum::REFUSED:
+            return QStringLiteral("combat.cast.refused");
+        default:
+            return QStringLiteral("combat.cast");
+        }
+    case CombatKindEnum::SELF:
+        switch (event.phase) {
+        case CombatPhaseEnum::STUNNED:
+            return QStringLiteral("combat.self.stunned");
+        case CombatPhaseEnum::SLEEPY:
+            return QStringLiteral("combat.self.sleepy");
+        case CombatPhaseEnum::FELL:
+            return QStringLiteral("combat.self.fell");
+        case CombatPhaseEnum::STOOD:
+            return QStringLiteral("combat.self.stood");
+        default:
+            return QStringLiteral("combat.self");
+        }
+    case CombatKindEnum::AFFECT: {
+        const QString cls = affectClassOf(event.detail);
+        if (cls == u"need") {
+            return QStringLiteral("affect.need");
+        }
+        if (cls == u"wound") {
+            return QStringLiteral("affect.wound.tended");
+        }
+        if (cls == u"heal") {
+            return QStringLiteral("affect.heal");
+        }
+        return QStringLiteral("affect.%1.%2").arg(cls, affectPhaseOf(event.phase));
+    }
+    case CombatKindEnum::RESCUE:
+        return QStringLiteral("combat.rescue");
+    case CombatKindEnum::ASSIST:
+        return QStringLiteral("combat.assist");
+    case CombatKindEnum::SKILL:
+        return QStringLiteral("combat.skill");
+    case CombatKindEnum::SPECIAL:
+        return QStringLiteral("combat.special");
+    case CombatKindEnum::RIDE:
+        if (event.detail == u"unseated") {
+            return QStringLiteral("combat.ride.unseated");
+        }
+        if (event.detail == u"dismount") {
+            return QStringLiteral("combat.ride.dismount");
+        }
+        return QStringLiteral("combat.ride.mount");
+    }
+    return QString{};
+}
+
 void tagCombat(LineFacts &facts, const CombatEvent &event)
 {
     if (event.kind != CombatKindEnum::SKILL) {
@@ -192,6 +377,9 @@ void tagCombat(LineFacts &facts, const CombatEvent &event)
                      || event.kind == CombatKindEnum::SELF;
     if (you) {
         facts.about = LineAboutEnum::YOU;
+    }
+    if (facts.kind.isEmpty()) {
+        facts.kind = combatLineKindOf(event);
     }
     addName(facts, event.actor);
     addName(facts, event.target);

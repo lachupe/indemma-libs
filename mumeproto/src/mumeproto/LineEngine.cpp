@@ -95,6 +95,14 @@ std::vector<LineEngine::RuleStatus> LineEngine::setRules(const std::vector<FateR
     std::stable_sort(compiled.begin(), compiled.end(), [](const Compiled &a, const Compiled &b) {
         return a.spec.layer < b.spec.layer;
     });
+    m_hasReactionOff = false;
+    for (const Compiled &one : compiled) {
+        if (one.spec.kind == FateRuleKindEnum::REACTION && one.spec.off && one.spec.enabled
+            && one.error.isEmpty()) {
+            m_hasReactionOff = true;
+            break;
+        }
+    }
     m_rules = std::move(compiled);
     m_hits.clear();
     return status;
@@ -145,12 +153,17 @@ LineFate LineEngine::run(const LineInput &input, const bool count) const
         logLine.plain = input.plain;
         mumetext::text::foldTypographyInPlace(logLine.plain);
         logLine.tags = input.tags;
+        logLine.kind = input.kind;
         logLine.about = input.about;
         const LogResult ranked = m_shipped.classify(logLine, input.context);
         fate.level = ranked.priority;
         fate.route = ranked.route;
-        if (ranked.rule != nullptr) {
+        if (!input.kind.isEmpty()) {
+            fate.kindId = input.kind;
+        } else if (ranked.rule != nullptr) {
             fate.kindId = kindIdOf(*ranked.rule);
+        }
+        if (ranked.rule != nullptr) {
             shippedDecision.ruleId = ranked.rule->id;
             shippedDecision.source = ranked.rule->text.isEmpty() ? ranked.rule->id
                                                                  : ranked.rule->text;
@@ -184,14 +197,16 @@ LineFate LineEngine::run(const LineInput &input, const bool count) const
     std::array<PowwowSpan, 10> spans;
 
     size_t reactionsFrom = 0;
-    for (size_t i = 0; i < m_rules.size(); ++i) {
-        const FateRuleSpec &candidate = m_rules[i].spec;
-        if (candidate.kind == FateRuleKindEnum::REACTION && candidate.off && candidate.enabled
-            && !candidate.kindId.isEmpty() && candidate.kindId == fate.kindId
-            && m_rules[i].error.isEmpty()
-            && (candidate.pattern.isEmpty()
-                || m_rules[i].pattern.captures(fate.cleaned, &spans).has_value())) {
-            reactionsFrom = i;
+    if (m_hasReactionOff) {
+        for (size_t i = 0; i < m_rules.size(); ++i) {
+            const FateRuleSpec &candidate = m_rules[i].spec;
+            if (candidate.kind == FateRuleKindEnum::REACTION && candidate.off && candidate.enabled
+                && !candidate.kindId.isEmpty() && candidate.kindId == fate.kindId
+                && m_rules[i].error.isEmpty()
+                && (candidate.pattern.isEmpty()
+                    || m_rules[i].pattern.captures(fate.cleaned, &spans).has_value())) {
+                reactionsFrom = i;
+            }
         }
     }
 

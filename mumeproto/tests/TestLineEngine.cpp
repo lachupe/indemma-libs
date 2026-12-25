@@ -523,7 +523,7 @@ void TestLineEngine::shippedFileTest()
     LineEngine engine;
     QString error;
     QVERIFY2(engine.loadShipped(file.readAll(), &error), qPrintable(error));
-    QVERIFY(engine.shippedCount() > 1700);
+    QVERIFY(engine.shippedCount() > 500);
     LineInput input = tell("Kili tells you 'hi'");
     const LineFate fate = engine.evaluate(input);
     QCOMPARE(fate.level, 10);

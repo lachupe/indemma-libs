@@ -60,6 +60,7 @@ struct NODISCARD LogLine final
     QString plain;
     LineTagSet tags;
     QString about = QStringLiteral("other");
+    QString kind;
 };
 
 struct NODISCARD LogWhen final
@@ -82,6 +83,7 @@ struct NODISCARD LogRule final
     QString id;
     QString text;
     QString regex;
+    QString kind;
     QStringList tags;
     QStringList notTags;
     LogWhen when;
@@ -95,12 +97,13 @@ struct NODISCARD LogRule final
     // Compiled.
     QRegularExpression pattern;
     bool hasPattern = false;
+    bool hasKind = false;
     uint64_t tagMask = 0;
     uint64_t notTagMask = 0;
     mumeproto::WildcardPattern wildcard;
     QStringList words;
-    /// A run of literal characters the line must contain, to skip the expression quickly.
     QString literal;
+    std::vector<QString> anyLiterals;
     Qt::CaseSensitivity literalCase = Qt::CaseSensitive;
     /// How much of the text is literal, for precedence.
     int literalLength = 0;
@@ -185,6 +188,7 @@ private:
     /// whole word), which every line is checked against.
     struct NODISCARD Index final
     {
+        QHash<QString, std::vector<int>> byKind;
         QHash<QString, std::vector<int>> byWord;
         std::vector<int> others;
     };

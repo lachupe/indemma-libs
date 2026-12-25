@@ -86,9 +86,6 @@ NODISCARD QString regexLiteral(const QString &re, Qt::CaseSensitivity &caseSensi
 {
     caseSensitivity = re.startsWith(QStringLiteral("(?i)")) ? Qt::CaseInsensitive
                                                             : Qt::CaseSensitive;
-    if (re.contains(QLatin1Char('|'))) {
-        return QString{};
-    }
     QString best;
     QString run;
     int depth = 0;
@@ -107,13 +104,19 @@ NODISCARD QString regexLiteral(const QString &re, Qt::CaseSensitivity &caseSensi
             }
             const QChar next = re.at(++i);
             if (next.isLetterOrNumber()) {
-                endRun(); // a class or an assertion
+                endRun();
             } else if (depth == 0) {
                 run += next;
             }
             continue;
         }
         switch (c.unicode()) {
+        case '|':
+            if (depth == 0) {
+                return QString{};
+            }
+            endRun();
+            break;
         case '[': {
             endRun();
             ++i;
@@ -172,6 +175,74 @@ NODISCARD QString regexLiteral(const QString &re, Qt::CaseSensitivity &caseSensi
     return best;
 }
 
+NODISCARD std::vector<QString> regexAnyLiterals(const QString &re,
+                                                const Qt::CaseSensitivity caseSensitivity)
+{
+    if (!re.contains(QLatin1Char('|'))) {
+        return {};
+    }
+    QString body = re;
+    if (body.startsWith(QStringLiteral("(?i)"))) {
+        body = body.mid(4);
+    }
+    std::vector<QString> branches;
+    QString current;
+    int depth = 0;
+    bool inClass = false;
+    const qsizetype size = body.size();
+    for (qsizetype i = 0; i < size; ++i) {
+        const QChar c = body.at(i);
+        if (c == QLatin1Char('\\') && i + 1 < size) {
+            current += c;
+            current += body.at(++i);
+            continue;
+        }
+        if (inClass) {
+            current += c;
+            if (c == QLatin1Char(']')) {
+                inClass = false;
+            }
+            continue;
+        }
+        if (c == QLatin1Char('[')) {
+            inClass = true;
+            current += c;
+            continue;
+        }
+        if (c == QLatin1Char('(')) {
+            ++depth;
+            current += c;
+            continue;
+        }
+        if (c == QLatin1Char(')')) {
+            depth = std::max(0, depth - 1);
+            current += c;
+            continue;
+        }
+        if (c == QLatin1Char('|') && depth == 0) {
+            branches.push_back(current);
+            current.clear();
+            continue;
+        }
+        current += c;
+    }
+    branches.push_back(current);
+    if (branches.size() < 2) {
+        return {};
+    }
+    std::vector<QString> literals;
+    literals.reserve(branches.size());
+    for (const QString &branch : branches) {
+        Qt::CaseSensitivity branchCase = caseSensitivity;
+        const QString lit = regexLiteral(branch, branchCase);
+        if (lit.size() < 3) {
+            return {};
+        }
+        literals.push_back(lit);
+    }
+    return literals;
+}
+
 NODISCARD QString routeName(const LogRouteEnum route)
 {
     return route == LogRouteEnum::SCREEN ? QStringLiteral("screen") : QStringLiteral("log");
@@ -220,11 +291,11 @@ NODISCARD QStringList wordsOf(const QString &plain)
     return words;
 }
 
-using PrecedenceKey = std::tuple<bool, bool, int, int, int>;
+using PrecedenceKey = std::tuple<bool, bool, bool, int, int, int>;
 
 NODISCARD PrecedenceKey precedenceOf(const LogRule &rule)
 {
-    return {rule.user, rule.hasPattern, rule.whenCount, rule.literalLength, rule.order};
+    return {rule.user, rule.hasKind, rule.hasPattern, rule.whenCount, rule.literalLength, rule.order};
 }
 
 } // namespace
@@ -421,6 +492,14 @@ std::optional<LogRule> LogRuleSet::parseRule(const QJsonObject &obj,
     if (!rule.text.isEmpty() && !rule.regex.isEmpty()) {
         return fail(QStringLiteral("a rule has 'text' or 'regex', not both"));
     }
+    if (obj.contains(QStringLiteral("kind"))) {
+        const QJsonValue kind = obj.value(QStringLiteral("kind"));
+        if (!kind.isString() || kind.toString().trimmed().isEmpty()) {
+            return fail(QStringLiteral("'kind' must be a non-empty string"));
+        }
+        rule.kind = kind.toString().trimmed();
+        rule.hasKind = true;
+    }
     for (const auto &[key, list, mask] :
          {std::tuple<QString, QStringList *, uint64_t *>{QStringLiteral("tags"),
                                                          &rule.tags,
@@ -450,8 +529,8 @@ std::optional<LogRule> LogRuleSet::parseRule(const QJsonObject &obj,
             }
         }
     }
-    if (rule.text.isEmpty() && rule.regex.isEmpty() && rule.tags.isEmpty()) {
-        return fail(QStringLiteral("a rule needs 'text' or 'tags'"));
+    if (rule.text.isEmpty() && rule.regex.isEmpty() && rule.tags.isEmpty() && !rule.hasKind) {
+        return fail(QStringLiteral("a rule needs 'text', 'kind' or 'tags'"));
     }
 
     const QJsonValue priority = obj.value(QStringLiteral("priority"));
@@ -556,6 +635,9 @@ std::optional<LogRule> LogRuleSet::parseRule(const QJsonObject &obj,
         rule.pattern = QRegularExpression{rule.regex};
         rule.hasPattern = true;
         rule.literal = regexLiteral(rule.regex, rule.literalCase);
+        if (rule.literal.isEmpty()) {
+            rule.anyLiterals = regexAnyLiterals(rule.regex, rule.literalCase);
+        }
         rule.literalLength = static_cast<int>(rule.literal.size());
         if (!rule.pattern.isValid()) {
             inactive(QStringLiteral("regex"));
@@ -575,6 +657,10 @@ LogRuleSet::Index LogRuleSet::buildIndex(const std::vector<LogRule> &rules)
     Index index;
     for (size_t i = 0; i < rules.size(); ++i) {
         const int at = static_cast<int>(i);
+        if (rules[i].hasKind && !rules[i].hasPattern) {
+            index.byKind[rules[i].kind].push_back(at);
+            continue;
+        }
         const QStringList &words = rules[i].words;
         if (words.isEmpty()) {
             index.others.push_back(at);
@@ -839,6 +925,9 @@ LogResult LogRuleSet::classify(const LogLine &line, const LogContext &context) c
             || (line.tags.bits & rule.notTagMask) != 0) {
             return;
         }
+        if (rule.hasKind && line.kind != rule.kind) {
+            return;
+        }
         const PrecedenceKey key = precedenceOf(rule);
         if (found && !(bestKey < key)) {
             return;
@@ -849,6 +938,18 @@ LogResult LogRuleSet::classify(const LogLine &line, const LogContext &context) c
         if (rule.hasPattern) {
             if (!rule.literal.isEmpty() && !plain.contains(rule.literal, rule.literalCase)) {
                 return;
+            }
+            if (!rule.anyLiterals.empty()) {
+                bool anyHit = false;
+                for (const QString &lit : rule.anyLiterals) {
+                    if (plain.contains(lit, rule.literalCase)) {
+                        anyHit = true;
+                        break;
+                    }
+                }
+                if (!anyHit) {
+                    return;
+                }
             }
             if (!(rule.text.isEmpty() ? rule.pattern.match(plain).hasMatch()
                                       : rule.wildcard.match(plain).has_value())) {
@@ -862,6 +963,13 @@ LogResult LogRuleSet::classify(const LogLine &line, const LogContext &context) c
         found = true;
     };
     const auto walk = [&](const Index &index, const std::vector<LogRule> &rules) {
+        if (!line.kind.isEmpty() && !index.byKind.isEmpty()) {
+            if (const auto it = index.byKind.find(line.kind); it != index.byKind.end()) {
+                for (const int i : it.value()) {
+                    consider(rules[static_cast<size_t>(i)]);
+                }
+            }
+        }
         if (!index.byWord.isEmpty()) {
             for (const QString &word : words) {
                 if (const auto it = index.byWord.find(word); it != index.byWord.end()) {
@@ -876,6 +984,11 @@ LogResult LogRuleSet::classify(const LogLine &line, const LogContext &context) c
         }
     };
     walk(m_userIndex, m_user);
+    if (!found && line.tags.contains(LineTagEnum::QUIET)) {
+        best.priority = 0;
+        best.route = LogRouteEnum::LOG;
+        return best;
+    }
     walk(m_defaultIndex, m_defaults);
     return best;
 }

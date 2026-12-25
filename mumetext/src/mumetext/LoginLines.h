@@ -79,6 +79,7 @@ NODISCARD LoginPromptKindEnum parseLoginPromptLine(const QString &line);
 /// The reason of the login refusal `line` is ("wrong-password", "no-such-name",
 /// "illegal-name"), or an empty string.
 NODISCARD QString parseLoginRefusalLine(const QString &line);
+NODISCARD bool isLoginBannerLine(const QString &line);
 
 /// Follows MUME's login from its lines: which prompt it waits at, and the refusal before it.
 ///

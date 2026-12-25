@@ -53,6 +53,7 @@ struct NODISCARD LineInput final
     QString plain;
     QString ansi;
     LineTagSet tags;
+    QString kind;
     QString about = QStringLiteral("other");
     LogContext context;
     bool own = false;
@@ -125,6 +126,7 @@ private:
 
     LogRuleSet m_shipped;
     std::vector<Compiled> m_rules;
+    bool m_hasReactionOff = false;
     mutable std::unordered_map<QString, int> m_hits;
 
 public:

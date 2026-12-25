@@ -125,6 +125,7 @@ void ImportantLog::receiveFacts(const LineFacts &facts)
     line.plain = facts.plain;
     line.tags = facts.tags;
     line.about = aboutOf(facts);
+    line.kind = facts.kind;
     const LogResult result = m_rules.classify(line, context());
     const QString route = logRouteName(result.route);
     const QString ruleId = result.rule != nullptr ? result.rule->id : QString{};
@@ -144,7 +145,9 @@ void ImportantLog::receiveFacts(const LineFacts &facts)
                                              route,
                                              facts.tags.names(),
                                              line.about,
-                                             ruleId));
+                                             ruleId,
+                                             QString{},
+                                             facts.kind));
 }
 
 void ImportantLog::receivePrompt()

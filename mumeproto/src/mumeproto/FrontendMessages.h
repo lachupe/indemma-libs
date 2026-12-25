@@ -531,7 +531,8 @@ NODISCARD GmcpMessage makeLogLine(int64_t seq,
                                   const QStringList &tags,
                                   const QString &about,
                                   const QString &ruleId,
-                                  const QString &watch = QString{});
+                                  const QString &watch = QString{},
+                                  const QString &kind = QString{});
 
 /// MMapper.Log.Rules -- the rules as they stand: `version`, `file` (the user's rule file; GUI only),
 /// `user` (the user's rules in full), `disabled` (default rules switched off), `defaults` (how
