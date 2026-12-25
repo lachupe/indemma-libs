@@ -1118,6 +1118,18 @@
    "source": "plain reply"
   },
   {
+   "id": "d.ok.stops_following",
+   "text": "<N> stops following <N>.",
+   "priority": 0,
+   "source": "plain reply"
+  },
+  {
+   "id": "d.ok.you_stop_following",
+   "text": "You stop following <N>.",
+   "priority": 0,
+   "source": "plain reply"
+  },
+  {
    "id": "d.t.g0005",
    "text": "<O> is aiming <O> at you.",
    "notTags": [
@@ -1202,18 +1214,6 @@
    "note": "attack on groupmate"
   },
   {
-   "id": "d.t.g0097",
-   "text": "<N> has suddenly arrived.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "arrival variant"
-  },
-  {
    "id": "d.t.g0102",
    "text": "<N> throws <O> at <N>, completely enveloping him in flames.",
    "notTags": [
@@ -1224,18 +1224,6 @@
    "priority": 0,
    "source": "triage",
    "note": "fireball on ally"
-  },
-  {
-   "id": "d.t.g0111",
-   "text": "You shudder while <N> attempts to force his will upon you.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell seen on map, combat"
   },
   {
    "id": "d.t.g0128",
@@ -1260,42 +1248,6 @@
    "priority": 0,
    "source": "triage",
    "note": "who is here, room info"
-  },
-  {
-   "id": "d.t.g0142",
-   "text": "<N> is sitting here, trying to fight YOU.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
-   "id": "d.t.g0144",
-   "text": "<N> throws <O> to <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell seen on map, combat"
-  },
-  {
-   "id": "d.t.g0149",
-   "text": "<N> sprays <N> with painfully bright, concentrated rays of light.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell seen on map, combat"
   },
   {
    "id": "d.t.g0153",
@@ -1334,18 +1286,6 @@
    "note": "ring wears off"
   },
   {
-   "id": "d.t.g0176",
-   "text": "<N> points <O> at you.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell seen on map, combat"
-  },
-  {
    "id": "d.t.g0177",
    "text": "<N> raises his voice and ancient powers make <N> twist in pain.",
    "notTags": [
@@ -1358,18 +1298,6 @@
    "note": "spell cry variant"
   },
   {
-   "id": "d.t.g0202",
-   "text": "<N> slowly fades into existence.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "arrival variant"
-  },
-  {
    "id": "d.t.g0219",
    "text": "<O> as it lands <O> on you!",
    "notTags": [
@@ -1380,18 +1308,6 @@
    "priority": 0,
    "source": "triage",
    "note": "hit detail"
-  },
-  {
-   "id": "d.t.g0233",
-   "text": "The bloodwight quickly unfolds its large black cloak...",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell seen on map, combat"
   },
   {
    "id": "d.t.g0283",
@@ -1416,18 +1332,6 @@
    "priority": 0,
    "source": "triage",
    "note": "fight detail"
-  },
-  {
-   "id": "d.t.g0305",
-   "text": "<N> looks shocked as <N> grasps at him.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell seen on map, combat"
   },
   {
    "id": "d.t.g0334",
@@ -1478,18 +1382,6 @@
    "note": "grasp variant"
   },
   {
-   "id": "d.t.g0351",
-   "text": "<N>, wielding <O>, is standing here.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room line variant"
-  },
-  {
    "id": "d.t.g0358",
    "text": "Suddenly <O> in <O>.",
    "notTags": [
@@ -1514,78 +1406,6 @@
    "note": "attack start detail"
   },
   {
-   "id": "d.t.g0388",
-   "text": "<N> has suddenly arrived riding <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "arrival variant"
-  },
-  {
-   "id": "d.t.g0401",
-   "text": "<O> is ready to die before letting <O>!",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
-   "id": "d.t.g0407",
-   "text": "<O> and withering wind!",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell seen on map, combat"
-  },
-  {
-   "id": "d.t.g0428",
-   "text": "<N> is sleeping here.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
-   "id": "d.t.g0429",
-   "text": "<N> is here, FIGHTING YOU.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
-   "id": "d.t.g0453",
-   "text": "<O> is sitting here, trying to fight YOU.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "trying to fight you variant"
-  },
-  {
    "id": "d.t.g0455",
    "text": "<O> with piercing rays of many-coloured light.",
    "notTags": [
@@ -1598,18 +1418,6 @@
    "note": "rays spell variant"
   },
   {
-   "id": "d.t.g0466",
-   "text": "The sage makes <O> towards you.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell seen on map, combat"
-  },
-  {
    "id": "d.t.g0478",
    "text": "<O> is here, FIGHTING YOU.",
    "notTags": [
@@ -1620,18 +1428,6 @@
    "priority": 0,
    "source": "triage",
    "note": "fighting you variant"
-  },
-  {
-   "id": "d.t.g0497",
-   "text": "<O> is -<N> here, trying to fight YOU.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "trying to fight you variant"
   },
   {
    "id": "d.t.g0508",
@@ -1862,18 +1658,6 @@
    "note": "creates variant"
   },
   {
-   "id": "d.t.g0804",
-   "text": "<N>, wielding <O>, is sitting here, trying to fight YOU.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "trying to fight you variant"
-  },
-  {
    "id": "d.t.g0831",
    "text": "<N> raises his voice and ancient powers make <N>",
    "notTags": [
@@ -1944,18 +1728,6 @@
    "priority": 0,
    "source": "triage",
    "note": "backstab variant"
-  },
-  {
-   "id": "d.t.g0926",
-   "text": "<N> is here, sitting on <O>, trying to fight YOU.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "trying to fight you variant"
   },
   {
    "id": "d.t.g0927",
@@ -2246,18 +2018,6 @@
    "note": "someone closes a door"
   },
   {
-   "id": "d.t.g1502",
-   "text": "<N>, wielding <O>, is here, fighting <N>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
    "id": "d.t.g1505",
    "text": "The door closes quietly.",
    "notTags": [
@@ -2330,18 +2090,6 @@
    "note": "someone unlocks door"
   },
   {
-   "id": "d.t.g1537",
-   "text": "<O> is stunned and will probably die soon.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
    "id": "d.t.g1538",
    "text": "You now follow <N>.",
    "notTags": [
@@ -2352,18 +2100,6 @@
    "priority": 0,
    "source": "triage",
    "note": "follow noise"
-  },
-  {
-   "id": "d.t.g1543",
-   "text": "<O> of colours has appeared floating above <O>, giving only hints to <O> of it.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell seen on map, combat"
   },
   {
    "id": "d.t.g1544",
@@ -2414,18 +2150,6 @@
    "note": "follow noise"
   },
   {
-   "id": "d.t.g1566",
-   "text": "<O> is lying here, stunned.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
    "id": "d.t.g1578",
    "text": "You burned <N> to death.",
    "notTags": [
@@ -2448,18 +2172,6 @@
    "priority": 0,
    "source": "triage",
    "note": "cast line variant"
-  },
-  {
-   "id": "d.t.g1596",
-   "text": "<O> is here, shrouded in an inky blackness.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
   },
   {
    "id": "d.t.g1604",
@@ -2498,18 +2210,6 @@
    "note": "world flavour"
   },
   {
-   "id": "d.t.g1616",
-   "text": "<O> and makes you dizzy.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell seen on map, combat"
-  },
-  {
    "id": "d.t.g1629",
    "text": "<N> tries to pierce you, but your parry is successful.",
    "notTags": [
@@ -2522,30 +2222,6 @@
    "note": "parry detail"
   },
   {
-   "id": "d.t.g1653",
-   "text": "<O>, wielding <O>, is standing here.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
-   "id": "d.t.g1655",
-   "text": "You stop following Zomb.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "you stop following variant"
-  },
-  {
    "id": "d.t.g1657",
    "text": "Current leader: <N>",
    "notTags": [
@@ -2556,42 +2232,6 @@
    "priority": 0,
    "source": "triage",
    "note": "group list output"
-  },
-  {
-   "id": "d.t.g1663",
-   "text": "<O> is standing here, ready to fight.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
-   "id": "d.t.g1664",
-   "text": "A <N> tower-guard is here, fighting <N>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
-   "id": "d.t.g1666",
-   "text": "<N> wavers under <O> of <O> by <N>",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell seen on map, combat"
   },
   {
    "id": "d.t.g1668",
@@ -2714,30 +2354,6 @@
    "note": "spirit disappears"
   },
   {
-   "id": "d.t.g1709",
-   "text": "A <N> tower-guard is here, fighting <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
-   "id": "d.t.g1715",
-   "text": "<O> is lying here <N>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
    "id": "d.t.g1734",
    "text": "<N> skilfully picks <O> of <O>.",
    "notTags": [
@@ -2772,18 +2388,6 @@
    "priority": 0,
    "source": "triage",
    "note": "disappears into nothing"
-  },
-  {
-   "id": "d.t.g1749",
-   "text": "<N>, wielding <O>, is here, fighting <N> <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
   },
   {
    "id": "d.t.g1751",
@@ -2846,18 +2450,6 @@
    "note": "chill variant"
   },
   {
-   "id": "d.t.g1768",
-   "text": "<O> is filled with electricity, something strange is happening.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell seen on map, combat"
-  },
-  {
    "id": "d.t.g1788",
    "text": "<N> makes <O>, pointing at <O>.",
    "notTags": [
@@ -2894,18 +2486,6 @@
    "note": "tower-guard unlocks"
   },
   {
-   "id": "d.t.g1801",
-   "text": "<O>, and you despair.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell seen on map, combat"
-  },
-  {
    "id": "d.t.g1806",
    "text": "<N> quickly strikes at you as you try to stab him.",
    "notTags": [
@@ -2918,18 +2498,6 @@
    "note": "counter strike detail"
   },
   {
-   "id": "d.t.g1809",
-   "text": "<N> arrives from <O> of smoke.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "arrival variant"
-  },
-  {
    "id": "d.t.g1811",
    "text": "Goodbye, friend.. Come back soon!",
    "notTags": [
@@ -2940,18 +2508,6 @@
    "priority": 0,
    "source": "triage",
    "note": "logout farewell"
-  },
-  {
-   "id": "d.t.g1816",
-   "text": "<O> of vines is here, fighting <N>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
   },
   {
    "id": "d.t.g1818",
@@ -2990,30 +2546,6 @@
    "note": "tower-guard locks"
   },
   {
-   "id": "d.t.g1834",
-   "text": "Dawn joins your fight.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "joins fight variant"
-  },
-  {
-   "id": "d.t.g1838",
-   "text": "The sage writhes in pain, darkness surrounds you.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell seen on map, combat"
-  },
-  {
    "id": "d.t.g1841",
    "text": "<O> and exhales <O> of flames, enveloping <N>.",
    "notTags": [
@@ -3024,18 +2556,6 @@
    "priority": 0,
    "source": "triage",
    "note": "monster breath detail"
-  },
-  {
-   "id": "d.t.g1842",
-   "text": "<N> is lying here, stunned.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
   },
   {
    "id": "d.t.g1845",
@@ -3084,18 +2604,6 @@
    "priority": 0,
    "source": "triage",
    "note": "disappears into nothing"
-  },
-  {
-   "id": "d.t.g1863",
-   "text": "Your icy ring feels thinner than before.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "effect ended"
   },
   {
    "id": "d.t.g1867",
@@ -3158,18 +2666,6 @@
    "note": "kill by your spell"
   },
   {
-   "id": "d.t.g1891",
-   "text": "The bloodwight lets out a long wailing cry which freezes your spine!",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell seen on map, combat"
-  },
-  {
    "id": "d.t.g1902",
    "text": "Brolg the orkish shaman, wielding <O>, is standing here trying to concentrate.",
    "notTags": [
@@ -3194,42 +2690,6 @@
    "note": "calls door opened"
   },
   {
-   "id": "d.t.g1911",
-   "text": "<N> cries out in anger as he fails to drain you.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell seen on map, combat"
-  },
-  {
-   "id": "d.t.g1920",
-   "text": "A <N> tower-guard joins a <N> tower-guard's fight.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "joins fight variant"
-  },
-  {
-   "id": "d.t.g1923",
-   "text": "Brolg <O>, wielding <O>, is standing here trying to concentrate.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room line variant"
-  },
-  {
    "id": "d.t.g1929",
    "text": "<N> is here, FIGHTING a dreadful warg.",
    "notTags": [
@@ -3240,54 +2700,6 @@
    "priority": 0,
    "source": "triage",
    "note": "room occupant odd caps"
-  },
-  {
-   "id": "d.t.g1939",
-   "text": "<N>, wielding <O>, is here, fighting <N> the <N>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
-   "id": "d.t.g1952",
-   "text": "<N>, wielding <O>, is here trying to concentrate, riding <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room line variant"
-  },
-  {
-   "id": "d.t.g1954",
-   "text": "<N> the <N> tries to pound you, but your parry is successful.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "parry variant"
-  },
-  {
-   "id": "d.t.g1958",
-   "text": "<N> tries to smite you, but your parry is successful.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "parry variant"
   },
   {
    "id": "d.t.g1960",
@@ -3312,42 +2724,6 @@
    "priority": 0,
    "source": "triage",
    "note": "unlocks gate"
-  },
-  {
-   "id": "d.t.g1963",
-   "text": "A huge Stone <N> is here, glaring at you.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
-   "id": "d.t.g1965",
-   "text": "<N> stops following Brutal.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "stops following variant"
-  },
-  {
-   "id": "d.t.g1974",
-   "text": "<N>, wielding <O>, is here, fighting <N> guardsman.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
   },
   {
    "id": "d.t.g1981",
@@ -3386,18 +2762,6 @@
    "note": "cast line variant"
   },
   {
-   "id": "d.t.g1985",
-   "text": "<N> is here trying to concentrate, riding <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room line variant"
-  },
-  {
    "id": "d.t.g2003",
    "text": "<N> fails to pierce you.",
    "notTags": [
@@ -3410,30 +2774,6 @@
    "note": "miss detail"
   },
   {
-   "id": "d.t.g2014",
-   "text": "<O> is here, riding <O>, fighting <N>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
-   "id": "d.t.g2015",
-   "text": "A veteran <N> guard seems to be blinded!",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell seen on map, combat"
-  },
-  {
    "id": "d.t.g2024",
    "text": "The sage's words pierce your heart, and you despair.",
    "notTags": [
@@ -3444,18 +2784,6 @@
    "priority": 0,
    "source": "triage",
    "note": "despair variant"
-  },
-  {
-   "id": "d.t.g2025",
-   "text": "<N>, wielding <O>, is standing here trying to concentrate.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room line variant"
   },
   {
    "id": "d.t.g2027",
@@ -3494,18 +2822,6 @@
    "note": "follow start variant"
   },
   {
-   "id": "d.t.g2064",
-   "text": "The <N> creates <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell seen on map, combat"
-  },
-  {
    "id": "d.t.g2065",
    "text": "The <N> uuters <O>, 'gjwwai'",
    "notTags": [
@@ -3516,18 +2832,6 @@
    "priority": 0,
    "source": "triage",
    "note": "cast line variant"
-  },
-  {
-   "id": "d.t.g2066",
-   "text": "With <O>, the bloodwight disappears and in <O> of smoke, a small bat speeds its way up in <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell seen on map, combat"
   },
   {
    "id": "d.t.g2074",
@@ -3542,42 +2846,6 @@
    "note": "condition of other"
   },
   {
-   "id": "d.t.g2076",
-   "text": "<N> doesn't recover from your bash; he is dead.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "bash kill"
-  },
-  {
-   "id": "d.t.g2081",
-   "text": "The cobwebs burn around <N>, and he breaks free.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell seen on map, combat"
-  },
-  {
-   "id": "d.t.g2082",
-   "text": "<N> the <N>, wielding the slender Elven sword, is here, fighting <N>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
    "id": "d.t.g2086",
    "text": "<N> dismounts from <O> as he falls to <O>.",
    "notTags": [
@@ -3588,30 +2856,6 @@
    "priority": 0,
    "source": "triage",
    "note": "enemy dismounted, mount died"
-  },
-  {
-   "id": "d.t.g2089",
-   "text": "<N> bashes <N> to death.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "bash kill"
-  },
-  {
-   "id": "d.t.g2092",
-   "text": "<O> is hiding here, waiting for <O> to stab.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
   },
   {
    "id": "d.t.g2097",
@@ -3626,18 +2870,6 @@
    "note": "soldier opens"
   },
   {
-   "id": "d.t.g2098",
-   "text": "As the ice that held your ring together melts down, <O> falls asunder, shattered to minute pieces.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "effect ended"
-  },
-  {
    "id": "d.t.g2108",
    "text": "<N> struggles violently as <O>.",
    "notTags": [
@@ -3648,18 +2880,6 @@
    "priority": 0,
    "source": "triage",
    "note": "struggles variant"
-  },
-  {
-   "id": "d.t.g2110",
-   "text": "Budach drains you of energy, and you feel weaker.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell seen on map, combat"
   },
   {
    "id": "d.t.g2113",
@@ -3674,18 +2894,6 @@
    "note": "unlocks"
   },
   {
-   "id": "d.t.g2121",
-   "text": "<N> the <N>, wielding <O>, steel-shafted warhammer, is here, fighting <N>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
    "id": "d.t.g2123",
    "text": "<N>.n closes <O>.",
    "notTags": [
@@ -3696,18 +2904,6 @@
    "priority": 0,
    "source": "triage",
    "note": "closes"
-  },
-  {
-   "id": "d.t.g2132",
-   "text": "<N> the <N>, wielding <O>, steel-shafted warhammer, is here, resting on a warhorse.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room line variant"
   },
   {
    "id": "d.t.g2136",
@@ -3734,30 +2930,6 @@
    "note": "lock picking nearby"
   },
   {
-   "id": "d.t.g2151",
-   "text": "<N> drains <N>'s spell!",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell seen on map, combat"
-  },
-  {
-   "id": "d.t.g2152",
-   "text": "<N> tries to cleave you, but your parry is successful.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "parry variant"
-  },
-  {
    "id": "d.t.g2155",
    "text": "<N> looks pleased as he shocks <N> to death.",
    "notTags": [
@@ -3768,66 +2940,6 @@
    "priority": 0,
    "source": "triage",
    "note": "shock kill"
-  },
-  {
-   "id": "d.t.g2157",
-   "text": "<N> stops following Budach.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "stops following variant"
-  },
-  {
-   "id": "d.t.g2159",
-   "text": "A <N> spectyre stretches out <O> towards <N>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell seen on map, combat"
-  },
-  {
-   "id": "d.t.g2160",
-   "text": "<N> is here, riding <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room line variant"
-  },
-  {
-   "id": "d.t.g2161",
-   "text": "<N>, wielding <O>, is standing here scouting.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room line variant"
-  },
-  {
-   "id": "d.t.g2173",
-   "text": "<N> now follows <N>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "now follows variant"
   },
   {
    "id": "d.t.g2175",
@@ -3866,18 +2978,6 @@
    "note": "monster attack detail"
   },
   {
-   "id": "d.t.g2209",
-   "text": "<N>, the Orkish Captain joins a brown-skinned Orc's fight.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "joins fight variant"
-  },
-  {
    "id": "d.t.g2210",
    "text": "<O> is barely visible in the grass.",
    "notTags": [
@@ -3900,18 +3000,6 @@
    "priority": 0,
    "source": "triage",
    "note": "locks"
-  },
-  {
-   "id": "d.t.g2217",
-   "text": "Your stored 'fireball' fades.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "effect ended"
   },
   {
    "id": "d.t.g2245",
@@ -3938,30 +3026,6 @@
    "note": "orders are own rule"
   },
   {
-   "id": "d.t.g2251",
-   "text": "You stop following Copoa.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "you stop following variant"
-  },
-  {
-   "id": "d.t.g2253",
-   "text": "<N> stops following Zomb.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "stops following variant"
-  },
-  {
    "id": "d.t.g2264",
    "text": "<N> is -<N> and will die!",
    "notTags": [
@@ -3986,18 +3050,6 @@
    "note": "incapacitated variant"
   },
   {
-   "id": "d.t.g2272",
-   "text": "<N>, the Orkish Captain joins <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "joins fight variant"
-  },
-  {
    "id": "d.t.g2281",
    "text": "A wight-warrior disappears into nothing.",
    "notTags": [
@@ -4008,18 +3060,6 @@
    "priority": 0,
    "source": "triage",
    "note": "disappears into nothing"
-  },
-  {
-   "id": "d.t.g2286",
-   "text": "Most of <O> on your ring has melted, exposing patches of bare, brittle metal.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "effect ended"
   },
   {
    "id": "d.t.g2292",
@@ -4058,42 +3098,6 @@
    "note": "disappears into nothing"
   },
   {
-   "id": "d.t.g2322",
-   "text": "<N> is here searching for tracks, riding <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room line variant"
-  },
-  {
-   "id": "d.t.g2325",
-   "text": "<N> stops following Breaux.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "stops following variant"
-  },
-  {
-   "id": "d.t.g2326",
-   "text": "<N> stops following Zarro.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "stops following variant"
-  },
-  {
    "id": "d.t.g2336",
    "text": "Suddenly accelerating, a subterranean lizard tries to reach you with its wide jaw.",
    "notTags": [
@@ -4128,18 +3132,6 @@
    "priority": 0,
    "source": "triage",
    "note": "balance loss in fight"
-  },
-  {
-   "id": "d.t.g2347",
-   "text": "<N> has ARRIVED from the NORTH riding <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "arrival variant"
   },
   {
    "id": "d.t.g2353",
@@ -4274,18 +3266,6 @@
    "note": "mob screams collapses"
   },
   {
-   "id": "d.t.g2422",
-   "text": "<N> the <N> is here, riding <O>, fighting <N>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
    "id": "d.t.g2430",
    "text": "A brown-skinned <N> locks the door.",
    "notTags": [
@@ -4322,18 +3302,6 @@
    "note": "chatter, no game effect"
   },
   {
-   "id": "d.t.g2459",
-   "text": "You have depleted your newfound energy and feel extremely fatigued.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "effect ended"
-  },
-  {
    "id": "d.t.g2468",
    "text": "<N> suddenly holds his head with both hands!",
    "notTags": [
@@ -4346,54 +3314,6 @@
    "note": "enemy hurt"
   },
   {
-   "id": "d.t.g2476",
-   "text": "<N> stops following Bunnud.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "stops following variant"
-  },
-  {
-   "id": "d.t.g2477",
-   "text": "<N> the <N>, wielding <O>, is here, riding <O>, fighting <N>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
-   "id": "d.t.g2479",
-   "text": "<N>, wielding <O>, is here, fighting <N> the clumsy troll.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
-   "id": "d.t.g2480",
-   "text": "<N>, wielding <O>, is here, fighting <N> the orkish shaman.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
    "id": "d.t.g2488",
    "text": "A brown-skinned <N> unlocks <O>.",
    "notTags": [
@@ -4404,18 +3324,6 @@
    "priority": 0,
    "source": "triage",
    "note": "unlocks"
-  },
-  {
-   "id": "d.t.g2498",
-   "text": "Granvil joins your fight.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "joins fight variant"
   },
   {
    "id": "d.t.g2507",
@@ -4440,30 +3348,6 @@
    "priority": 0,
    "source": "triage",
    "note": "you now follow variant"
-  },
-  {
-   "id": "d.t.g2511",
-   "text": "You stop following <N> the <N>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "you stop following variant"
-  },
-  {
-   "id": "d.t.g2517",
-   "text": "<N> has ARRIVED from the west riding a mountain mule.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "arrival variant"
   },
   {
    "id": "d.t.g2521",
@@ -4526,42 +3410,6 @@
    "note": "waking, minor"
   },
   {
-   "id": "d.t.g2540",
-   "text": "<N>, wielding <O>, is here, fighting <N> the commander.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
-   "id": "d.t.g2541",
-   "text": "<N>, wielding <O>, is here, fighting <N> the huge troll.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
-   "id": "d.t.g2542",
-   "text": "<N>, wielding <O>, is here, fighting Brolg the orkish shaman.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
    "id": "d.t.g2551",
    "text": "<O> of electricity runs through <N>'s body, coursing his veins.",
    "notTags": [
@@ -4596,18 +3444,6 @@
    "priority": 0,
    "source": "triage",
    "note": "fails to hit variant"
-  },
-  {
-   "id": "d.t.g2569",
-   "text": "As <N> completes his incantations, <O> is ripped apart by rays of light.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell kill"
   },
   {
    "id": "d.t.g2571",
@@ -4766,42 +3602,6 @@
    "note": "garbled bash line"
   },
   {
-   "id": "d.t.g2626",
-   "text": "<N> is standing here scouting.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room line variant"
-  },
-  {
-   "id": "d.t.g2644",
-   "text": "<N>, wielding the Elven shortsword with <O>, is standing here.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room line variant"
-  },
-  {
-   "id": "d.t.g2646",
-   "text": "<N> completely dissolves <N> with his goodness.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell kill"
-  },
-  {
    "id": "d.t.g2652",
    "text": "<N> burns Budach.",
    "notTags": [
@@ -4886,18 +3686,6 @@
    "note": "rallying soldiers"
   },
   {
-   "id": "d.t.g2686",
-   "text": "<O> is here, snarling at you.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
    "id": "d.t.g2691",
    "text": "A <N> warrior closes <O>.",
    "notTags": [
@@ -4944,18 +3732,6 @@
    "priority": 0,
    "source": "triage",
    "note": "locks"
-  },
-  {
-   "id": "d.t.g2717",
-   "text": "<N> bashes Someone to death.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "bash kill"
   },
   {
    "id": "d.t.g2737",
@@ -5006,30 +3782,6 @@
    "note": "bite detail"
   },
   {
-   "id": "d.t.g2757",
-   "text": "You stop following Budach.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "you stop following variant"
-  },
-  {
-   "id": "d.t.g2758",
-   "text": "You stop following Someone.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "you stop following variant"
-  },
-  {
    "id": "d.t.g2760",
    "text": "Your ear catches someone's dying scream coming from the south.",
    "notTags": [
@@ -5054,18 +3806,6 @@
    "note": "sprays variant"
   },
   {
-   "id": "d.t.g2786",
-   "text": "<N> throws <O> at Breaux, completely enveloping him in flames.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "throws variant"
-  },
-  {
    "id": "d.t.g2791",
    "text": "<N> points <O> at a mountain troll.",
    "notTags": [
@@ -5076,66 +3816,6 @@
    "priority": 0,
    "source": "triage",
    "note": "spell pointing at target"
-  },
-  {
-   "id": "d.t.g2806",
-   "text": "<N> and <N> have arrived from the north riding a pack horse.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "arrival variant"
-  },
-  {
-   "id": "d.t.g2826",
-   "text": "<N> now follows Pryst.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "now follows variant"
-  },
-  {
-   "id": "d.t.g2827",
-   "text": "<N> stops following Pryst.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "stops following variant"
-  },
-  {
-   "id": "d.t.g2836",
-   "text": "<N> stops following Forek.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "stops following variant"
-  },
-  {
-   "id": "d.t.g2837",
-   "text": "<N> stops following Lurgz.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "stops following variant"
   },
   {
    "id": "d.t.g2843",
@@ -5160,18 +3840,6 @@
    "priority": 0,
    "source": "triage",
    "note": "help me guards"
-  },
-  {
-   "id": "d.t.g2860",
-   "text": "<O>, long-armed creature has suddenly arrived.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "arrival variant"
   },
   {
    "id": "d.t.g2870",
@@ -5220,18 +3888,6 @@
    "priority": 0,
    "source": "triage",
    "note": "locks gate"
-  },
-  {
-   "id": "d.t.g2877",
-   "text": "As <N> completes his incantations, <N> <O> is ripped apart by rays of light.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell kill"
   },
   {
    "id": "d.t.g2879",
@@ -5318,30 +3974,6 @@
    "note": "shake off variant"
   },
   {
-   "id": "d.t.g2932",
-   "text": "You stop following Bunnud.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "you stop following variant"
-  },
-  {
-   "id": "d.t.g2968",
-   "text": "<N> tries to shoot you, but your parry is successful.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "parry variant"
-  },
-  {
    "id": "d.t.g2970",
    "text": "<N> is slain by <O>.",
    "notTags": [
@@ -5378,18 +4010,6 @@
    "note": "noxious cloud variant"
   },
   {
-   "id": "d.t.g2981",
-   "text": "<N> and <N> have arrived from the west riding a mountain mule.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "arrival variant"
-  },
-  {
    "id": "d.t.g2983",
    "text": "<N> points <O> at <N>.",
    "notTags": [
@@ -5402,18 +4022,6 @@
    "note": "points variant"
   },
   {
-   "id": "d.t.g2996",
-   "text": "<N> stops following True.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "stops following variant"
-  },
-  {
    "id": "d.t.g2997",
    "text": "<O> as it lands <O> on <N>!",
    "notTags": [
@@ -5424,18 +4032,6 @@
    "priority": 0,
    "source": "triage",
    "note": "lands variant"
-  },
-  {
-   "id": "d.t.g2998",
-   "text": "<O> at <N>, completely enveloping him in flames.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "throws variant"
   },
   {
    "id": "d.t.g3002",
@@ -5472,18 +4068,6 @@
    "priority": 0,
    "source": "triage",
    "note": "choke variant"
-  },
-  {
-   "id": "d.t.g3013",
-   "text": "Budach now follows <N>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "now follows variant"
   },
   {
    "id": "d.t.g3016",
@@ -5534,18 +4118,6 @@
    "note": "aimed shot detail"
   },
   {
-   "id": "d.t.g3062",
-   "text": "<N> appears out of <O> of fog.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "arrival variant"
-  },
-  {
    "id": "d.t.g3065",
    "text": "<N> comforts you.",
    "notTags": [
@@ -5594,18 +4166,6 @@
    "note": "picks lock"
   },
   {
-   "id": "d.t.g3086",
-   "text": "<N> disappears.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "arrival variant"
-  },
-  {
    "id": "d.t.g3087",
    "text": "<N> dismounts from <O> of the <N>, and stops riding him.",
    "notTags": [
@@ -5652,18 +4212,6 @@
    "priority": 0,
    "source": "triage",
    "note": "spell cry variant"
-  },
-  {
-   "id": "d.t.g3100",
-   "text": "<N> and <N> have arrived from the south riding a hungry warg.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "arrival variant"
   },
   {
    "id": "d.t.g3101",
@@ -5762,30 +4310,6 @@
    "note": "mortally wounded variant"
   },
   {
-   "id": "d.t.g3139",
-   "text": "<N> is here, sitting on <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
-   "id": "d.t.g3140",
-   "text": "<N> is here, sitting on a mountain mule.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
    "id": "d.t.g3144",
    "text": "<N> is stunned and will probably die soon. -- <N> --",
    "notTags": [
@@ -5834,54 +4358,6 @@
    "note": "counter strike variant"
   },
   {
-   "id": "d.t.g3154",
-   "text": "<N> stops following <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "stops following variant"
-  },
-  {
-   "id": "d.t.g3155",
-   "text": "<N> throws <O> at -a <N>, completely enveloping him in flames.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "throws variant"
-  },
-  {
-   "id": "d.t.g3156",
-   "text": "<N> throws <O> at Bill <O>, completely enveloping him in flames.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "throws variant"
-  },
-  {
-   "id": "d.t.g3157",
-   "text": "<N> throws <O> at Block, completely enveloping him in flames.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "throws variant"
-  },
-  {
    "id": "d.t.g3159",
    "text": "<N> tries to drain you, but you resist her efforts.",
    "notTags": [
@@ -5918,30 +4394,6 @@
    "note": "mob spell detail"
   },
   {
-   "id": "d.t.g3169",
-   "text": "<N> is resting here (Invisible).",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room line variant"
-  },
-  {
-   "id": "d.t.g3175",
-   "text": "<N>, wielding <O>, is resting here.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room line variant"
-  },
-  {
    "id": "d.t.g3193",
    "text": "<N> struggles to free himself from <O>.",
    "notTags": [
@@ -5964,18 +4416,6 @@
    "priority": 0,
    "source": "triage",
    "note": "social emote, communication rule"
-  },
-  {
-   "id": "d.t.g3209",
-   "text": "<N> throws <O> at True, completely enveloping him in flames.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "throws variant"
   },
   {
    "id": "d.t.g3211",
@@ -6002,18 +4442,6 @@
    "note": "burns variant"
   },
   {
-   "id": "d.t.g3232",
-   "text": "<N>, wielding <O>, is standing here picking <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room line variant"
-  },
-  {
    "id": "d.t.g3233",
    "text": "<N>, wielding <O>, is lying here, stunned.",
    "notTags": [
@@ -6036,18 +4464,6 @@
    "priority": 0,
    "source": "triage",
    "note": "weapon change detail"
-  },
-  {
-   "id": "d.t.g3265",
-   "text": "<N> is stunned, but will probably recover.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
   },
   {
    "id": "d.t.g3280",
@@ -6098,66 +4514,6 @@
    "note": "drain variant"
   },
   {
-   "id": "d.t.g3368",
-   "text": "<N>, wielding <O>, is here, riding <O>, fighting <N>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
-   "id": "d.t.g3369",
-   "text": "<N> stops following Someone.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "stops following variant"
-  },
-  {
-   "id": "d.t.g3371",
-   "text": "<N> bashes a <N> orc to death.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "bash kill"
-  },
-  {
-   "id": "d.t.g3372",
-   "text": "<N> bashes a vicious olog-hai to death.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "bash kill"
-  },
-  {
-   "id": "d.t.g3374",
-   "text": "<N> now follows Secret.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "now follows variant"
-  },
-  {
    "id": "d.t.g3377",
    "text": "<N> points <O> at Wave.",
    "notTags": [
@@ -6180,18 +4536,6 @@
    "priority": 0,
    "source": "triage",
    "note": "orders are own rule"
-  },
-  {
-   "id": "d.t.g3381",
-   "text": "<N> throws <O> at <N>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "throws variant"
   },
   {
    "id": "d.t.g3382",
@@ -6314,30 +4658,6 @@
    "note": "shock kill"
   },
   {
-   "id": "d.t.g3452",
-   "text": "<N> of the <N> is here, fighting <N>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
-   "id": "d.t.g3453",
-   "text": "<N> of the <N> throws <O> at <N>, completely enveloping him in flames.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "throws variant"
-  },
-  {
    "id": "d.t.g3455",
    "text": "<N> points <O> of noise reduction at you.",
    "notTags": [
@@ -6458,102 +4778,6 @@
    "note": "fight detail, stranger or hit"
   },
   {
-   "id": "d.t.g3485",
-   "text": "<N> stops following Aura.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "stops following variant"
-  },
-  {
-   "id": "d.t.g3486",
-   "text": "<N> stops following Aye.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "stops following variant"
-  },
-  {
-   "id": "d.t.g3488",
-   "text": "<N> stops following Day.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "stops following variant"
-  },
-  {
-   "id": "d.t.g3489",
-   "text": "<N> stops following Hum.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "stops following variant"
-  },
-  {
-   "id": "d.t.g3490",
-   "text": "<N> stops following Khuzur the <N>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "stops following variant"
-  },
-  {
-   "id": "d.t.g3491",
-   "text": "<N> stops following Salazar.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "stops following variant"
-  },
-  {
-   "id": "d.t.g3492",
-   "text": "<N> stops following Suave.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "stops following variant"
-  },
-  {
-   "id": "d.t.g3493",
-   "text": "<N> stops following Zubr.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "stops following variant"
-  },
-  {
    "id": "d.t.g3497",
    "text": "<N> the <N> raises his voice and ancient powers make <N> twist in pain.",
    "notTags": [
@@ -6576,30 +4800,6 @@
    "priority": 0,
    "source": "triage",
    "note": "enemy turns on you"
-  },
-  {
-   "id": "d.t.g3507",
-   "text": "<N> the twin-kid stops following <N> <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "stops following variant"
-  },
-  {
-   "id": "d.t.g3510",
-   "text": "<N> tries to slash you, but you keep him at bay.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "parry variant"
   },
   {
    "id": "d.t.g3518",
@@ -6758,18 +4958,6 @@
    "note": "corpse falls"
   },
   {
-   "id": "d.t.g3636",
-   "text": "<O> of the <N> has suddenly arrived.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "arrival variant"
-  },
-  {
    "id": "d.t.g3645",
    "text": "<O> to entangle <N>, but she swiftly avoids it.",
    "notTags": [
@@ -6792,18 +4980,6 @@
    "priority": 0,
    "source": "triage",
    "note": "cast line variant"
-  },
-  {
-   "id": "d.t.g3652",
-   "text": "<O>, drooling troll doesn't recover from your bash; he is dead.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "bash kill"
   },
   {
    "id": "d.t.g3655",
@@ -6842,18 +5018,6 @@
    "note": "enemy battle cry"
   },
   {
-   "id": "d.t.g3685",
-   "text": "A <N> officer doesn't recover from your bash; he is dead.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "bash kill"
-  },
-  {
    "id": "d.t.g3687",
    "text": "A <N> outrider closes <O>.",
    "notTags": [
@@ -6878,18 +5042,6 @@
    "note": "locks"
   },
   {
-   "id": "d.t.g3689",
-   "text": "A <N> scavenger, wielding <O>, is standing here.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room line variant"
-  },
-  {
    "id": "d.t.g3693",
    "text": "A <N> uruk bars the gate.",
    "notTags": [
@@ -6900,30 +5052,6 @@
    "priority": 0,
    "source": "triage",
    "note": "bars gate"
-  },
-  {
-   "id": "d.t.g3695",
-   "text": "A Hillman warrior, wielding <O>, is sitting here, trying to fight YOU.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "trying to fight you variant"
-  },
-  {
-   "id": "d.t.g3697",
-   "text": "A black bear doesn't recover from your bash; it is dead.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "bash kill"
   },
   {
    "id": "d.t.g3702",
@@ -7034,18 +5162,6 @@
    "note": "chill variant"
   },
   {
-   "id": "d.t.g3769",
-   "text": "Ali now follows <N>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "now follows variant"
-  },
-  {
    "id": "d.t.g3787",
    "text": "An undead chieftain now follows <N>.",
    "notTags": [
@@ -7082,42 +5198,6 @@
    "note": "mob spell detail"
   },
   {
-   "id": "d.t.g3795",
-   "text": "As -<N> the <N> completes his incantations, <N>'s body is ripped apart by rays of light.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell kill"
-  },
-  {
-   "id": "d.t.g3796",
-   "text": "As <N> completes her incantations, <N>'s body is ripped apart by rays of light.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell kill"
-  },
-  {
-   "id": "d.t.g3797",
-   "text": "As <N> completes his incantations, a shade's body is ripped apart by rays of light.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell kill"
-  },
-  {
    "id": "d.t.g3798",
    "text": "As <N> reaches towards him, <N> the orkish priest chokes and shivers in pain.",
    "notTags": [
@@ -7128,42 +5208,6 @@
    "priority": 0,
    "source": "triage",
    "note": "choke variant"
-  },
-  {
-   "id": "d.t.g3802",
-   "text": "As <N> completes her incantations, a wight-noble's body is ripped apart by rays of light.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell kill"
-  },
-  {
-   "id": "d.t.g3806",
-   "text": "As <N> completes his incantations, a dark wraith's body is ripped apart by rays of light.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell kill"
-  },
-  {
-   "id": "d.t.g3807",
-   "text": "As <N> completes his incantations, the wight captain's body is ripped apart by rays of light.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "spell kill"
   },
   {
    "id": "d.t.g3808",
@@ -7226,18 +5270,6 @@
    "note": "shock kill"
   },
   {
-   "id": "d.t.g3860",
-   "text": "Bad.sh has suddenly arrived.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "arrival variant"
-  },
-  {
    "id": "d.t.g3864",
    "text": "Bill <O> is stunned and will probably die soon.",
    "notTags": [
@@ -7250,30 +5282,6 @@
    "note": "stunned state"
   },
   {
-   "id": "d.t.g3865",
-   "text": "Bill <O>, wielding <O>, is here, fighting <N>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
-   "id": "d.t.g3866",
-   "text": "Black man arrives from above.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
-  },
-  {
    "id": "d.t.g3870",
    "text": "Brolg <O> and ancient powers make <N> twist in pain.",
    "notTags": [
@@ -7284,18 +5292,6 @@
    "priority": 0,
    "source": "triage",
    "note": "spell cry variant"
-  },
-  {
-   "id": "d.t.g3871",
-   "text": "Brolg the orkish shaman is stunned and will probably die soon.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "room occupant"
   },
   {
    "id": "d.t.g3872",
@@ -7322,18 +5318,6 @@
    "note": "drain variant"
   },
   {
-   "id": "d.t.g3886",
-   "text": "Forek now follows <N>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "now follows variant"
-  },
-  {
    "id": "d.t.g3903",
    "text": "Hate throws <O> at <N>, completely enveloping her in flames.",
    "notTags": [
@@ -7344,42 +5328,6 @@
    "priority": 0,
    "source": "triage",
    "note": "fireball on ally variant"
-  },
-  {
-   "id": "d.t.g3905",
-   "text": "Hum now follows True.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "now follows variant"
-  },
-  {
-   "id": "d.t.g3921",
-   "text": "Murog, the <N> has ARRIVED from below.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "arrival variant"
-  },
-  {
-   "id": "d.t.g3922",
-   "text": "Murog, the <N> has ARRIVED from the EAST.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "arrival variant"
   },
   {
    "id": "d.t.g3950",
@@ -7526,30 +5474,6 @@
    "note": "fight detail, stranger or hit"
   },
   {
-   "id": "d.t.g4053",
-   "text": "<N> stops following Bad.sh.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "stops following variant"
-  },
-  {
-   "id": "d.t.g4057",
-   "text": "<N> stops following Massacre.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "stops following variant"
-  },
-  {
    "id": "d.t.g4065",
    "text": "Using his lockpicks, <N> tries to enable <O>...",
    "notTags": [
@@ -7598,162 +5522,6 @@
    "note": "shudder variant"
   },
   {
-   "id": "d.t.g4169",
-   "text": "You stop following Breaux.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "you stop following variant"
-  },
-  {
-   "id": "d.t.g4170",
-   "text": "You stop following D rb.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "you stop following variant"
-  },
-  {
-   "id": "d.t.g4171",
-   "text": "You stop following Dawn.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "you stop following variant"
-  },
-  {
-   "id": "d.t.g4172",
-   "text": "You stop following Dur.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "you stop following variant"
-  },
-  {
-   "id": "d.t.g4173",
-   "text": "You stop following Fear.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "you stop following variant"
-  },
-  {
-   "id": "d.t.g4174",
-   "text": "You stop following Globb.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "you stop following variant"
-  },
-  {
-   "id": "d.t.g4175",
-   "text": "You stop following Gruff.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "you stop following variant"
-  },
-  {
-   "id": "d.t.g4176",
-   "text": "You stop following Pryst.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "you stop following variant"
-  },
-  {
-   "id": "d.t.g4177",
-   "text": "You stop following Sert.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "you stop following variant"
-  },
-  {
-   "id": "d.t.g4178",
-   "text": "You stop following Shake.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "you stop following variant"
-  },
-  {
-   "id": "d.t.g4179",
-   "text": "You stop following Sharmak.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "you stop following variant"
-  },
-  {
-   "id": "d.t.g4180",
-   "text": "You stop following True.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "you stop following variant"
-  },
-  {
-   "id": "d.t.g4181",
-   "text": "You stop following Trzrak.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 0,
-   "source": "triage",
-   "note": "you stop following variant"
-  },
-  {
    "id": "d.t.g4197",
    "text": "Your familiar goes back from whence it came.",
    "notTags": [
@@ -7764,44 +5532,6 @@
    "priority": 0,
    "source": "triage",
    "note": "familiar left, effect"
-  },
-  {
-   "id": "d.t.g0000",
-   "text": "PANIC! You couldn't escape!",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "route": "screen",
-   "note": "failed flee"
-  },
-  {
-   "id": "d.t.g0001",
-   "text": "PANIC! You can't quit <O>!",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "route": "screen",
-   "note": "cannot quit fight"
-  },
-  {
-   "id": "d.t.g0004",
-   "text": "<N> leaves his hiding place.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "user verdict, leaves hiding"
   },
   {
    "id": "d.t.g0007",
@@ -7816,19 +5546,6 @@
    "note": "sun weakness, per guide"
   },
   {
-   "id": "d.t.g0008",
-   "text": "You try to flee, but cannot!",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "route": "screen",
-   "note": "failed flee"
-  },
-  {
    "id": "d.t.g0010",
    "text": "<O> falls on you from above.",
    "notTags": [
@@ -7841,92 +5558,6 @@
    "note": "hazard you must not miss"
   },
   {
-   "id": "d.t.g0015",
-   "text": "You are too afraid.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "route": "screen",
-   "note": "too afraid to flee"
-  },
-  {
-   "id": "d.t.g0018",
-   "text": "That really HURT!",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "route": "screen",
-   "note": "That really HURT, user verdict"
-  },
-  {
-   "id": "d.t.g0019",
-   "text": "You are now under water, slowly using up your oxygen.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "oxygen running out"
-  },
-  {
-   "id": "d.t.g0024",
-   "text": "You are dead! Sorry...",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "own death per guide"
-  },
-  {
-   "id": "d.t.g0025",
-   "text": "You failed swimming there.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "failed swim, per guide"
-  },
-  {
-   "id": "d.t.g0027",
-   "text": "You don't feel well outside.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "sun sickness outdoors"
-  },
-  {
-   "id": "d.t.g0029",
-   "text": "You failed to climb there and fall down, hurting yourself.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "fall hurts you"
-  },
-  {
    "id": "d.t.g0030",
    "text": "<N> is dragged back by <O>.",
    "notTags": [
@@ -7937,18 +5568,6 @@
    "priority": 3,
    "source": "triage",
    "note": "dragged, per guide"
-  },
-  {
-   "id": "d.t.g0034",
-   "text": "You are drowning!",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "drowning danger"
   },
   {
    "id": "d.t.g0038",
@@ -8060,30 +5679,6 @@
    "note": "hazard you must not miss"
   },
   {
-   "id": "d.t.g0072",
-   "text": "The day has begun. You feel so weak under <O>!",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "day begun weak, per guide"
-  },
-  {
-   "id": "d.t.g0073",
-   "text": "The night has begun. You feel stronger in <O>!",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "night begun stronger, per guide"
-  },
-  {
    "id": "d.t.g0077",
    "text": "<O> of flames is here, incinerating you.",
    "notTags": [
@@ -8094,18 +5689,6 @@
    "priority": 3,
    "source": "triage",
    "note": "hazard you must not miss"
-  },
-  {
-   "id": "d.t.g0078",
-   "text": "<N> passes dangerously close to your hiding place.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "user verdict, passes close"
   },
   {
    "id": "d.t.g0082",
@@ -8132,19 +5715,6 @@
    "note": "thief in your purse"
   },
   {
-   "id": "d.t.g0091",
-   "text": "You are unable to manoeuvre past <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "route": "screen",
-   "note": "movement block per guide"
-  },
-  {
    "id": "d.t.g0101",
    "text": "<N> cannot manoeuvre past <O>.",
    "notTags": [
@@ -8155,18 +5725,6 @@
    "priority": 3,
    "source": "triage",
    "note": "mob cannot manoeuvre past, per guide"
-  },
-  {
-   "id": "d.t.g0103",
-   "text": "Your lungs seem to burst as <N> squeezes <O> of them.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "squeezed lungs, user verdict"
   },
   {
    "id": "d.t.g0104",
@@ -8207,19 +5765,6 @@
    "note": "held or trapped"
   },
   {
-   "id": "d.t.g0117",
-   "text": "You failed to escape <O>!",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "route": "screen",
-   "note": "failed escape, per guide"
-  },
-  {
    "id": "d.t.g0123",
    "text": "Thick cobwebs cover <O>, ensnaring you in their sticky strands.",
    "notTags": [
@@ -8230,19 +5775,6 @@
    "priority": 3,
    "source": "triage",
    "note": "hazard you must not miss"
-  },
-  {
-   "id": "d.t.g0125",
-   "text": "You have been blinded!",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "route": "screen",
-   "note": "you are blinded"
   },
   {
    "id": "d.t.g0126",
@@ -8355,18 +5887,6 @@
    "note": "hazard you must not miss"
   },
   {
-   "id": "d.t.g0171",
-   "text": "You failed swimming on the water and drowned for <O>!",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "drowned"
-  },
-  {
    "id": "d.t.g0174",
    "text": "You panic but can't stop fighting to flee.",
    "notTags": [
@@ -8402,18 +5922,6 @@
    "priority": 3,
    "source": "triage",
    "note": "user verdict, stunned dying"
-  },
-  {
-   "id": "d.t.g0189",
-   "text": "<O> to the east suddenly shatters.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "door shatters per guide"
   },
   {
    "id": "d.t.g0190",
@@ -8477,18 +5985,6 @@
    "note": "mob prevents you going, block"
   },
   {
-   "id": "d.t.g0209",
-   "text": "You have found <O>!",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "user verdict, you found"
-  },
-  {
    "id": "d.t.g0215",
    "text": "<N>, you realise that yet again <O> of drowned <N> has been lost... Despair settles on you.",
    "notTags": [
@@ -8499,31 +5995,6 @@
    "priority": 3,
    "source": "triage",
    "note": "own death despair"
-  },
-  {
-   "id": "d.t.g0220",
-   "text": "You lose your balance and fall!",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "you fall"
-  },
-  {
-   "id": "d.t.g0221",
-   "text": "Thick, sticky cobwebs stick to your limbs, preventing you from moving.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "route": "screen",
-   "note": "held or trapped"
   },
   {
    "id": "d.t.g0236",
@@ -8574,31 +6045,6 @@
    "priority": 3,
    "source": "triage",
    "note": "backstabbed to death"
-  },
-  {
-   "id": "d.t.g0259",
-   "text": "You hear a loud rumbling sound all around you!",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "hazard you must not miss"
-  },
-  {
-   "id": "d.t.g0261",
-   "text": "The sun burns you! You slowly turn into stone.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "route": "screen",
-   "note": "turning to stone in sun"
   },
   {
    "id": "d.t.g0262",
@@ -8759,18 +6205,6 @@
    "note": "user verdict, limbs cold, eyelids"
   },
   {
-   "id": "d.t.g0410",
-   "text": "Your lungs burn as you fail to stay afloat for <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "drowning, user verdict"
-  },
-  {
    "id": "d.t.g0436",
    "text": "Holding your breath and with closed eyes, you are squeezed below <O> of the water.",
    "notTags": [
@@ -8807,18 +6241,6 @@
    "note": "drowning"
   },
   {
-   "id": "d.t.g0450",
-   "text": "You are falling through space.....",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "falling through space"
-  },
-  {
    "id": "d.t.g0469",
    "text": "You are drawn further into <O> of <O>.",
    "notTags": [
@@ -8841,18 +6263,6 @@
    "priority": 3,
    "source": "triage",
    "note": "hazard you must not miss"
-  },
-  {
-   "id": "d.t.g0471",
-   "text": "You are pulled into <O>. You die!",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "pulled in, you die"
   },
   {
    "id": "d.t.g0472",
@@ -8988,18 +6398,6 @@
    "note": "hazard you must not miss"
   },
   {
-   "id": "d.t.g0547",
-   "text": "With <O> and <O> of weight, <O> of <O>, and <O>. You lose your balance and fall headlong towards the river.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "hazard you must not miss"
-  },
-  {
    "id": "d.t.g0548",
    "text": "You are paralysed!",
    "notTags": [
@@ -9023,18 +6421,6 @@
    "priority": 3,
    "source": "triage",
    "note": "plummeting over fall"
-  },
-  {
-   "id": "d.t.g0550",
-   "text": "You drowned!",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "you drowned"
   },
   {
    "id": "d.t.g0566",
@@ -9155,31 +6541,6 @@
    "priority": 3,
    "source": "triage",
    "note": "hazard you must not miss"
-  },
-  {
-   "id": "d.t.g0689",
-   "text": "You are entangled by foul spider webs!",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "route": "screen",
-   "note": "held, webbed or blocked"
-  },
-  {
-   "id": "d.t.g0690",
-   "text": "You are incapacitated <O>, if not aided.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "you incapacitated, die unless aided"
   },
   {
    "id": "d.t.g0695",
@@ -9304,19 +6665,6 @@
    "note": "zapped to ashes, you die"
   },
   {
-   "id": "d.t.g0994",
-   "text": "<N>! That really HURT!",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "route": "screen",
-   "note": "That really HURT"
-  },
-  {
    "id": "d.t.g1016",
    "text": "<O> and falls upon you. You are crushed by <O>.",
    "notTags": [
@@ -9387,18 +6735,6 @@
    "priority": 3,
    "source": "triage",
    "note": "breaking under weight, fall"
-  },
-  {
-   "id": "d.t.g1025",
-   "text": "<O> at you, death is immediate.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "death is immediate"
   },
   {
    "id": "d.t.g1026",
@@ -9499,18 +6835,6 @@
    "note": "forest eats your corpse"
   },
   {
-   "id": "d.t.g1096",
-   "text": "As you lose your concentration, <O>, incinerating <O> and severely wounding you. <N>! That really HURT!",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "hazard you must not miss"
-  },
-  {
    "id": "d.t.g1108",
    "text": "Finding no escape, you are almost instantly crushed.",
    "notTags": [
@@ -9546,18 +6870,6 @@
    "priority": 3,
    "source": "triage",
    "note": "ground crumbles, fall"
-  },
-  {
-   "id": "d.t.g1226",
-   "text": "Water engulfs you and your lungs burn as you fail to stay above water.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "lungs burn, drowning"
   },
   {
    "id": "d.t.g1227",
@@ -9622,18 +6934,6 @@
    "note": "hazard you must not miss"
   },
   {
-   "id": "d.t.g1261",
-   "text": "You die as <O> with bright light.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "you die in bright light"
-  },
-  {
    "id": "d.t.g1264",
    "text": "You faint dead away...",
    "notTags": [
@@ -9656,19 +6956,6 @@
    "priority": 3,
    "source": "triage",
    "note": "endless fall"
-  },
-  {
-   "id": "d.t.g1284",
-   "text": "You have been cocooned.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "route": "screen",
-   "note": "held, webbed or blocked"
   },
   {
    "id": "d.t.g1285",
@@ -9744,18 +7031,6 @@
    "note": "fall stopped"
   },
   {
-   "id": "d.t.g1309",
-   "text": "Your lungs burn with <O> to breathe.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "drowning, cannot breathe"
-  },
-  {
    "id": "d.t.g1312",
    "text": "Your pushing through the door has disturbed <O>!",
    "notTags": [
@@ -9779,44 +7054,6 @@
    "source": "triage",
    "route": "screen",
    "note": "cannot go there riding, block"
-  },
-  {
-   "id": "d.t.g1489",
-   "text": "<O> leaves his hiding place.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "hidden enemy appears"
-  },
-  {
-   "id": "d.t.g1491",
-   "text": "Your mount refuses to follow your orders!",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "route": "screen",
-   "note": "mount refuses orders"
-  },
-  {
-   "id": "d.t.g1495",
-   "text": "You are too exhausted.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "route": "screen",
-   "note": "too exhausted to move"
   },
   {
    "id": "d.t.g1496",
@@ -9870,30 +7107,6 @@
    "note": "door in motion blocks you"
   },
   {
-   "id": "d.t.g1529",
-   "text": "<N>: inactivity timeout in <#> seconds.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "inactivity kick coming"
-  },
-  {
-   "id": "d.t.g1531",
-   "text": "ZBLAM! A trained horse doesn't want you riding him anymore.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "thrown from mount, lost mount"
-  },
-  {
    "id": "d.t.g1536",
    "text": "<O> seems to blur for <O>.",
    "notTags": [
@@ -9916,18 +7129,6 @@
    "priority": 3,
    "source": "triage",
    "note": "thief sneaking near purse"
-  },
-  {
-   "id": "d.t.g1575",
-   "text": "You have revealed <N>!",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "you revealed a hider"
   },
   {
    "id": "d.t.g1582",
@@ -10113,18 +7314,6 @@
    "priority": 3,
    "source": "triage",
    "note": "cannot block attack"
-  },
-  {
-   "id": "d.t.g1864",
-   "text": "Automatic reboot. Come back in <O>.",
-   "notTags": [
-    "comm",
-    "prompt",
-    "pager"
-   ],
-   "priority": 3,
-   "source": "triage",
-   "note": "automatic reboot, leave game"
   },
   {
    "id": "d.t.g1877",
@@ -10785,7 +7974,7 @@
   },
   {
    "id": "d.s.block_exit_blur",
-   "regex": "exit .* seems to blur for a while|utters the words '.*block door|BLOCKED or BROKEN",
+   "regex": "exit .* seems to blur for a while|utters the words '.*block door",
    "notTags": [
     "comm",
     "room",
@@ -11526,7 +8715,7 @@
   },
   {
    "id": "d.s.moria_boulder",
-   "regex": "boulder|rolls toward you|rumbling",
+   "regex": "boulder.*rolls|rolls toward you|loud rumbling",
    "notTags": [
     "comm",
     "room",
@@ -11801,7 +8990,7 @@
   },
   {
    "id": "d.s.decoy_flavor",
-   "regex": "You feel stealthy again|You feel bolder|You smell blood|flies high above|Boring kill",
+   "regex": "You feel stealthy again|You smell blood|flies high above|Boring kill|makes a silly gesture",
    "notTags": [
     "comm",
     "room",
