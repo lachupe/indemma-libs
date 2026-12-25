@@ -515,7 +515,16 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
             if (!isInGame(*gameState)) {
                 publishTradeReplies(m_observer, m_tradeLines.receivePrompt());
             }
+            if (*gameState == GameStateEnum::IN_VOID && facts.kind.isEmpty()) {
+                facts.kind = QStringLiteral("session.void");
+            }
             m_observer.observeGameState(*gameState);
+        }
+        if (facts.kind.isEmpty()) {
+            const QString evKind = eventLineKindOf(plain);
+            if (!evKind.isEmpty()) {
+                facts.kind = evKind;
+            }
         }
         // The account menu, `list`'s characters and the menu's refusals. The `Account> ` prompt
         // comes as a line or glued to the next, so this reads every chunk, GO-AHEAD or not;

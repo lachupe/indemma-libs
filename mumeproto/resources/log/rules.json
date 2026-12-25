@@ -454,6 +454,38 @@
    "source": "mumetext"
   },
   {
+   "id": "d.k.session.void",
+   "kind": "session.void",
+   "priority": 4,
+   "source": "mumetext"
+  },
+  {
+   "id": "d.k.session.rent_confiscated",
+   "kind": "session.rent_confiscated",
+   "priority": 8,
+   "source": "mumetext"
+  },
+  {
+   "id": "d.k.room.ambush",
+   "kind": "room.ambush",
+   "priority": 4,
+   "route": "screen",
+   "source": "mumetext"
+  },
+  {
+   "id": "d.k.combat.charm.attempt",
+   "kind": "combat.charm.attempt",
+   "priority": 4,
+   "route": "screen",
+   "source": "mumetext"
+  },
+  {
+   "id": "d.k.news.unread",
+   "kind": "news.unread",
+   "priority": 0,
+   "source": "mumetext"
+  },
+  {
    "id": "d.k.affect.need",
    "kind": "affect.need",
    "priority": 0,
@@ -633,7 +665,6 @@
     ]
    },
    "priority": 4,
-   "route": "screen",
    "source": "mumetext"
   },
   {
@@ -657,7 +688,6 @@
     ]
    },
    "priority": 4,
-   "route": "screen",
    "source": "mumetext"
   },
   {

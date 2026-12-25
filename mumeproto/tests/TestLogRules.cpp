@@ -935,7 +935,24 @@ void TestLogRules::unifiedKindsAndNoLeaksTest()
 
     const LogResult fled = rankParsed(QStringLiteral("You flee head over heels."));
     QCOMPARE(fled.priority, 4);
-    QCOMPARE(fled.route, LogRouteEnum::SCREEN);
+    QCOMPARE(fled.route, LogRouteEnum::LOG);
+
+    QCOMPARE(eventLineKindOf(QStringLiteral("You feel a hidden presence.")),
+             QStringLiteral("room.ambush"));
+    QCOMPARE(eventLineKindOf(QStringLiteral(
+                 "You shudder while An orc attempts to force his will upon you.")),
+             QStringLiteral("combat.charm.attempt"));
+    QCOMPARE(eventLineKindOf(QStringLiteral(
+                 "Your equipment has been confiscated to cover the cost.")),
+             QStringLiteral("session.rent_confiscated"));
+    QCOMPARE(eventLineKindOf(QStringLiteral("Unread messages:")),
+             QStringLiteral("news.unread"));
+
+    LogLine ambush = lineOf("You feel a hidden presence.", {QStringLiteral("text")});
+    ambush.kind = QStringLiteral("room.ambush");
+    const LogResult ambushRes = rules.classify(ambush, calm);
+    QCOMPARE(ambushRes.priority, 4);
+    QCOMPARE(ambushRes.route, LogRouteEnum::SCREEN);
 
     QCOMPARE(rankParsed(QStringLiteral("Alas, you cannot go that way...")).priority, 0);
     QCOMPARE(rankParsed(QStringLiteral("Wimpy set to: 18")).priority, 0);

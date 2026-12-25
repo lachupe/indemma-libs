@@ -145,6 +145,7 @@ NODISCARD std::optional<LineTagEnum> commTagOf(const XmlElement &element);
 /// its actor and target go into the names, "you" into `about`.
 void tagCombat(LineFacts &facts, const CombatEvent &event);
 NODISCARD QString combatLineKindOf(const CombatEvent &event);
+NODISCARD QString eventLineKindOf(const QString &plain);
 
 /// The tag of a line the item tracker claimed (`items`), and whose listing it was: the player's
 /// own ("you", every container included) goes into `about`, someone else's name into the names,

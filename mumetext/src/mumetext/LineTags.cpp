@@ -306,6 +306,34 @@ QString combatLineKindOf(const CombatEvent &event)
     return QString{};
 }
 
+QString eventLineKindOf(const QString &plain)
+{
+    const QString t = plain.trimmed();
+    if (t.isEmpty()) {
+        return QString{};
+    }
+    if (t == u"You feel a hidden presence."
+        || t.endsWith(u" leaves his hiding place.")
+        || t.endsWith(u" leaves her hiding place.")
+        || t.endsWith(u" passes dangerously close to your hiding place.")) {
+        return QStringLiteral("room.ambush");
+    }
+    if (t.startsWith(u"You shudder while ")
+        && t.contains(u" attempts to force ")
+        && t.endsWith(u" will upon you.")) {
+        return QStringLiteral("combat.charm.attempt");
+    }
+    if (t == u"Your equipment has been confiscated to cover the cost.") {
+        return QStringLiteral("session.rent_confiscated");
+    }
+    if (t == u"Unread messages:"
+        || t.startsWith(u"News of Arda ")
+        || t == u"Use \"look board\" to see a list of messages you have not read yet.") {
+        return QStringLiteral("news.unread");
+    }
+    return QString{};
+}
+
 void tagCombat(LineFacts &facts, const CombatEvent &event)
 {
     if (event.kind != CombatKindEnum::SKILL) {
