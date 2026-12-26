@@ -910,12 +910,14 @@ void AbstractTelnet::onReadInternal(const TelnetIacBytes &data)
     QByteArray *const unpacked = m_keepsPlaces ? &kept : nullptr;
 
     int pos = 0;
+    int totalOut = 0;
     while (pos < data.size()) {
         if (m_inflateTelnet) {
             const int remaining = onReadInternalInflate(data.getQByteArray().data() + pos,
                                                         static_cast<int>(data.size()) - pos,
                                                         cleanData,
-                                                        unpacked);
+                                                        unpacked,
+                                                        totalOut);
             pos = static_cast<int>(data.length()) - remaining;
             // Continue because there might be additional chunks left to inflate
             continue;
@@ -1113,13 +1115,15 @@ void AbstractTelnet::onReadInternal2(AppendBuffer &cleanData, const uint8_t c)
 int AbstractTelnet::onReadInternalInflate(const char *const data,
                                           const int length,
                                           AppendBuffer &cleanData,
-                                          QByteArray *const unpacked)
+                                          QByteArray *const unpacked,
+                                          int &totalOut)
 {
 #ifdef MMAPPER_NO_ZLIB
     (void) data;
     (void) length;
     (void) cleanData;
     (void) unpacked;
+    (void) totalOut;
     abandonCompression("this build has no zlib");
     return 0;
 #else
@@ -1129,7 +1133,6 @@ int AbstractTelnet::onReadInternalInflate(const char *const data,
     auto &stream = deref(m_zstream_pimpl).zstream;
     stream.avail_in = static_cast<uint32_t>(length);
     stream.next_in = reinterpret_cast<const Bytef *>(data);
-    int totalOut = 0;
 
     /* decompress until deflate stream ends */
     do {

@@ -301,7 +301,8 @@ private:
     void processTelnetSubnegotiation(const AppendBuffer &payload);
 
 private:
-    NODISCARD int onReadInternalInflate(const char *, int, AppendBuffer &, QByteArray *unpacked);
+    NODISCARD int onReadInternalInflate(
+        const char *, int, AppendBuffer &, QByteArray *unpacked, int &totalOut);
     void resetCompress();
     void abandonCompression(const char *why);
     void processGA(AppendBuffer &cleanData);

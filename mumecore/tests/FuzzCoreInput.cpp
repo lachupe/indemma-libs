@@ -3,7 +3,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -59,31 +61,100 @@ struct Config final
     uint64_t iterations = 600;
     double seconds = 0.0;
     bool hasIterations = false;
+    bool hasSeconds = false;
     bool verbose = false;
+    bool showHelp = false;
 };
 
 void quietQtMessageHandler(QtMsgType, const QMessageLogContext &, const QString &) {}
 
-Config parseArgs(const int argc, char **const argv)
+void printUsage(const char *const prog)
 {
-    Config cfg;
+    std::fprintf(stderr,
+                 "Usage: %s [--seed=UINT64] [--iterations=UINT64] [--seconds=POS_FLOAT] [--verbose] [--help]\n",
+                 prog != nullptr ? prog : "FuzzCoreInput");
+}
+
+bool parseUint64(const std::string_view text, uint64_t &out)
+{
+    if (text.empty()) {
+        return false;
+    }
+    const unsigned char first = static_cast<unsigned char>(text.front());
+    if (first < '0' || first > '9') {
+        return false;
+    }
+    const std::string buf(text);
+    errno = 0;
+    char *end = nullptr;
+    const unsigned long long val = std::strtoull(buf.c_str(), &end, 10);
+    if (errno != 0 || end != buf.c_str() + buf.size()) {
+        return false;
+    }
+    out = static_cast<uint64_t>(val);
+    return true;
+}
+
+bool parsePositiveDouble(const std::string_view text, double &out)
+{
+    if (text.empty()) {
+        return false;
+    }
+    const unsigned char first = static_cast<unsigned char>(text.front());
+    if ((first < '0' || first > '9') && first != '.') {
+        return false;
+    }
+    const std::string buf(text);
+    errno = 0;
+    char *end = nullptr;
+    const double val = std::strtod(buf.c_str(), &end);
+    if (errno != 0 || end != buf.c_str() + buf.size() || !std::isfinite(val) || val <= 0.0) {
+        return false;
+    }
+    out = val;
+    return true;
+}
+
+bool parseArgs(const int argc, char **const argv, Config &cfg)
+{
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
+        if (arg == "--help" || arg == "-h") {
+            cfg.showHelp = true;
+            return true;
+        }
         if (arg.starts_with("--seed=")) {
-            cfg.seed = std::strtoull(std::string(arg.substr(7)).c_str(), nullptr, 10);
+            if (!parseUint64(arg.substr(7), cfg.seed)) {
+                std::fprintf(stderr, "Invalid --seed value: %s\n", argv[i]);
+                return false;
+            }
         } else if (arg.starts_with("--iterations=")) {
-            cfg.iterations = std::strtoull(std::string(arg.substr(13)).c_str(), nullptr, 10);
+            if (!parseUint64(arg.substr(13), cfg.iterations)) {
+                std::fprintf(stderr, "Invalid --iterations value: %s\n", argv[i]);
+                return false;
+            }
             cfg.hasIterations = true;
         } else if (arg.starts_with("--seconds=")) {
-            cfg.seconds = std::strtod(std::string(arg.substr(10)).c_str(), nullptr);
+            if (!parsePositiveDouble(arg.substr(10), cfg.seconds)) {
+                std::fprintf(stderr, "Invalid --seconds value: %s\n", argv[i]);
+                return false;
+            }
+            cfg.hasSeconds = true;
         } else if (arg == "--verbose") {
             cfg.verbose = true;
+        } else {
+            std::fprintf(stderr, "Unknown argument: %s\n", argv[i]);
+            return false;
         }
     }
-    if (cfg.seconds > 0.0 && !cfg.hasIterations) {
+    if (cfg.hasSeconds && !cfg.hasIterations) {
         cfg.iterations = 0;
     }
-    return cfg;
+    if (cfg.iterations == 0 && !cfg.hasSeconds) {
+        std::fprintf(stderr, "Must specify positive --iterations or positive --seconds\n");
+        return false;
+    }
+    return true;
 }
 
 std::string makeBytes(std::initializer_list<char> list)
@@ -355,7 +426,7 @@ std::string genTelnet(std::mt19937_64 &rng)
             }
         } else if (subOpt == OPT_NEW_ENVIRON) {
             out.push_back(static_cast<char>(rng() % 4));
-            out += std::string("\x00NAME\x01VAL\x02\xff\x03USER", 14);
+            out += std::string("\x00NAME\x01VAL\x02\xff\x03USER", 16);
         } else if (subOpt == OPT_NAWS) {
             const size_t n = static_cast<size_t>(rng() % 8);
             for (size_t i = 0; i < n; ++i) {
@@ -639,7 +710,7 @@ std::string genMarkupAndLines(std::mt19937_64 &rng)
     static constexpr std::array<std::string_view, 16> kPieces{
         "<room>", "</room>", "<name>", "</name>", "<description>", "</description>",
         "<exits>", "</exits>", "<prompt>", "</prompt>", "<tell>", "</tell>",
-        "\x1b[31;999999m", "\x1b]0;title\x07", "\r\n", "\0\b\r\xc3\x28\xff\xfe"};
+        "\x1b[31;999999m", "\x1b]0;title\x07", "\r\n", std::string_view("\0\b\r\xc3\x28\xff\xfe", 7)};
     std::string out;
     const size_t n = 4 + static_cast<size_t>(rng() % 48);
     for (size_t i = 0; i < n; ++i) {
@@ -755,6 +826,18 @@ bool runTargetedCases(FuzzHarness &h, std::mt19937_64 &rng)
             return false;
         }
     }
+    {
+        h.resetConnection(true);
+        const uint64_t before = ignored_input::count("telnet MCCP2 stream, compression turned off");
+        std::string partRaw(3 * 1024 * 1024, '\0');
+        std::string part = makeBytes({TN_IAC, TN_SB, OPT_COMPRESS2, TN_IAC, TN_SE})
+                           + deflateBytes(partRaw, Z_FINISH, Z_BEST_COMPRESSION);
+        h.feedChunked(part + part, rng, 0);
+        if (ignored_input::count("telnet MCCP2 stream, compression turned off") != before + 1 || !h.verifyAlive()) {
+            std::printf("FAIL targeted: MCCP2 concatenated Z_FINISH zip bomb\n");
+            return false;
+        }
+    }
 #endif
     return true;
 }
@@ -763,7 +846,15 @@ bool runTargetedCases(FuzzHarness &h, std::mt19937_64 &rng)
 
 int main(const int argc, char **const argv)
 {
-    const Config cfg = parseArgs(argc, argv);
+    Config cfg;
+    if (!parseArgs(argc, argv, cfg)) {
+        printUsage(argc > 0 ? argv[0] : nullptr);
+        return 2;
+    }
+    if (cfg.showHelp) {
+        printUsage(argc > 0 ? argv[0] : nullptr);
+        return 0;
+    }
     if (!cfg.verbose) {
         qInstallMessageHandler(quietQtMessageHandler);
     }
