@@ -120,7 +120,9 @@ private:
         QString item;
 
         bool replying = false;
+        bool stepDispatched = false;
         bool stepCounted = false;
+        int droppedSteps = 0;
         bool waitingNextStep = false;
         bool raced = false;
         bool ended = false;

@@ -365,12 +365,36 @@ void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &cont
         return refuse("echo off");
     }
 
-    const bool isAuto = payload.value("auto").toBool(false);
-    const bool hold = payload.value("hold").toBool(false);
-    const QString source = payload.value("source").toString().left(CommandList::MAX_ID_CHARS);
+    const auto boolOption = [](const QJsonObject &obj,
+                               const char *const key) -> std::optional<bool> {
+        const QJsonValue value = obj.value(QLatin1String{key});
+        if (value.isUndefined() || value.isNull()) {
+            return false;
+        }
+        if (!value.isBool()) {
+            return std::nullopt;
+        }
+        return value.toBool();
+    };
+    const auto isAutoOpt = boolOption(payload, "auto");
+    const auto holdOpt = boolOption(payload, "hold");
+    const QJsonValue sourceValue = payload.value("source");
+    if (!isAutoOpt.has_value() || !holdOpt.has_value()
+        || (!sourceValue.isUndefined() && !sourceValue.isNull() && !sourceValue.isString())) {
+        return refuse("invalid arguments");
+    }
+    const bool isAuto = *isAutoOpt;
+    const bool hold = *holdOpt;
+    const QString source = sourceValue.isString()
+                               ? sourceValue.toString().left(CommandList::MAX_ID_CHARS)
+                               : QString{};
 
     if (isAuto && !hold && m_commands.fightInRoom()) {
         return refuse("fight");
+    }
+
+    if (quiet() && m_op->state.action == text) {
+        return refuse("already queued");
     }
 
     const auto existing = std::find_if(m_queuedReads.begin(),
@@ -405,6 +429,8 @@ void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &cont
         op.commands << text;
         op.serial = ++m_serial;
         m_op.emplace(std::move(op));
+        updateQueuedReasons();
+        m_op->stepDispatched = true;
         m_commands.submit(stepRequest(1));
         return;
     }
@@ -504,10 +530,12 @@ void CommandRunner::start(Operation op)
     const uint64_t serial = op.serial;
     m_op.emplace(std::move(op));
     updateQueuedReasons();
-    startStep();
     for (int step = 2; m_op.has_value() && m_op->serial == serial && step <= m_op->state.steps;
          ++step) {
         m_commands.hold(stepRequest(step));
+    }
+    if (m_op.has_value() && m_op->serial == serial) {
+        startStep();
     }
 }
 
@@ -537,6 +565,7 @@ void CommandRunner::startStep()
     Operation &op = *m_op;
     ++op.state.step;
     op.replying = false;
+    op.stepDispatched = false;
     op.stepCounted = false;
     op.waitingNextStep = false;
     op.stepText.clear();
@@ -549,6 +578,7 @@ void CommandRunner::startStep()
     op.state.reason.clear();
     op.state.text.clear();
     publishState();
+    op.stepDispatched = true;
     if (op.untilLimit || op.state.step == 1) {
         m_commands.submit(stepRequest(op.state.step));
     } else {
@@ -599,10 +629,11 @@ void CommandRunner::finish(const TradeStatusEnum status,
         updateQueuedReasons();
         return;
     }
-    const int notSent = m_commands.dropHeld(op.serial, dropReason);
+    const int notSent = m_commands.dropHeld(op.serial, dropReason) + op.droppedSteps;
     if (op.tally != nullptr) {
+        const bool currentUnresolved = (op.replying || op.stepDispatched) && !op.stepCounted;
         op.state.done = op.tally->done;
-        op.state.unclear = op.tally->unclear + (op.replying && !op.stepCounted ? 1 : 0);
+        op.state.unclear = op.tally->unclear + (currentUnresolved ? 1 : 0);
         op.state.notSent = notSent;
     }
     if (op.replying) {
@@ -759,6 +790,9 @@ void CommandRunner::onCommandChanged(const ListedCommand &command)
     }
     if (isStep(command)) {
         m_op->stepCounted = true;
+    }
+    if (command.state == CommandStateEnum::DROPPED) {
+        ++m_op->droppedSteps;
     }
     if (command.state == CommandStateEnum::DROPPED) {
         if (isStep(command) && command.reason == QStringLiteral("never left")) {
@@ -949,7 +983,7 @@ void CommandRunner::onPrompt()
 void CommandRunner::onFightStarted()
 {
     if (m_op.has_value() && !quiet()) {
-        m_op->state.unanswered = m_op->replying;
+        m_op->state.unanswered = m_op->replying || (m_op->stepDispatched && !m_op->stepCounted);
         finish(TradeStatusEnum::STOPPED,
                QStringLiteral("fight"),
                true,

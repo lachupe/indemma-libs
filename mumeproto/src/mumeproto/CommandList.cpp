@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <utility>
 
 #include <QJsonArray>
@@ -98,9 +99,6 @@ NODISCARD bool flagOf(const QJsonValue &value)
 
 NODISCARD bool fightingOf(const QJsonValue &value)
 {
-    if (value.isUndefined() || value.isNull()) {
-        return false;
-    }
     if (value.isBool()) {
         return value.toBool();
     }
@@ -110,7 +108,19 @@ NODISCARD bool fightingOf(const QJsonValue &value)
     if (value.isDouble()) {
         return value.toDouble() > 0.0;
     }
-    return true;
+    return false;
+}
+
+NODISCARD std::optional<int64_t> charIdOf(const QJsonValue &value)
+{
+    if (!value.isDouble()) {
+        return std::nullopt;
+    }
+    const double d = value.toDouble();
+    if (!(d >= 0.0 && d <= 9007199254740991.0) || d != std::floor(d)) {
+        return std::nullopt;
+    }
+    return static_cast<int64_t>(d);
 }
 
 NODISCARD bool isHeldEntry(const std::shared_ptr<ListedCommand> &entry)
@@ -560,7 +570,12 @@ bool CommandList::hasLeaving() const
 
 bool CommandList::quietBlocked() const
 {
-    return fightInRoom() || m_waitingFlag || m_bashedFlag || oldestSent() != nullptr;
+    return fightInRoom() || m_waitingFlag || m_bashedFlag
+           || std::any_of(m_commands.begin(), m_commands.end(), [](const Entry &entry) {
+                  return entry->state == S::SENT
+                         && entry->request.sender != QStringLiteral("read")
+                         && entry->request.sender != QStringLiteral("core");
+              });
 }
 
 void CommandList::syncQuiet()
@@ -594,8 +609,7 @@ bool CommandList::hasUnanswered() const
 
 bool CommandList::isQuiet() const
 {
-    return !fightInRoom() && !m_waitingFlag && !m_bashedFlag && !m_pagerOpen
-           && oldestSent() == nullptr && !hasLeaving()
+    return !fightInRoom() && !m_waitingFlag && !m_bashedFlag && settled()
            && (!m_quietFrom.has_value() || now() - *m_quietFrom >= QUIET_MS);
 }
 
@@ -833,6 +847,8 @@ void CommandList::onGmcp(const GmcpMessage &msg)
     }
     const QJsonValue payload = doc.array().first();
     const bool wasFighting = fightInRoom();
+    const bool wasWaiting = m_waitingFlag;
+    const bool wasBashed = m_bashedFlag;
 
     if (msg.isCharVitals() && payload.isObject()) {
         const QJsonObject obj = payload.toObject();
@@ -853,33 +869,37 @@ void CommandList::onGmcp(const GmcpMessage &msg)
                 continue;
             }
             const QJsonObject obj = entry.toObject();
-            const QJsonValue id = obj.value(QStringLiteral("id"));
-            if (id.isDouble() && fightingOf(obj.value(QStringLiteral("fighting")))) {
-                m_roomFighting.insert(static_cast<int64_t>(id.toDouble()));
+            if (const auto charId = charIdOf(obj.value(QStringLiteral("id")));
+                charId.has_value() && fightingOf(obj.value(QStringLiteral("fighting")))) {
+                m_roomFighting.insert(*charId);
             }
         }
     } else if ((msg.isRoomCharsAdd() || msg.isRoomCharsUpdate()) && payload.isObject()) {
         const QJsonObject obj = payload.toObject();
-        const QJsonValue id = obj.value(QStringLiteral("id"));
-        if (id.isDouble()) {
-            const int64_t charId = static_cast<int64_t>(id.toDouble());
+        if (const auto charId = charIdOf(obj.value(QStringLiteral("id")))) {
             if (obj.contains(QStringLiteral("fighting"))) {
                 if (fightingOf(obj.value(QStringLiteral("fighting")))) {
-                    m_roomFighting.insert(charId);
+                    m_roomFighting.insert(*charId);
                 } else {
-                    m_roomFighting.erase(charId);
+                    m_roomFighting.erase(*charId);
                 }
             } else if (msg.isRoomCharsAdd()) {
-                m_roomFighting.erase(charId);
+                m_roomFighting.erase(*charId);
             }
         }
-    } else if (msg.isRoomCharsRemove() && payload.isDouble()) {
-        m_roomFighting.erase(static_cast<int64_t>(payload.toDouble()));
+    } else if (msg.isRoomCharsRemove()) {
+        if (const auto charId = charIdOf(payload)) {
+            m_roomFighting.erase(*charId);
+        }
     }
 
     syncQuiet();
+    const bool clearedFlag = (wasFighting && !fightInRoom()) || (wasWaiting && !m_waitingFlag)
+                             || (wasBashed && !m_bashedFlag);
     if (!wasFighting && fightInRoom() && m_listener != nullptr) {
         m_listener->onFightStarted();
+    } else if (clearedFlag && m_listener != nullptr) {
+        m_listener->onTick();
     }
 }
 

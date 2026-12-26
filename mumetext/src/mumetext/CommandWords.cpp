@@ -321,7 +321,7 @@ bool letsDialogContinue(const QString &command)
     bool anyLine = false;
     for (const SentCommand &line : splitSentCommands(command, 0)) {
         if (line.verb.isEmpty()) {
-            continue;
+            return false;
         }
         anyLine = true;
         if (line.line.contains(QLatin1Char(';'))) {
@@ -332,6 +332,9 @@ bool letsDialogContinue(const QString &command)
         }
         const Verb *const verb = findVerb(line.verb);
         if (verb == nullptr || !verb->dialogSafe) {
+            return false;
+        }
+        if (QLatin1String{verb->word} == QLatin1String{"group"} && !line.args.isEmpty()) {
             return false;
         }
     }

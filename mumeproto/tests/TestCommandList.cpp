@@ -1139,10 +1139,11 @@ void TestCommandList::fightAndQuietClockTest()
     QCOMPARE(listener.fights, 1);
 
     mume.observer.observeSentToUserGmcp(gmcp(R"(Char.Vitals {"opponent":"   "})"));
+    QCOMPARE(listener.ticks, 1);
     QVERIFY(!mume.list->fightInRoom());
     QVERIFY(!mume.list->isQuiet());
     mume.wait(CommandList::QUIET_MS - 1);
-    QCOMPARE(listener.ticks, 1);
+    QCOMPARE(listener.ticks, 2);
     QVERIFY(!mume.list->isQuiet());
     mume.wait(1);
     QVERIFY(mume.list->isQuiet());
@@ -1193,7 +1194,26 @@ void TestCommandList::fightAndQuietClockTest()
     QVERIFY(mume.list->fightInRoom());
     mume.observer.observeSentToUserGmcp(gmcp(R"(Room.Chars.Set [{"id":9,"fighting":null}])"));
     QVERIFY(!mume.list->fightInRoom());
+    mume.observer.observeSentToUserGmcp(
+        gmcp(R"(Room.Chars.Set [{"id":10,"fighting":{}},{"id":11,"fighting":[]},)"
+             R"({"id":1e20,"fighting":true},{"id":-1,"fighting":true},{"id":1.5,"fighting":true}])"));
+    QVERIFY(!mume.list->fightInRoom());
+    mume.observer.observeSentToUserGmcp(gmcp(R"(Room.Chars.Remove 1e20)"));
+    mume.observer.observeSentToUserGmcp(gmcp(R"(Room.Chars.Remove -1)"));
     mume.wait(CommandList::QUIET_MS);
+    QVERIFY(mume.list->isQuiet());
+
+    CommandRequest coreCmd;
+    coreCmd.text = QStringLiteral("change prompt pretype on");
+    coreCmd.id = QStringLiteral("core-1");
+    coreCmd.sender = QStringLiteral("core");
+    mume.list->submit(coreCmd);
+    mume.flush();
+    mume.line("Ok.");
+    mume.prompt();
+    mume.wait(CommandList::SETTLE_MS - 1);
+    QVERIFY(!mume.list->isQuiet());
+    mume.wait(1);
     QVERIFY(mume.list->isQuiet());
 
     mume.room(100, CommandEnum::NORTH);
@@ -1399,6 +1419,12 @@ void TestCommandList::letsDialogContinueTest()
                                    "whet sword",
                                    "say hi;flee",
                                    "say hi\nnorth",
+                                   "say hi\n\n",
+                                   "say hi\n\nscore",
+                                   "group bob",
+                                   "group me",
+                                   "group bob remove",
+                                   "group bob transfer",
                                    "",
                                    "   ",
                                    "xyzzy"}) {
