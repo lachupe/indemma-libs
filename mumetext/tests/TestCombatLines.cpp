@@ -2778,6 +2778,12 @@ void TestCombatLines::rangedTest()
     QCOMPARE(aimed.verb, QString("shoot"));
     QCOMPARE(aimed.effect, QString("vicious bow"));
     QCOMPARE(aimed.detail, QString("aim"));
+    QCOMPARE(combatLineKindOf(aimed), QString("combat.blow.aim"));
+    CombatEvent aimedOther = aimed;
+    aimedOther.target = QStringLiteral("Gimli");
+    QCOMPARE(combatLineKindOf(aimedOther), QString("combat.blow"));
+    const auto nocked = parsed("An orc archer nocks a missile in a short bow.");
+    QCOMPARE(combatLineKindOf(nocked), QString("combat.blow"));
 
     for (const char *line : {"You load a metal-cased bolt into your crossbow.",
                              "You load a bolt into your crossbow.",

@@ -18,6 +18,17 @@ constexpr int MAX_REPLY_LINES = 200;
 /// Lines that are none of the sheet's own before it is taken to have ended without a prompt:
 /// an old sheet's "You are a citizen of: GoblinTown" is one.
 constexpr int MAX_SHEET_STRANGERS = 8;
+constexpr int MAX_WHOIS_LINES = 40;
+const QRegularExpression g_whoisHead{
+    QStringLiteral(
+        R"(^(?!A |An |The |He |She |It |This |That |There )(\p{Lu}[\p{L}'-]*)\s+is a (?:male|female|neuter) \p{Lu}[\p{L}' -]+\.$)"),
+    QRegularExpression::UseUnicodePropertiesOption};
+const QRegularExpression g_whoisInterrupt{
+    QStringLiteral(
+        R"(\b(?:says|tells you|tells the group|narrates|shouts|yells|whispers|asks|exclaims)\b.*'|\b(?:has arrived|arrives) from |\bleaves (?:north|south|east|west|up|down|above|below)\b|\b(?:opens|closes|locks|unlocks) the )")};
+const QRegularExpression g_whoisBody{
+    QStringLiteral(R"(^(?:(?:He|She|It|His|Her|Its) |This ranks (?:him|her|it) as ))")};
+const QRegularExpression g_whoisSentenceEnd{QStringLiteral(R"([.!?]$)")};
 
 NODISCARD std::optional<int64_t> captured(const QRegularExpressionMatch &match, const int group)
 {
@@ -621,11 +632,60 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
         return out;
     }
 
-    // The languages table (a bare `change language`): its own lines, read apart from the rest.
     static const QRegularExpression languagesHead{
         QStringLiteral(R"(^You have the following knowledge in these languages:$)")};
     static const QRegularExpression languageRow{
         QStringLiteral(R"(^\s*(-?\d+)\s+(\*\s*)?(\S+)\s*$)")};
+
+    if (m_inWhois) {
+        if (text.isEmpty()) {
+            clearWhois();
+            return out;
+        }
+        if (const auto head = g_whoisHead.match(text); head.hasMatch()) {
+            m_whoisName = head.captured(1);
+            m_whoisLines = 1;
+            m_whoisWrapped = false;
+            m_whoisWrapRun = 0;
+            m_lastKind = CharLineKindEnum::INFO;
+            return out;
+        }
+        const bool interrupted = languagesHead.match(text).hasMatch()
+                                 || g_statFirst.match(text).hasMatch()
+                                 || parseScoreLine(text).has_value()
+                                 || g_whoisInterrupt.match(text).hasMatch()
+                                 || text.startsWith(QStringLiteral("You "))
+                                 || text.startsWith(QStringLiteral("Your "));
+        const bool body = !interrupted
+                          && (g_whoisBody.match(text).hasMatch()
+                              || (!m_whoisName.isEmpty()
+                                  && (text.startsWith(m_whoisName + QLatin1Char(' '))
+                                      || text.startsWith(m_whoisName + QStringLiteral("'s ")))));
+        if (body) {
+            m_whoisWrapped = !g_whoisSentenceEnd.match(text).hasMatch();
+            m_whoisWrapRun = 0;
+            m_lastKind = CharLineKindEnum::INFO;
+            if (++m_whoisLines >= MAX_WHOIS_LINES) {
+                clearWhois();
+            }
+            return out;
+        }
+        if (!interrupted && m_whoisWrapped && m_whoisWrapRun < 3) {
+            ++m_whoisWrapRun;
+            if (g_whoisSentenceEnd.match(text).hasMatch()) {
+                m_whoisWrapped = false;
+                m_whoisWrapRun = 0;
+            }
+            m_lastKind = CharLineKindEnum::INFO;
+            if (++m_whoisLines >= MAX_WHOIS_LINES) {
+                clearWhois();
+            }
+            return out;
+        }
+        clearWhois();
+    }
+
+    // The languages table (a bare `change language`): its own lines, read apart from the rest.
     if (m_languages.has_value()) {
         if (const auto row = languageRow.match(text); row.hasMatch()) {
             m_languages->rows.push_back(CharLanguage{row.captured(3),
@@ -703,6 +763,17 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
         out.append(closeSheet());
         out.scores.push_back(std::move(*score));
         m_lastKind = CharLineKindEnum::SCORE;
+        return out;
+    }
+
+    if (const auto head = g_whoisHead.match(text); head.hasMatch()) {
+        out.append(closeSheet());
+        m_inWhois = true;
+        m_whoisWrapped = false;
+        m_whoisLines = 1;
+        m_whoisWrapRun = 0;
+        m_whoisName = head.captured(1);
+        m_lastKind = CharLineKindEnum::INFO;
         return out;
     }
 
@@ -1053,7 +1124,17 @@ CharReplies CharLinesTracker::receivePrompt()
         }
     }
     out.append(closeSheet());
+    clearWhois();
     return out;
+}
+
+void CharLinesTracker::clearWhois()
+{
+    m_inWhois = false;
+    m_whoisWrapped = false;
+    m_whoisLines = 0;
+    m_whoisWrapRun = 0;
+    m_whoisName.clear();
 }
 
 void CharLinesTracker::reset()
@@ -1070,5 +1151,6 @@ void CharLinesTracker::reset()
     m_sheetAfterPerception = false;
     m_sheetHasFigure = false;
     m_sheetStrangers = 0;
+    clearWhois();
     m_wrapped.clear();
 }

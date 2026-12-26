@@ -1215,6 +1215,94 @@ void TestCharLines::wimpyTest()
     QVERIFY(bare.wimpies.empty());
 }
 
+void TestCharLines::whoisBlockTest()
+{
+    CharLinesTracker tracker;
+    const std::initializer_list<const char *> lines{
+        "Balin is a male Firebeard.",
+        "He last logged in 1 month and 25 days ago from",
+        "    host.example.net.",
+        "He is eleventy-eight years, four months, and twenty-five days old.",
+        "This ranks him as Balin VI (level 71).",
+        "He is four feet eight and weighs thirteen stone and five pounds.",
+        "Balin must have been sent to Arda to free it from the sorrows that weigh upon",
+        "it.",
+        "He is welcome in the Blue Mountains, Bree, Fornost, the Grey Havens, L\xc3\xb3rien,",
+        "Rivendell, and the Shire.",
+        "His equipment weighs one hundred pounds. Heavy, but we will manage...",
+        "His base abilities are: Str:15 Int:17 Wis:19 Dex:9 Con:14 Wil:14 Per:6.",
+        "He has scored 76,308,853 experience points and 459,609 travel points.",
+        "Balin walks the road alone; no fellowship eases their burden.",
+        "Balin needs 1,191,147 exp. points and 0 travel points to reach the next level.",
+        "He can get a full reroll now.",
+        "He can get a limited reroll now.",
+        "He can get a practice reset now.",
+        "He can get an age reset now.",
+    };
+    for (const char *const line : lines) {
+        QVERIFY(tracker.receiveLine(QString::fromUtf8(line)).empty());
+        QCOMPARE(tracker.lastLineKind(), CharLineKindEnum::INFO);
+    }
+    QVERIFY(tracker.receivePrompt().empty());
+    QVERIFY(tracker.receiveLine("A guard looks around.").empty());
+    QCOMPARE(tracker.lastLineKind(), CharLineKindEnum::NONE);
+
+    QVERIFY(tracker.receiveLine("Balin is a male Firebeard.").empty());
+    QCOMPARE(tracker.lastLineKind(), CharLineKindEnum::INFO);
+    QVERIFY(tracker.receiveLine(QString{}).empty());
+    QVERIFY(tracker.receiveLine("A guard looks around.").empty());
+    QCOMPARE(tracker.lastLineKind(), CharLineKindEnum::NONE);
+
+    QVERIFY(tracker.receiveLine("Balin is a male Firebeard.").empty());
+    QCOMPARE(tracker.lastLineKind(), CharLineKindEnum::INFO);
+    QVERIFY(tracker.receiveLine("Gandalf says 'hello'").empty());
+    QCOMPARE(tracker.lastLineKind(), CharLineKindEnum::NONE);
+
+    QVERIFY(tracker.receiveLine("Balin is a male Firebeard.").empty());
+    QCOMPARE(tracker.lastLineKind(), CharLineKindEnum::INFO);
+    QVERIFY(tracker.receiveLine("A guard has arrived from the north.").empty());
+    QCOMPARE(tracker.lastLineKind(), CharLineKindEnum::NONE);
+
+    QVERIFY(tracker.receiveLine("The guard is a male Man.").empty());
+    QCOMPARE(tracker.lastLineKind(), CharLineKindEnum::NONE);
+    QVERIFY(tracker.receiveLine("A guard looks around.").empty());
+    QCOMPARE(tracker.lastLineKind(), CharLineKindEnum::NONE);
+
+    QVERIFY(tracker.receiveLine("Balin is a male Firebeard.").empty());
+    QCOMPARE(tracker.lastLineKind(), CharLineKindEnum::INFO);
+    QVERIFY(tracker.receiveLine("A brown-skinned orc opens the door.").empty());
+    QCOMPARE(tracker.lastLineKind(), CharLineKindEnum::NONE);
+
+    QVERIFY(tracker.receiveLine("Balin is a male Firebeard.").empty());
+    QCOMPARE(tracker.lastLineKind(), CharLineKindEnum::INFO);
+    QVERIFY(tracker.receiveLine("You are a male Firebeard.").empty());
+    QCOMPARE(tracker.lastLineKind(), CharLineKindEnum::INFO);
+    QVERIFY(tracker.receiveLine("Offensive Bonus: 93%, Dodging Bonus: 53%, Parrying Bonus: 93%.")
+                .empty());
+    QCOMPARE(tracker.lastLineKind(), CharLineKindEnum::INFO);
+    const CharReplies ownSheet = tracker.receivePrompt();
+    QCOMPARE(ownSheet.scores.size(), size_t{1});
+
+    QVERIFY(tracker.receiveLine("Balin is a male Firebeard.").empty());
+    QCOMPARE(tracker.lastLineKind(), CharLineKindEnum::INFO);
+    QVERIFY(tracker.receiveLine("A guard arrives from the north.").empty());
+    QCOMPARE(tracker.lastLineKind(), CharLineKindEnum::NONE);
+
+    QVERIFY(tracker.receiveLine("Balin is a male Firebeard.").empty());
+    QCOMPARE(tracker.lastLineKind(), CharLineKindEnum::INFO);
+    QVERIFY(tracker.receiveLine("A guard leaves north riding a horse.").empty());
+    QCOMPARE(tracker.lastLineKind(), CharLineKindEnum::NONE);
+
+    QVERIFY(tracker.receiveLine("Q is a neuter Elf.").empty());
+    QCOMPARE(tracker.lastLineKind(), CharLineKindEnum::INFO);
+    QVERIFY(tracker.receiveLine("Balin is a male Firebeard.").empty());
+    QCOMPARE(tracker.lastLineKind(), CharLineKindEnum::INFO);
+    QVERIFY(tracker.receiveLine("Balin walks the road alone; no fellowship eases their burden.")
+                .empty());
+    QCOMPARE(tracker.lastLineKind(), CharLineKindEnum::INFO);
+    QVERIFY(tracker.receivePrompt().empty());
+}
+
 void TestCharLines::resetTest()
 {
     CharLinesTracker tracker;

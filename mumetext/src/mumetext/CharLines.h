@@ -319,6 +319,11 @@ private:
     bool m_sheetHasFigure = false;
     int m_sheetStrangers = 0;
     PagedListing m_sheetPaging;
+    bool m_inWhois = false;
+    bool m_whoisWrapped = false;
+    int m_whoisLines = 0;
+    int m_whoisWrapRun = 0;
+    QString m_whoisName;
     /// The first part of a sentence MUME wrapped over two lines inside an open reply, held
     /// until its next line completes it (Indemma FIX.219).
     QString m_wrapped;
@@ -343,6 +348,7 @@ public:
 
 private:
     NODISCARD CharReplies readLine(QString text);
+    void clearWhois();
     NODISCARD CharReplies closeEnded();
     NODISCARD CharReplies closeLanguages();
     /// receiveLine() for a whole sentence, its wrapped lines joined.

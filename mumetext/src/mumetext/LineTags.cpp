@@ -190,6 +190,9 @@ QString combatLineKindOf(const CombatEvent &event)
         if (event.effect == u"shatter" && event.target == u"you") {
             return QStringLiteral("combat.blow.shatter");
         }
+        if (event.detail == u"aim" && event.target == u"you") {
+            return QStringLiteral("combat.blow.aim");
+        }
         return QStringLiteral("combat.blow");
     case CombatKindEnum::FLEE:
         switch (event.phase) {

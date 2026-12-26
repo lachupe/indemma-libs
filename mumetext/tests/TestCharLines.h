@@ -39,5 +39,6 @@ private Q_SLOTS:
     static void abilitiesLineTest();
     static void wimpyTest();
     static void notCharTest();
+    static void whoisBlockTest();
     static void resetTest();
 };

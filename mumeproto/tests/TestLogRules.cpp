@@ -9,6 +9,7 @@
 #include "mumeproto/ImportantLog.h"
 #include "mumeproto/LogRules.h"
 #include "mumeproto/gameobserver.h"
+#include "mumetext/CharFollowers.h"
 #include "mumetext/CharLines.h"
 #include "mumetext/CharNeeds.h"
 #include "mumetext/ChunkFrame.h"
@@ -101,6 +102,7 @@ struct NODISCARD Tagging final
     GameObserver observer;
     TradeReaders readers{observer};
     CharLinesTracker chars;
+    CharFollowersTracker followers;
     ItemBlockTracker items;
     LineTagger tagger;
     std::vector<LineFacts> records;
@@ -136,8 +138,21 @@ struct NODISCARD Tagging final
                 tagItemLine(facts, items.lastLineOwner());
             }
             std::ignore = chars.receiveLine(c.plain);
-            if (chars.lastLineKind() == CharLineKindEnum::STAT) {
+            switch (chars.lastLineKind()) {
+            case CharLineKindEnum::STAT:
                 facts.tags.insert(LineTagEnum::STAT);
+                break;
+            case CharLineKindEnum::SCORE:
+                facts.tags.insert(LineTagEnum::SCORE);
+                break;
+            case CharLineKindEnum::INFO:
+                facts.tags.insert(LineTagEnum::INFO);
+                break;
+            case CharLineKindEnum::NONE:
+                break;
+            }
+            if (followers.receiveLine(c.plain, 0).has_value()) {
+                facts.tags.insert(LineTagEnum::FOLLOWERS);
             }
             readers.receiveLine(c.plain);
             if (readers.lastLineKind() == TradeLineKindEnum::SHOP) {
@@ -147,6 +162,7 @@ struct NODISCARD Tagging final
         if (c.kind == MudChunkKindEnum::PROMPT) {
             std::ignore = items.receivePrompt();
             std::ignore = chars.receivePrompt();
+            std::ignore = followers.receivePrompt(0);
             readers.receivePrompt();
         }
         if (!goAhead && parseItemEvent(c.plain)) {
@@ -155,6 +171,12 @@ struct NODISCARD Tagging final
         if (!goAhead && parseNeedLine(c.plain)) {
             if (facts.kind.isEmpty()) {
                 facts.kind = QStringLiteral("affect.need");
+            }
+        }
+        if (!goAhead && facts.kind.isEmpty()) {
+            const QString evKind = eventLineKindOf(c.plain);
+            if (!evKind.isEmpty()) {
+                facts.kind = evKind;
             }
         }
         if (!goAhead && isLoginBannerLine(c.plain)) {
@@ -1022,10 +1044,12 @@ void TestLogRules::unifiedKindsAndNoLeaksTest()
     keeperTell.kind = QStringLiteral("inn.keeper_tell");
     QCOMPARE(rules.classify(keeperTell, calm).priority, 0);
 
-    QCOMPARE(rankParsed(QStringLiteral("An experienced Dúnadan officer opens the irongate.")).priority,
-             0);
-    QCOMPARE(rankParsed(QStringLiteral("An experienced Dúnadan officer closes the irongate.")).priority,
-             3);
+    LogLine openIrongate = lineOf("An experienced D\xc3\xbanadan officer opens the irongate.",
+                                  {QStringLiteral("door")});
+    QCOMPARE(rules.classify(openIrongate, calm).priority, 4);
+    LogLine closeIrongate = lineOf("An experienced D\xc3\xbanadan officer closes the irongate.",
+                                   {QStringLiteral("door")});
+    QCOMPARE(rules.classify(closeIrongate, calm).priority, 4);
     QCOMPARE(rankParsed(QStringLiteral("Unread messages:")).priority, 0);
     QCOMPARE(rankParsed(QStringLiteral("Tundur the Lamplighter lights a street-lamp.")).priority, 0);
 
@@ -1043,6 +1067,268 @@ void TestLogRules::unifiedKindsAndNoLeaksTest()
     ]})"));
     QCOMPARE(regexEdge.classify(lineOf("foo]"), calm).priority, 5);
     QCOMPARE(regexEdge.classify(lineOf("BETA"), calm).priority, 6);
+}
+
+void TestLogRules::proofreadRulesTest()
+{
+    QFile file{QStringLiteral(MMAPPER_LOG_RULES_JSON)};
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    LogRuleSet rules;
+    QVERIFY(rules.loadDefaults(file.readAll()));
+    QCOMPARE(rules.toRulesJson()["inactive"].toArray().size(), 0);
+
+    const LogContext calm;
+    LogContext grouped;
+    grouped.grouped = true;
+    LogContext orc;
+    orc.race = QStringLiteral("orc");
+    LogContext troll;
+    troll.race = QStringLiteral("troll");
+    LogContext man;
+    man.race = QStringLiteral("man");
+
+    const auto rankParsed = [&rules](const QString &raw,
+                                     const LogContext &ctx,
+                                     const QString &aboutOverride = {},
+                                     const std::initializer_list<LineTagEnum> extraTags = {}) {
+        Tagging tagging;
+        tagging.line(raw);
+        LogLine line;
+        line.plain = tagging.records.back().plain;
+        line.tags = tagging.records.back().tags;
+        for (const LineTagEnum tag : extraTags) {
+            line.tags.insert(tag);
+        }
+        line.kind = tagging.records.back().kind;
+        line.about = !aboutOverride.isEmpty()
+                         ? aboutOverride
+                         : (tagging.records.back().about == LineAboutEnum::YOU
+                                ? QStringLiteral("you")
+                                : QStringLiteral("other"));
+        return rules.classify(line, ctx);
+    };
+
+    const auto colourSpray = rankParsed(
+        QStringLiteral("An orc sprays you with piercing rays of many-coloured light."), calm);
+    QCOMPARE(colourSpray.priority, 4);
+    QCOMPARE(colourSpray.rule->id, QStringLiteral("d.s.spell_dmg_you"));
+
+    const auto bolt = rankParsed(
+        QStringLiteral("A shaman sends a lightning bolt at you, you stagger from the impact."),
+        calm);
+    QCOMPARE(bolt.priority, 4);
+    QCOMPARE(bolt.rule->id, QStringLiteral("d.s.spell_dmg_you"));
+
+    const auto drain = rankParsed(
+        QStringLiteral("A wight drains you of energy, and you feel weaker."), calm);
+    QCOMPARE(drain.priority, 3);
+    QVERIFY(drain.rule->id == QStringLiteral("d.s.spell_debuff_you")
+            || drain.rule->id == QStringLiteral("d.s.legs_heavy"));
+
+    const auto blind = rankParsed(
+        QStringLiteral("An orc utters the word 'noselacri'"), calm);
+    QCOMPARE(blind.priority, 4);
+    QCOMPARE(blind.rule->id, QStringLiteral("d.k.combat.cast.done.other"));
+
+    const auto flash = rankParsed(QStringLiteral("A bright flash of light stuns you!"), calm);
+    QCOMPARE(flash.priority, 4);
+    QCOMPARE(flash.rule->id, QStringLiteral("d.s.stun_blind"));
+
+    const auto foresterYell = rankParsed(
+        QStringLiteral("A tall forester yells loudly from the north 'Grim shash muk!' in Orkish."),
+        calm,
+        QStringLiteral("other"),
+        {LineTagEnum::COMM, LineTagEnum::COMM_YELL});
+    QCOMPARE(foresterYell.priority, 8);
+    QCOMPARE(foresterYell.rule->id, QStringLiteral("d.tag.comm.yell"));
+
+    const auto aim = rankParsed(
+        QStringLiteral("A dark orkish archer is aiming a vicious bow at you."), calm);
+    QCOMPARE(aim.priority, 4);
+    QCOMPARE(aim.rule->id, QStringLiteral("d.k.combat.blow.aim.you"));
+
+    const auto winch = rankParsed(QStringLiteral("A scout begins to winch his crossbow..."), calm);
+    QCOMPARE(winch.priority, 3);
+    QCOMPARE(winch.rule->id, QStringLiteral("d.s.ranged_ready"));
+
+    for (const char *const doorLine : {"A brown-skinned orc opens the door.",
+                                       "A brown-skinned orc closes the door.",
+                                       "A brown-skinned orc locks the door.",
+                                       "A brown-skinned orc unlocks the door.",
+                                       "The door is opened from the other side."}) {
+        const auto res = rankParsed(QString::fromUtf8(doorLine),
+                                    calm,
+                                    QStringLiteral("other"),
+                                    {LineTagEnum::DOOR});
+        QCOMPARE(res.priority, 4);
+        QCOMPARE(res.rule->id, QStringLiteral("d.tag.door"));
+    }
+
+    const auto pick = rankParsed(
+        QStringLiteral("Using his lockpicks, Grim tries to pick the lock of the door..."), calm);
+    QCOMPARE(pick.priority, 3);
+    QCOMPARE(pick.rule->id, QStringLiteral("d.s.door_action"));
+
+    const auto bar = rankParsed(QStringLiteral("An uruk bars the gate."), calm);
+    QCOMPARE(bar.priority, 3);
+    QCOMPARE(bar.rule->id, QStringLiteral("d.s.door_action"));
+
+    const auto skillfully = rankParsed(
+        QStringLiteral("Gimli skillfully picks the lock of the door."), calm);
+    QCOMPARE(skillfully.priority, 3);
+    QCOMPARE(skillfully.rule->id, QStringLiteral("d.s.door_action"));
+
+    const auto pickSword = rankParsed(QStringLiteral("Gimli tries to pick up a sword."), calm);
+    QVERIFY(pickSword.rule == nullptr || pickSword.rule->id != QStringLiteral("d.s.door_action"));
+
+    const auto barsWay = rankParsed(QStringLiteral("A boulder bars the way."), calm);
+    QVERIFY(barsWay.rule == nullptr || barsWay.rule->id != QStringLiteral("d.s.door_action"));
+
+    const auto gaveWay = rankParsed(QStringLiteral("The door gave away under the pressure."),
+                                    calm,
+                                    QStringLiteral("other"),
+                                    {LineTagEnum::DOOR});
+    QCOMPARE(gaveWay.priority, 4);
+    QCOMPARE(gaveWay.rule->id, QStringLiteral("d.tag.door"));
+
+    const auto blurred = rankParsed(QStringLiteral("The exit east seems to blur for a while."),
+                                    calm,
+                                    QStringLiteral("other"),
+                                    {LineTagEnum::DOOR});
+    QCOMPARE(blurred.priority, 4);
+    QCOMPARE(blurred.rule->id, QStringLiteral("d.s.block_exit_blur"));
+
+    const auto envelops = rankParsed(QStringLiteral("A wraith envelops you in cold flames."), calm);
+    QCOMPARE(envelops.priority, 3);
+    QCOMPARE(envelops.rule->id, QStringLiteral("d.s.spell_debuff_you"));
+
+    const auto fightingYou = rankParsed(QStringLiteral("An orc is here, FIGHTING YOU."), calm);
+    QCOMPARE(fightingYou.priority, 4);
+    QCOMPARE(fightingYou.rule->id, QStringLiteral("d.s.approach_attack"));
+
+    const auto fightingInRoom = rankParsed(QStringLiteral("An orc is here, FIGHTING YOU."),
+                                           calm,
+                                           QStringLiteral("other"),
+                                           {LineTagEnum::ROOM});
+    QCOMPARE(fightingInRoom.priority, 0);
+    QCOMPARE(fightingInRoom.rule->id, QStringLiteral("d.tag.room"));
+
+    Tagging whoisTag;
+    whoisTag.line(QStringLiteral("Balin is a male Firebeard."));
+    whoisTag.line(QStringLiteral("A brown-skinned orc opens the door."));
+    LogLine whoisLine;
+    whoisLine.plain = whoisTag.records.at(0).plain;
+    whoisLine.tags = whoisTag.records.at(0).tags;
+    whoisLine.about = QStringLiteral("other");
+    const auto whoisRes = rules.classify(whoisLine, calm);
+    QCOMPARE(whoisRes.priority, 0);
+    QCOMPARE(whoisRes.rule->id, QStringLiteral("d.tag.info"));
+    LogLine afterWhoisDoor;
+    afterWhoisDoor.plain = whoisTag.records.at(1).plain;
+    afterWhoisDoor.tags = whoisTag.records.at(1).tags;
+    afterWhoisDoor.tags.insert(LineTagEnum::DOOR);
+    afterWhoisDoor.about = QStringLiteral("other");
+    const auto afterWhoisRes = rules.classify(afterWhoisDoor, calm);
+    QCOMPARE(afterWhoisRes.priority, 4);
+    QCOMPARE(afterWhoisRes.rule->id, QStringLiteral("d.tag.door"));
+
+    LogLine doorAndInfo = afterWhoisDoor;
+    doorAndInfo.tags.insert(LineTagEnum::INFO);
+    const auto doorInfoRes = rules.classify(doorAndInfo, calm);
+    QCOMPARE(doorInfoRes.priority, 4);
+    QCOMPARE(doorInfoRes.rule->id, QStringLiteral("d.tag.door"));
+
+    const auto closedDoor = rankParsed(QStringLiteral("The door seems to be closed."),
+                                       calm,
+                                       QStringLiteral("other"),
+                                       {LineTagEnum::DOOR});
+    QCOMPARE(closedDoor.priority, 0);
+    QCOMPARE(closedDoor.rule->id, QStringLiteral("d.k.combat.refused.door"));
+
+    const auto alreadyOpen = rankParsed(QStringLiteral("It's already open!"), calm);
+    QCOMPARE(alreadyOpen.priority, 0);
+    QCOMPARE(alreadyOpen.rule->id, QStringLiteral("d.s.door_spam"));
+
+    const auto horseFollow = rankParsed(QStringLiteral("A horse starts following you."), calm);
+    QCOMPARE(horseFollow.priority, 0);
+    QCOMPARE(horseFollow.rule->id, QStringLiteral("d.s.mount_follow"));
+
+    const auto trainedFollow = rankParsed(
+        QStringLiteral("A trained horse (my) starts following you."), calm);
+    QCOMPARE(trainedFollow.priority, 0);
+    QCOMPARE(trainedFollow.rule->id, QStringLiteral("d.s.mount_follow"));
+
+    const auto eagleFollow = rankParsed(
+        QStringLiteral("A mother eagle starts following you."), calm);
+    QCOMPARE(eagleFollow.priority, 4);
+    QCOMPARE(eagleFollow.rule->id, QStringLiteral("d.tag.followers"));
+
+    const auto playerFollow = rankParsed(QStringLiteral("Gimli starts following you."), calm);
+    QCOMPARE(playerFollow.priority, 3);
+    QCOMPARE(playerFollow.rule->id, QStringLiteral("d.s.group_change"));
+
+    const auto clearOrc = rankParsed(QStringLiteral("The clouds begin to disappear."), orc);
+    QCOMPARE(clearOrc.priority, 3);
+    QCOMPARE(clearOrc.rule->id, QStringLiteral("d.s.weather_clear"));
+
+    const auto clearTroll = rankParsed(QStringLiteral("The clouds begin to disappear."), troll);
+    QCOMPARE(clearTroll.priority, 3);
+    QCOMPARE(clearTroll.rule->id, QStringLiteral("d.s.weather_clear"));
+
+    const auto clearMan = rankParsed(QStringLiteral("The clouds begin to disappear."), man);
+    QVERIFY(clearMan.rule == nullptr || clearMan.rule->id != QStringLiteral("d.s.weather_clear"));
+
+    const auto mobStun = rankParsed(
+        QStringLiteral("A goblin is stunned and will probably die soon."), calm);
+    QVERIFY(mobStun.rule == nullptr || mobStun.rule->id != QStringLiteral("d.t.g0041"));
+
+    const auto bashedGrouped = rankParsed(
+        QStringLiteral("An orc sends you sprawling with a powerful bash."), grouped);
+    QCOMPARE(bashedGrouped.priority, 4);
+    QCOMPARE(bashedGrouped.rule->id, QStringLiteral("d.k.combat.bash.landed.you"));
+
+    LogLine bashUntagged = lineOf("An orc sends you sprawling!", {QStringLiteral("text")}, "you");
+    const auto bashedRaw = rules.classify(bashUntagged, grouped);
+    QCOMPARE(bashedRaw.priority, 4);
+    QCOMPARE(bashedRaw.rule->id, QStringLiteral("d.s.bashed_you"));
+
+    const auto allyBashed = rankParsed(QStringLiteral("An orc sends Gimli sprawling!"), grouped);
+    QCOMPARE(allyBashed.priority, 2);
+    QCOMPARE(allyBashed.rule->id, QStringLiteral("d.s.bash_ally"));
+
+    const auto mountCry = rankParsed(QStringLiteral("You hear a trained horse's death cry."), calm);
+    QCOMPARE(mountCry.priority, 3);
+    QCOMPARE(mountCry.rule->id, QStringLiteral("d.s.mount_died"));
+
+    const auto mountCollapse = rankParsed(QStringLiteral("A trained horse collapses!"), calm);
+    QCOMPARE(mountCollapse.priority, 3);
+    QCOMPARE(mountCollapse.rule->id, QStringLiteral("d.s.mount_died"));
+
+    const auto reboot = rankParsed(
+        QStringLiteral("Reboot in 10 minutes called by Manwe (for no apparent reason)"), calm);
+    QCOMPARE(reboot.priority, 3);
+    QCOMPARE(reboot.rule->id, QStringLiteral("d.s.reboot"));
+
+    const auto rebootOne = rankParsed(QStringLiteral("Reboot in 1 minute called by Manwe"), calm);
+    QCOMPARE(rebootOne.priority, 3);
+    QCOMPARE(rebootOne.rule->id, QStringLiteral("d.s.reboot"));
+
+    const auto sleepy = rankParsed(QStringLiteral("You feel sleepy."), calm);
+    QCOMPARE(sleepy.priority, 4);
+    QCOMPARE(sleepy.rule->id, QStringLiteral("d.k.combat.self.sleepy"));
+
+    const auto sleepyRaw = rules.classify(
+        lineOf("You feel sleepy.", {QStringLiteral("text")}, "you"), calm);
+    QCOMPARE(sleepyRaw.priority, 4);
+    QCOMPARE(sleepyRaw.rule->id, QStringLiteral("d.s.asleep_spell"));
+
+    for (const char *const itemLoss : {"Your root ring withers.",
+                                       "You feel your stored spells grow weaker.",
+                                       "Your familiar goes back from whence it came."}) {
+        const auto res = rankParsed(QString::fromUtf8(itemLoss), calm);
+        QCOMPARE(res.priority, 3);
+        QCOMPARE(res.rule->id, QStringLiteral("d.s.item_loss"));
+    }
 }
 
 void TestLogRules::roomTagsTest()
@@ -1220,23 +1506,31 @@ void TestLogRules::examineEquipmentTest()
     for (const QJsonObject &line : other) {
         plains << line["plain"].toString();
     }
-    QCOMPARE(plains, examined);
-    for (size_t i = 1; i < other.size(); ++i) {
-        const QJsonObject &line = other.at(i);
-        QCOMPARE(line["priority"].toInt(), 2);
-        QCOMPARE(line["about"].toString(), QStringLiteral("other"));
-        QCOMPARE(line["rule"].toString(), QStringLiteral("d.tag.items.other"));
-        QVERIFY(line["tags"].toArray().contains(QStringLiteral("items")));
-    }
+    QCOMPARE(plains, QStringList{examined.front()});
 
-    // A groupmate's gear: the same, about the group.
     const auto mate = logged(examined, "Melrandir");
-    QCOMPARE(mate.size(), static_cast<size_t>(examined.size()));
-    QCOMPARE(mate.back()["about"].toString(), QStringLiteral("group"));
-    QCOMPARE(mate.back()["rule"].toString(), QStringLiteral("d.tag.items.group"));
+    QCOMPARE(mate.size(), size_t{1});
+    QCOMPARE(mate.front()["plain"].toString(), examined.front());
 
-    // The player's own listing: nothing in the Log.
     QVERIFY(logged(own, nullptr).empty());
+
+    LogRuleSet rules;
+    QVERIFY(rules.loadDefaults(defaults));
+    LogLine itemOther;
+    itemOther.plain = examined.at(2);
+    itemOther.tags.insert(LineTagEnum::ITEMS);
+    itemOther.about = QStringLiteral("other");
+    const LogResult otherRank = rules.classify(itemOther, LogContext{});
+    QVERIFY(otherRank.rule != nullptr);
+    QCOMPARE(otherRank.rule->id, QStringLiteral("d.tag.items.other"));
+    QCOMPARE(otherRank.priority, 0);
+
+    LogLine itemGroup = itemOther;
+    itemGroup.about = QStringLiteral("group");
+    const LogResult groupRank = rules.classify(itemGroup, LogContext{});
+    QVERIFY(groupRank.rule != nullptr);
+    QCOMPARE(groupRank.rule->id, QStringLiteral("d.tag.items.group"));
+    QCOMPARE(groupRank.priority, 0);
 }
 
 QTEST_MAIN(TestLogRules)

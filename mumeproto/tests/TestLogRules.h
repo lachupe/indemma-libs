@@ -35,6 +35,7 @@ private Q_SLOTS:
     static void shippedDefaultsTest();
     static void reportedCombatLinesTest();
     static void unifiedKindsAndNoLeaksTest();
+    static void proofreadRulesTest();
     // The tags (LineTags), with the readers driven in MumeXmlParser::parse()'s order.
     static void roomTagsTest();
     static void promptTagsTest();
