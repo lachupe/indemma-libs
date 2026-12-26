@@ -156,8 +156,6 @@ private:
         bool told = false;
     };
 
-    /// The last container the player looked into, for the "It is closed." that answers it
-    /// without naming it.
     struct NODISCARD Look final
     {
         QString word;
@@ -166,8 +164,6 @@ private:
     };
 
     std::optional<Open> m_open;
-    std::optional<Look> m_look;
-    int m_commands = 0;
     /// Whose equipment the reply being read showed, for the peek at their inventory after it.
     QString m_lastOwner;
     QString m_toldEquipment;
@@ -175,8 +171,6 @@ private:
     QString m_lastClaimedOwner = QStringLiteral("you");
 
 public:
-    /// Notes a command on its way to MUME: only a look into a container matters here.
-    void receiveCommand(const SentCommand &command) override;
     /// Reads one line of MUME's output, colour removed, and returns the listings it completes.
     NODISCARD std::vector<ItemBlock> receiveLine(const QString &line);
     void receivePager(int percent);
@@ -198,6 +192,7 @@ public:
     NODISCARD const QString &lastLineOwner() const { return m_lastClaimedOwner; }
 
 private:
+    NODISCARD std::optional<Look> currentLook() const;
     NODISCARD std::vector<ItemBlock> close();
     NODISCARD bool accept(const QString &text);
     void open(std::vector<ItemBlock> &blocks, ItemBlock block, const QString &header);
@@ -219,10 +214,14 @@ struct NODISCARD ItemCommandObservation final
 
 class NODISCARD ItemCommandTracker final : public LineReader
 {
-    std::vector<ItemCommandObservation> m_pending;
+    struct NODISCARD Pending final
+    {
+        ItemCommandObservation observation;
+        bool overflow = false;
+    };
+
+    std::vector<Pending> m_pending;
     std::vector<ItemCommandObservation> m_ready;
-    int m_commands = 0;
-    int64_t m_started = 0;
 
 public:
     NODISCARD ResetSet resetsOn() const override
@@ -248,4 +247,9 @@ public:
     void receiveEvent(const ItemEvent &event);
     /// No prompt or timeout can itself prove success. Interrupted sessions use finish(false).
     NODISCARD std::vector<ItemCommandObservation> finish(bool prompt);
+
+private:
+    NODISCARD Pending *findPending(const QString &id);
+    NODISCARD bool hasPending(const QString &id) const;
+    NODISCARD static QString statusOf(const Pending &pending, bool prompt);
 };

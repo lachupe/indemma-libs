@@ -22,6 +22,7 @@
 #include "mumetext/ExitLooks.h"
 #include "mumetext/GameStateLines.h"
 #include "mumetext/ItemLines.h"
+#include "mumetext/LineReader.h"
 #include "mumetext/LineTags.h"
 #include "mumetext/LoginLines.h"
 #include "mumetext/QuietCapture.h"
@@ -246,6 +247,8 @@ private:
     bool m_viewerClaimed = false;
     bool m_echo = true;
     QStringList m_leavingIds;
+    CommandQueryFn m_commandQuery;
+    CommandOpenFn m_commandPending;
     /// What the parser said of the chunk it is about to send to the user: its text, to know the
     /// chunk by, and the parts of it that are a room's description. See observeTerminalSpans().
     struct NODISCARD PendingSpans final
@@ -332,6 +335,20 @@ public:
     void observeMudLine(const MudLine &line) { sig2_mudLine.invoke(line); }
     void setLeavingIds(const QStringList &ids) { m_leavingIds = ids; }
     NODISCARD const QStringList &leavingIds() const { return m_leavingIds; }
+    void setCommandLookup(CommandQueryFn query, CommandOpenFn pending)
+    {
+        m_commandQuery = std::move(query);
+        m_commandPending = std::move(pending);
+    }
+    NODISCARD std::optional<SentCommand> findCommand(const CommandMatchFn &accepts,
+                                                     const CommandMatchEnum match) const
+    {
+        return m_commandQuery ? m_commandQuery(accepts, match) : std::nullopt;
+    }
+    NODISCARD bool isCommandPending(const QString &id) const
+    {
+        return m_commandPending && m_commandPending(id);
+    }
     void observeQuietEnded() { sig2_quietEnded.invoke(); }
     void observeTerminalHidden(const TerminalHidden &hidden) { sig2_terminalHidden.invoke(hidden); }
     void observeLineFacts(const LineFacts &facts) { sig2_lineFacts.invoke(facts); }

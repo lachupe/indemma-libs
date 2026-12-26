@@ -23,8 +23,6 @@ constexpr int MAX_STRANGERS = 8;
 /// A keeper's tell, the "You sell" list and the retire request wrap at MUME's line width; they
 /// are continued for at most this many lines.
 constexpr int MAX_CONTINUED_LINES = 6;
-/// The `list` and `prac <name>` commands remembered for the replies still to come.
-constexpr size_t MAX_QUEUED_COMMANDS = 32;
 
 NODISCARD bool isNumberWordPart(const QString &part)
 {
@@ -695,25 +693,33 @@ void TradeReplies::append(TradeReplies &&other)
 
 // -- the tracker ---------------------------------------------------------------------------
 
-void TradeLinesTracker::receiveCommand(const SentCommand &sent)
+QString TradeLinesTracker::listQuery() const
 {
     static const QRegularExpression list{QStringLiteral(R"(^lis?t?(?:\s+(.*))?$)"),
                                          QRegularExpression::CaseInsensitiveOption};
+    const auto sent = queryCommand(
+        [](const SentCommand &one) { return list.match(one.line.simplified()).hasMatch(); },
+        CommandMatchEnum::BY_WORDS);
+    if (!sent.has_value()) {
+        return {};
+    }
+    const auto m = list.match(sent->line.simplified());
+    return m.hasMatch() ? m.captured(1).trimmed() : QString{};
+}
+
+QString TradeLinesTracker::pracName() const
+{
     static const QRegularExpression prac{QStringLiteral(
                                              R"(^pra(?:c(?:t(?:i(?:[cs]e?)?)?)?)?\s+(.+)$)"),
                                          QRegularExpression::CaseInsensitiveOption};
-    const QString command = sent.line.simplified();
-    if (const auto m = list.match(command); m.hasMatch()) {
-        m_listQueries.push_back(m.captured(1).trimmed());
-        while (m_listQueries.size() > MAX_QUEUED_COMMANDS) {
-            m_listQueries.pop_front();
-        }
-    } else if (const auto p = prac.match(command); p.hasMatch()) {
-        m_pracNames.push_back(p.captured(1).trimmed());
-        while (m_pracNames.size() > MAX_QUEUED_COMMANDS) {
-            m_pracNames.pop_front();
-        }
+    const auto sent = queryCommand(
+        [](const SentCommand &one) { return prac.match(one.line.simplified()).hasMatch(); },
+        CommandMatchEnum::BY_WORDS);
+    if (!sent.has_value()) {
+        return {};
     }
+    const auto p = prac.match(sent->line.simplified());
+    return p.hasMatch() ? p.captured(1).trimmed() : QString{};
 }
 
 void TradeLinesTracker::openTable(const TableEnum table, const QString &line)
@@ -732,12 +738,7 @@ void TradeLinesTracker::openTable(const TableEnum table, const QString &line)
     case TableEnum::LIST:
         m_list.emplace();
         m_listRowText.clear();
-        if (query.has_value()) {
-            m_list->query = *query;
-        } else if (!m_listQueries.empty()) {
-            m_list->query = m_listQueries.front();
-            m_listQueries.pop_front();
-        }
+        m_list->query = query.has_value() ? *query : listQuery();
         break;
     case TableEnum::TEACHER:
         m_teacher.emplace();
@@ -1283,10 +1284,7 @@ TradeReplies TradeLinesTracker::receiveLine(const QString &line)
         ShopList none;
         none.empty = true;
         none.text = text;
-        if (!m_listQueries.empty()) {
-            none.query = m_listQueries.front();
-            m_listQueries.pop_front();
-        }
+        none.query = listQuery();
         m_done.lists.push_back(std::move(none));
         m_lastKind = TradeLineKindEnum::SHOP;
         return out;
@@ -1358,10 +1356,7 @@ TradeReplies TradeLinesTracker::receiveLine(const QString &line)
         practised.most = parseCount(m.captured(2));
         practised.knowledgePct = line_text::toNumber(m.captured(3));
         practised.text = text;
-        if (!m_pracNames.empty()) {
-            practised.name = m_pracNames.front();
-            m_pracNames.pop_front();
-        }
+        practised.name = pracName();
         out.practised.push_back(std::move(practised));
         m_lastKind = TradeLineKindEnum::GUILD;
         return out;
@@ -1370,10 +1365,7 @@ TradeReplies TradeLinesTracker::receiveLine(const QString &line)
         GuildPractised refused;
         refused.refused = text;
         refused.text = text;
-        if (!m_pracNames.empty()) {
-            refused.name = m_pracNames.front();
-            m_pracNames.pop_front();
-        }
+        refused.name = pracName();
         out.practised.push_back(std::move(refused));
         m_lastKind = TradeLineKindEnum::GUILD;
         return out;
@@ -1460,6 +1452,4 @@ void TradeLinesTracker::reset()
     m_retire.reset();
     m_retireLines = 0;
     m_done = TradeReplies{};
-    m_listQueries.clear();
-    m_pracNames.clear();
 }

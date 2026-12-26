@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
+#include "../../mumetext/tests/FakeCommandList.h"
 #include "TestFrontendFrames.h"
 
 #include "mumeproto/FrontendJson.h"
@@ -215,10 +216,13 @@ void TestFrontendFrames::goldenFramesTest()
             *parseRoomEventLine(QStringLiteral("There is a portal up, leading to 'tzadyeomoo'."))));
 
     ExitLookTracker looks;
+    FakeCommandList lookCommands;
+    lookCommands.attach(looks);
     looks.receiveRoom(1101);
-    looks.receiveCommand(QStringLiteral("l n"));
+    looks.receiveCommand(lookCommands.add(QStringLiteral("l n")));
     looks.receiveLine(QStringLiteral("The giant, thick wooden is open."), LineKindEnum::TEXT);
     const auto doneLooks = looks.receivePrompt();
+    lookCommands.pop();
     QCOMPARE(doneLooks.size(), size_t{1});
     add(frames, frontend_messages::makeRoomLook(doneLooks[0]));
 

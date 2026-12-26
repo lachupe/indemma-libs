@@ -50,6 +50,7 @@ public:
                                 "[" + command
                                     + R"("MMapper.Session 1","MMapper.Terminal 1",)"
                                       R"("MMapper.Char 1","MMapper.Shop 1","MMapper.Guild 1",)"
+                                      R"("MMapper.Combat 1","MMapper.Room 1",)"
                                       R"("MMapper.Trade 1","MMapper.Input 1","MMapper.Log 1",)"
                                       R"("Room 1","Char 1"])");
         m_core.connected();
@@ -125,6 +126,16 @@ public:
     {
         return last(id).find(words) != std::string::npos;
     }
+    [[nodiscard]] std::string lastPackage(const std::string_view name) const
+    {
+        for (auto it = m_packages.rbegin(); it != m_packages.rend(); ++it) {
+            if (it->name == name) {
+                return it->json;
+            }
+        }
+        return {};
+    }
+    void clearPackages() { m_packages.clear(); }
     [[nodiscard]] int count(const std::string_view name, const std::string_view needle = {}) const
     {
         int found = 0;
@@ -330,6 +341,150 @@ void retireTest()
           "a death is no rent: " + death.last("r"));
 }
 
+void refusedCommandsTest()
+{
+    Game castGame;
+    castGame.enter();
+    std::ignore = castGame.input("c-1", "cast 'fireball' orc");
+    castGame.feed("In your dreams, or what?\r\n" + PROMPT);
+    check(castGame.is("c-1", "done"), "refused cast closes on its prompt");
+    castGame.clearPackages();
+    std::ignore = castGame.input("c-2", "cast 'magic missile' orc");
+    castGame.feed("You start to concentrate...\r\n");
+    check(castGame.lastPackage("MMapper.Combat.Event").find(R"("detail":"magic missile")")
+              != std::string::npos,
+          "cast after refused cast names its own spell: "
+              + castGame.lastPackage("MMapper.Combat.Event"));
+    castGame.feed(PROMPT);
+    castGame.clearPackages();
+    std::ignore = castGame.input("c-3", "cast 'fireball' orc");
+    castGame.feed("Arglebargle, glop-glyf!?!\r\n" + PROMPT);
+    std::ignore = castGame.input("c-4", "cast fireball orc");
+    castGame.feed("You start to concentrate...\r\n");
+    check(castGame.lastPackage("MMapper.Combat.Event").find("fireball") == std::string::npos,
+          "unquoted cast after refused cast is not stolen: "
+              + castGame.lastPackage("MMapper.Combat.Event"));
+
+    Game pracGame;
+    pracGame.enter();
+    std::ignore = pracGame.input("p-1", "prac fireball");
+    pracGame.feed("You do not seem to know that skill here.\r\n" + PROMPT);
+    check(pracGame.is("p-1", "unclear"), "unknown prac refusal ends its turn");
+    pracGame.clearPackages();
+    std::ignore = pracGame.input("p-2", "prac slashing weapons");
+    pracGame.feed("You took 1 out of 11 sessions in this skill. Your knowledge is now 25%.\r\n"
+                  + PROMPT);
+    check(pracGame.lastPackage("MMapper.Guild.Practised").find(R"("name":"slashing weapons")")
+              != std::string::npos,
+          "prac after refused prac names its own skill: "
+              + pracGame.lastPackage("MMapper.Guild.Practised"));
+
+    Game listGame;
+    listGame.enter();
+    std::ignore = listGame.input("l-1", "list helm");
+    listGame.feed("An armourer tells you 'Sorry, we are closed. We will open in a couple of hours.'\r\n"
+                  + PROMPT);
+    check(listGame.is("l-1", "refused"), "closed shop refuses list");
+    listGame.clearPackages();
+    std::ignore = listGame.input("l-2", "list sword");
+    listGame.feed("You can buy:\r\n\r\n"
+                  " 10. one longsword (flawless, new) up to 2 gold.\r\n\r\n"
+                  + PROMPT);
+    check(listGame.lastPackage("MMapper.Shop.List").find(R"("query":"sword")")
+              != std::string::npos,
+          "list after closed list names its own query: "
+              + listGame.lastPackage("MMapper.Shop.List"));
+    std::ignore = listGame.input("l-3", "list cloak");
+    listGame.feed("In your dreams, or what?\r\n" + PROMPT);
+    listGame.clearPackages();
+    std::ignore = listGame.input("l-4", "list");
+    listGame.feed("You can buy:\r\n\r\n"
+                  " 10. one longsword (flawless, new) up to 2 gold.\r\n\r\n"
+                  + PROMPT);
+    check(listGame.lastPackage("MMapper.Shop.List").find(R"("query":"")") != std::string::npos,
+          "bare list after unknown refusal has empty query: "
+              + listGame.lastPackage("MMapper.Shop.List"));
+
+    Game followerGame;
+    followerGame.enter();
+    followerGame.feed("A raging bear starts following you.\r\n" + PROMPT);
+    std::ignore = followerGame.input("f-1", "label bear one");
+    followerGame.feed("Label who?\r\n" + PROMPT);
+    followerGame.clearPackages();
+    std::ignore = followerGame.input("f-2", "order followers assist");
+    followerGame.feed("Ok.\r\n" + PROMPT);
+    check(followerGame.lastPackage("MMapper.Char.Followers").find(R"("order":"assist")")
+              != std::string::npos,
+          "order after refused label gets its Ok: "
+              + followerGame.lastPackage("MMapper.Char.Followers"));
+    followerGame.clearPackages();
+    std::ignore = followerGame.input("f-3", "tell bob hi");
+    std::ignore = followerGame.input("f-4", "order followers stand");
+    followerGame.feed("Ok.\r\n" + PROMPT);
+    check(followerGame.lastPackage("MMapper.Char.Followers").empty(),
+          "tell Ok is not stolen by waiting order");
+    followerGame.feed("Ok.\r\n" + PROMPT);
+    check(followerGame.lastPackage("MMapper.Char.Followers").find(R"("order":"stand")")
+              != std::string::npos,
+          "order gets its own Ok after tell: "
+              + followerGame.lastPackage("MMapper.Char.Followers"));
+    followerGame.clearPackages();
+    std::ignore = followerGame.input("f-5", "order followers flee");
+    followerGame.feed("Arglebargle, glop-glyf!?!\r\n" + PROMPT);
+    followerGame.clearPackages();
+    std::ignore = followerGame.input("f-6", "label bear two");
+    followerGame.feed("Ok.\r\n" + PROMPT);
+    check(followerGame.lastPackage("MMapper.Char.Followers").find(R"("label":"two")")
+              != std::string::npos
+              && followerGame.lastPackage("MMapper.Char.Followers").find(R"("reply")")
+                     == std::string::npos,
+          "label after refused order relabels without order reply: "
+              + followerGame.lastPackage("MMapper.Char.Followers"));
+}
+
+void considerKeepsTargetTest()
+{
+    Game game;
+    game.enter();
+    std::ignore = game.input("con-1", "consider orc");
+    game.feed("\r\nA hungry wolf arrives from the north.\r\n" + PROMPT);
+    check(game.is("con-1", "sent"), "blank-prefixed stranger line leaves consider open");
+    game.feed("*an Orc* is at a slightly lower level than you.\r\n"
+              "A perfect match!\r\n"
+              + PROMPT);
+    check(game.lastPackage("MMapper.Char.Consider").find(R"("target":"orc")") != std::string::npos,
+          "consider keeps target after blank stranger line and prompt: "
+              + game.lastPackage("MMapper.Char.Consider"));
+
+    game.clearPackages();
+    std::ignore = game.input("con-2", "con soldier");
+    game.feed("<movement>A hungry wolf arrives from the east.</movement>\r\n" + PROMPT);
+    check(game.is("con-2", "sent"), "movement stranger line leaves consider open");
+    game.feed("A D\xc3\xbanadan soldier is at a significantly higher level than you.\r\n"
+              "You would need a lot of luck!\r\n"
+              + PROMPT);
+    check(game.lastPackage("MMapper.Char.Consider").find(R"("target":"soldier")")
+              != std::string::npos,
+          "consider keeps target after movement line and prompt: "
+              + game.lastPackage("MMapper.Char.Consider"));
+}
+
+void lookAcrossCombatPromptTest()
+{
+    Game game;
+    game.enter();
+    std::ignore = game.input("lk-1", "l n");
+    game.feed("<hit>You evade *a Dreadful Orc*'s bash, causing him to fall flat on his face.</hit>\r\n"
+              + PROMPT);
+    check(game.is("lk-1", "sent"), "combat line starting with You does not close look north");
+    game.feed("The giant, strong wooden is closed.\r\n" + PROMPT);
+    check(game.is("lk-1", "done"), "look north closes on its own reply");
+    check(game.lastPackage("MMapper.Room.Look").find(R"("dir":"north")") != std::string::npos
+              && game.lastPackage("MMapper.Room.Look").find("fight") != std::string::npos,
+          "look north preserves fight reason across combat prompt: "
+              + game.lastPackage("MMapper.Room.Look"));
+}
+
 } // namespace
 
 int main()
@@ -344,6 +499,9 @@ int main()
     stalledConnectionTest();
     oddLettersTest();
     retireTest();
+    refusedCommandsTest();
+    considerKeepsTargetTest();
+    lookAcrossCombatPromptTest();
     std::printf("%d of %d checks failed\n", g_failures, g_checks);
     return g_failures == 0 ? 0 : 1;
 }

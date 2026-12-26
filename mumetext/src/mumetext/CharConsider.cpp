@@ -93,22 +93,7 @@ std::optional<CharConsider> parseConsiderLine(const QString &raw)
 
 void ConsiderReader::reset()
 {
-    m_target.clear();
     m_lines.clear();
-    m_received = 0;
-    m_waiting = false;
-}
-
-void ConsiderReader::receiveCommand(const SentCommand &command)
-{
-    const QString target = considerTarget(command.line);
-    if (target.isEmpty()) {
-        return;
-    }
-    m_target = target;
-    m_lines.clear();
-    m_received = 0;
-    m_waiting = true;
 }
 
 std::optional<CharConsider> ConsiderReader::receiveLine(const QString &raw)
@@ -117,19 +102,20 @@ std::optional<CharConsider> ConsiderReader::receiveLine(const QString &raw)
     if (line.isEmpty()) {
         return std::nullopt;
     }
-    if (!m_waiting) {
-        // Not after the player's consider (or MMapper missed the command): a lone advice line.
+    const auto command = queryCommand(
+        [](const SentCommand &sent) { return !considerTarget(sent.line).isEmpty(); },
+        CommandMatchEnum::BY_WORDS);
+    if (!command.has_value() && m_lines.isEmpty()) {
         return matchAdvice(line);
     }
-    ++m_received;
     if (m_lines.isEmpty() && g_sentenceEnd.match(line).hasMatch() && !matchAdvice(line)
         && !g_level.match(line).hasMatch()) {
-        // A whole sentence before the reply that is none of it: someone arriving.
         return std::nullopt;
     }
     m_lines.append(line);
     const QString text = m_lines.join(QLatin1Char(' '));
     const auto level = g_level.match(text);
+    const QString target = command.has_value() ? considerTarget(command->line) : QString{};
     if (level.hasMatch()) {
         const QString advice = level.captured(3);
         if (advice.isEmpty() || !g_sentenceEnd.match(advice).hasMatch()) {
@@ -139,53 +125,45 @@ std::optional<CharConsider> ConsiderReader::receiveLine(const QString &raw)
         if (auto known = matchAdvice(advice)) {
             consider = *known;
         } else {
-            // An advice sentence not on the ladder yet: reported with its words, ungraded.
             consider.verdict = QStringLiteral("unknown");
             consider.grade = -1;
         }
         consider.text = text;
         consider.level = levelCode(level.captured(2));
-        consider.target = std::exchange(m_target, QString{});
+        consider.target = target;
         m_lines.clear();
-        m_waiting = false;
         return consider;
     }
     if (auto known = matchAdvice(text)) {
-        known->target = std::exchange(m_target, QString{});
+        known->target = target;
         m_lines.clear();
-        m_waiting = false;
         return known;
     }
     if (m_lines.size() >= MAX_CONSIDER_LINES) {
-        // An object's description, or something else: no verdict.
         m_lines.clear();
-        m_target.clear();
-        m_waiting = false;
     }
     return std::nullopt;
 }
 
 std::optional<CharConsider> ConsiderReader::receivePrompt()
 {
-    if (m_waiting && m_received == 0) {
-        return std::nullopt;
-    }
     std::optional<CharConsider> result;
     const QString text = m_lines.join(QLatin1Char(' '));
     const auto level = g_level.match(text);
-    if (m_waiting && level.hasMatch()) {
+    if (!m_lines.isEmpty() && level.hasMatch()) {
+        const auto command = queryCommand(
+            [](const SentCommand &sent) { return !considerTarget(sent.line).isEmpty(); },
+            CommandMatchEnum::BY_WORDS);
         CharConsider consider;
         consider.verdict = QStringLiteral("unknown");
         consider.grade = -1;
         consider.text = level.capturedLength(3) > 0 ? text.left(level.capturedStart(3)).trimmed()
                                                     : text;
         consider.level = levelCode(level.captured(2));
-        consider.target = m_target;
+        consider.target = command.has_value() ? considerTarget(command->line) : QString{};
         result = consider;
     }
     m_lines.clear();
-    m_target.clear();
-    m_waiting = false;
     return result;
 }
 

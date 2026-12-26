@@ -149,6 +149,11 @@ MumeXmlParser::MumeXmlParser(MumeClock &mc,
     m_readers.add(m_ownCastTracker);
     m_readers.add(m_watchRoom);
     m_readers.add(m_lineTagger);
+    m_readers.setCommandQuery([this](const CommandMatchFn &accepts, const CommandMatchEnum match) {
+        return m_observer.findCommand(accepts, match);
+    });
+    m_readers.setCommandPending(
+        [this](const QString &id) { return m_observer.isCommandPending(id); });
 }
 
 void MumeXmlParser::receiveSent(const QString &text)

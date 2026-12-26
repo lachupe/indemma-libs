@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
+#include "FakeCommandList.h"
 #include "TestRoomContents.h"
 
 #include "mumetext/ContainerLines.h"
@@ -73,15 +74,14 @@ NODISCARD RoomContentsSnapshot shown(RoomContentsTracker &tracker,
     return *result;
 }
 
-/// Sends `command`, feeds MUME's `replies` one line at a time and then a prompt, and returns
-/// every event that came of it.
 NODISCARD std::vector<ContainerEvent> exchange(ContainerTracker &tracker,
+                                               FakeCommandList &commands,
                                                const QString &command,
                                                const QStringList &replies)
 {
     std::vector<ContainerEvent> events;
     if (!command.isEmpty()) {
-        tracker.receiveCommand(command);
+        std::ignore = commands.add(command);
     }
     for (const QString &line : replies) {
         for (ContainerEvent &event : tracker.receiveLine(line, NOW)) {
@@ -90,6 +90,9 @@ NODISCARD std::vector<ContainerEvent> exchange(ContainerTracker &tracker,
     }
     for (ContainerEvent &event : tracker.receivePrompt(NOW)) {
         events.push_back(std::move(event));
+    }
+    if (!command.isEmpty()) {
+        commands.pop();
     }
     return events;
 }
@@ -516,15 +519,18 @@ void TestRoomContents::itemTest()
 void TestRoomContents::openTest()
 {
     ContainerTracker tracker = trackerInRoom();
-    const ContainerEvent opened = only(exchange(tracker, QStringLiteral("op chest"), {"Ok.", ""}));
+    FakeCommandList commands;
+    commands.attach(tracker);
+    const ContainerEvent opened = only(
+        exchange(tracker, commands, QStringLiteral("op chest"), {"Ok.", ""}));
     QCOMPARE(opened.command.action, ContainerActionEnum::OPEN);
     QCOMPARE(opened.result, ContainerResultEnum::OPENED);
     QCOMPARE(opened.index, 0);
     QCOMPARE(opened.text, QStringLiteral("Ok."));
 
-    // A fight line in between is not a reply.
     const ContainerEvent already = only(
         exchange(tracker,
+                 commands,
                  QStringLiteral("op chest"),
                  {"But it's already open!",
                   "\x1b[31;1mA mastiff\x1b[31;1m tries to hit you, but your parry is "
@@ -532,43 +538,50 @@ void TestRoomContents::openTest()
                   ""}));
     QCOMPARE(already.result, ContainerResultEnum::ALREADY_OPEN);
 
-    const ContainerEvent closed = only(exchange(tracker, QStringLiteral("close chest"), {"Ok."}));
+    const ContainerEvent closed = only(
+        exchange(tracker, commands, QStringLiteral("close chest"), {"Ok."}));
     QCOMPARE(closed.result, ContainerResultEnum::CLOSED);
 }
 
 void TestRoomContents::lockedTest()
 {
     ContainerTracker tracker = trackerInRoom();
+    FakeCommandList commands;
+    commands.attach(tracker);
     const ContainerEvent locked = only(
-        exchange(tracker, QStringLiteral("op 2.chest"), {"It seems to be locked.", ""}));
+        exchange(tracker, commands, QStringLiteral("op 2.chest"), {"It seems to be locked.", ""}));
     QCOMPARE(locked.result, ContainerResultEnum::LOCKED);
     QCOMPARE(locked.index, 2);
 
     const ContainerEvent noKey = only(
-        exchange(tracker, QStringLiteral("unlock 2.chest"), {"You don't have the proper key."}));
+        exchange(tracker,
+                 commands,
+                 QStringLiteral("unlock 2.chest"),
+                 {"You don't have the proper key."}));
     QCOMPARE(noKey.result, ContainerResultEnum::NO_KEY);
 
     const RoomContentsSnapshot now = tracker.current();
     QCOMPARE(now.objects.at(2).state.locked, std::optional<bool>{true});
     QCOMPARE(now.objects.at(2).state.open, std::optional<bool>{false});
     QCOMPARE(now.objects.at(2).state.known, NOW);
-    // The other chest is still unknown.
     QVERIFY(!now.objects.at(0).state.locked.has_value());
 }
 
 void TestRoomContents::unlockTest()
 {
     ContainerTracker tracker = trackerInRoom();
-    // As the logs have it: both commands sent before the replies, the click and the broken key
-    // answering the unlock, and the open's own reply lost in the fight.
-    tracker.receiveCommand(QStringLiteral("unlock chest"));
+    FakeCommandList commands;
+    commands.attach(tracker);
+    std::ignore = commands.add(QStringLiteral("unlock chest"));
     const std::vector<ContainerEvent> events = exchange(
         tracker,
+        commands,
         QStringLiteral("open chest"),
         {"*click*",
          "As you unlock the stonechest there is a sharp crack, and you are left holding only "
          "the handle of the key.",
          ""});
+    commands.clear();
     QCOMPARE(events.size(), size_t{2});
     QCOMPARE(events.at(0).command.action, ContainerActionEnum::UNLOCK);
     QCOMPARE(events.at(0).result, ContainerResultEnum::UNLOCKED);
@@ -577,59 +590,70 @@ void TestRoomContents::unlockTest()
     QCOMPARE(tracker.current().objects.at(0).state.locked, std::optional<bool>{false});
 
     const ContainerEvent already = only(
-        exchange(tracker, QStringLiteral("unl chest"), {"It's already unlocked, it seems."}));
+        exchange(tracker,
+                 commands,
+                 QStringLiteral("unl chest"),
+                 {"It's already unlocked, it seems."}));
     QCOMPARE(already.result, ContainerResultEnum::UNLOCKED);
 }
 
 void TestRoomContents::pickTest()
 {
     ContainerTracker tracker = trackerInRoom();
+    FakeCommandList commands;
+    commands.attach(tracker);
     const ContainerEvent picking = only(
         exchange(tracker,
+                 commands,
                  QStringLiteral("pick chest"),
                  {"Using your lockpicks, you try to pick the lock..."}));
     QCOMPARE(picking.result, ContainerResultEnum::PICKING);
 
-    // The picking goes on over prompts, and ends on a line with the twiddlers glued on.
     std::ignore = tracker.receivePrompt(NOW);
     std::ignore = tracker.receivePrompt(NOW);
     std::ignore = tracker.receivePrompt(NOW);
     std::ignore = tracker.receivePrompt(NOW);
     const ContainerEvent picked = only(
-        exchange(tracker, QString{}, {"/-\\|/The lock finally yields to your skill."}));
+        exchange(tracker, commands, QString{}, {"/-\\|/The lock finally yields to your skill."}));
     QCOMPARE(picked.result, ContainerResultEnum::PICKED);
     QCOMPARE(picked.text, QStringLiteral("The lock finally yields to your skill."));
     QCOMPARE(tracker.current().objects.at(0).state.locked, std::optional<bool>{false});
 
     std::ignore = exchange(tracker,
+                           commands,
                            QStringLiteral("pick 2.chest"),
                            {"Using your lockpicks, you try to pick the lock..."});
     const ContainerEvent proof = only(
-        exchange(tracker, QString{}, {"You seem to be unable to pick this lock."}));
+        exchange(tracker, commands, QString{}, {"You seem to be unable to pick this lock."}));
     QCOMPARE(proof.result, ContainerResultEnum::PICKPROOF);
     QCOMPARE(proof.index, 2);
     QCOMPARE(tracker.current().objects.at(2).state.pickproof, std::optional<bool>{true});
 
     std::ignore = exchange(tracker,
+                           commands,
                            QStringLiteral("pick 2.chest"),
                            {"Using your lockpicks, you try to pick the lock..."});
     const ContainerEvent failed = only(
-        exchange(tracker, QString{}, {"You failed to pick the lock."}));
+        exchange(tracker, commands, QString{}, {"You failed to pick the lock."}));
     QCOMPARE(failed.result, ContainerResultEnum::PICK_FAILED);
 
     std::ignore = exchange(tracker,
+                           commands,
                            QStringLiteral("pick 2.chest"),
                            {"Using your lockpicks, you try to pick the lock..."});
     const ContainerEvent stopped = only(
-        exchange(tracker, QString{}, {"|You stop trying to pick the lock."}));
+        exchange(tracker, commands, QString{}, {"|You stop trying to pick the lock."}));
     QCOMPARE(stopped.result, ContainerResultEnum::PICK_STOPPED);
 }
 
 void TestRoomContents::lookInTest()
 {
     ContainerTracker tracker = trackerInRoom();
+    FakeCommandList commands;
+    commands.attach(tracker);
     const ContainerEvent contents = only(
         exchange(tracker,
+                 commands,
                  QStringLiteral("exami chest"),
                  {"chest (here) : ", "a gold ring", "a gold coin", ""}));
     QCOMPARE(contents.command.action, ContainerActionEnum::LOOK);
@@ -645,6 +669,7 @@ void TestRoomContents::lookInTest()
     // listing without being one of its items.
     const ContainerEvent interrupted = only(
         exchange(tracker,
+                 commands,
                  QStringLiteral("exami 2.chest"),
                  {"stonechest (here) : ",
                   "a silver rod, marked with glyphs",
@@ -655,17 +680,20 @@ void TestRoomContents::lookInTest()
     QCOMPARE(interrupted.index, 2);
 
     const ContainerEvent empty = only(
-        exchange(tracker, QStringLiteral("examine chest"), {"stonechest (here) : ", "Nothing."}));
+        exchange(tracker,
+                 commands,
+                 QStringLiteral("examine chest"),
+                 {"stonechest (here) : ", "Nothing."}));
     QCOMPARE(empty.result, ContainerResultEnum::EMPTY);
     QVERIFY(empty.items.empty());
 
     const ContainerEvent closed = only(
-        exchange(tracker, QStringLiteral("exa corpse"), {"It is closed."}));
+        exchange(tracker, commands, QStringLiteral("exa corpse"), {"It is closed."}));
     QCOMPARE(closed.result, ContainerResultEnum::CLOSED);
     QCOMPARE(closed.index, 3);
 
-    // The player's own backpack is not the room's: nothing is published for it.
     QVERIFY(exchange(tracker,
+                     commands,
                      QStringLiteral("l in backpack"),
                      {"backpack (used) : ", "an amethyst", "two amethysts"})
                 .empty());
@@ -674,8 +702,11 @@ void TestRoomContents::lookInTest()
 void TestRoomContents::getTest()
 {
     ContainerTracker tracker = trackerInRoom();
+    FakeCommandList commands;
+    commands.attach(tracker);
     const ContainerEvent taken = only(
         exchange(tracker,
+                 commands,
                  QStringLiteral("get all chest"),
                  {"You get a leather wallet from a silver-embellished chest.",
                   "You get a chunk of metal from a silver-embellished chest.",
@@ -690,14 +721,14 @@ void TestRoomContents::getTest()
     QCOMPARE(taken.items.at(3).count, 3);
 
     const ContainerEvent nothing = only(exchange(tracker,
+                                                 commands,
                                                  QStringLiteral("get all chest"),
                                                  {"You can't find anything in the chest."}));
     QCOMPARE(nothing.result, ContainerResultEnum::EMPTY);
     QCOMPARE(tracker.current().objects.at(0).state.empty, std::optional<bool>{true});
 
-    // "get" reaches the player's own bags first: with no backpack in the room, one of those is
-    // what it reached, and it is not the room's business.
     QVERIFY(exchange(tracker,
+                     commands,
                      QStringLiteral("get flask backpack"),
                      {"You get a flask of orkish draught from a leather backpack."})
                 .empty());
@@ -706,36 +737,48 @@ void TestRoomContents::getTest()
 void TestRoomContents::doorRepliesTest()
 {
     ContainerTracker tracker = trackerInRoom();
-    // The door was asked first, so the first "Ok." is its own.
-    tracker.receiveCommand(QStringLiteral("open exit w"));
-    tracker.receiveCommand(QStringLiteral("op chest"));
+    FakeCommandList commands;
+    commands.attach(tracker);
+    std::ignore = commands.add(QStringLiteral("open exit w"));
+    std::ignore = commands.add(QStringLiteral("op chest"));
     QVERIFY(tracker.receiveLine(QStringLiteral("Ok."), NOW).empty());
+    commands.pop();
     const std::vector<ContainerEvent> events = tracker.receiveLine(QStringLiteral("Ok."), NOW);
+    commands.pop();
     QCOMPARE(events.size(), size_t{1});
     QCOMPARE(events.front().result, ContainerResultEnum::OPENED);
 
-    // With nothing waiting, a reply is somebody else's business.
     QVERIFY(tracker.receiveLine(QStringLiteral("*click*"), NOW).empty());
 }
 
 void TestRoomContents::notFoundTest()
 {
     ContainerTracker tracker = trackerInRoom();
+    FakeCommandList commands;
+    commands.attach(tracker);
     const ContainerEvent missing = only(
-        exchange(tracker, QStringLiteral("open cabinet"), {"You don't see any cabinet here."}));
+        exchange(tracker,
+                 commands,
+                 QStringLiteral("open cabinet"),
+                 {"You don't see any cabinet here."}));
     QCOMPARE(missing.result, ContainerResultEnum::NOT_FOUND);
     QCOMPARE(missing.index, -1);
 
     const ContainerEvent notOne = only(
-        exchange(tracker, QStringLiteral("open corpse"), {"That's not a container."}));
+        exchange(tracker, commands, QStringLiteral("open corpse"), {"That's not a container."}));
     QCOMPARE(notOne.result, ContainerResultEnum::CANNOT);
 }
 
 void TestRoomContents::stateRidesAlongTest()
 {
     ContainerTracker tracker = trackerInRoom();
+    FakeCommandList commands;
+    commands.attach(tracker);
     QVERIFY(!tracker.takeChanged());
-    std::ignore = exchange(tracker, QStringLiteral("op 2.chest"), {"It seems to be locked."});
+    std::ignore = exchange(tracker,
+                           commands,
+                           QStringLiteral("op 2.chest"),
+                           {"It seems to be locked."});
     QVERIFY(tracker.takeChanged());
     QVERIFY(!tracker.takeChanged());
 
@@ -762,7 +805,12 @@ void TestRoomContents::stateRidesAlongTest()
 void TestRoomContents::stateGoesWithTheObjectTest()
 {
     ContainerTracker tracker = trackerInRoom();
-    std::ignore = exchange(tracker, QStringLiteral("op 2.chest"), {"It seems to be locked."});
+    FakeCommandList commands;
+    commands.attach(tracker);
+    std::ignore = exchange(tracker,
+                           commands,
+                           QStringLiteral("op 2.chest"),
+                           {"It seems to be locked."});
 
     RoomContentsTracker contents;
     RoomContentsSnapshot without = shown(contents,
@@ -779,11 +827,10 @@ void TestRoomContents::stateGoesWithTheObjectTest()
 void TestRoomContents::expiryTest()
 {
     ContainerTracker tracker = trackerInRoom();
-    tracker.receiveCommand(QStringLiteral("op chest"));
-    for (int i = 0; i < 4; ++i) {
-        std::ignore = tracker.receivePrompt(NOW);
-    }
-    // Four prompts later the command is given up on, and an "Ok." is not its reply.
+    FakeCommandList commands;
+    commands.attach(tracker);
+    std::ignore = commands.add(QStringLiteral("op chest"));
+    commands.clear();
     QVERIFY(tracker.receiveLine(QStringLiteral("Ok."), NOW).empty());
 }
 

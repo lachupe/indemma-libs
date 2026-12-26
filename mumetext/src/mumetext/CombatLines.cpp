@@ -2387,17 +2387,6 @@ NODISCARD bool endsAtPrompt(const QString &skill)
 
 void OwnCastTracker::receiveCommand(const SentCommand &command)
 {
-    std::erase_if(m_castCommands, [&command](const CastCommand &waiting) {
-        return command.nowMs - waiting.sentMs > CAST_COMMAND_MS;
-    });
-    if (QStringLiteral("cast").startsWith(command.verb) && !command.verb.isEmpty()) {
-        if (m_castCommands.size() >= MAX_CAST_COMMANDS) {
-            m_castCommands.erase(m_castCommands.begin());
-        }
-        m_castCommands.push_back(
-            CastCommand{spellOfCastCommand(command.verb, command.args), command.nowMs});
-        return;
-    }
     if (command.verb.size() >= 4 && QStringLiteral("backstab").startsWith(command.verb)) {
         m_victim = command.args.trimmed();
         return;
@@ -2429,9 +2418,6 @@ std::vector<CombatEvent> OwnCastTracker::takeCommandEvents()
 void OwnCastTracker::receiveEvent(const CombatEvent &event)
 {
     const bool yours = event.actor == QStringLiteral("you");
-    if (answersCastCommand(event) && !m_castCommands.empty()) {
-        m_castCommands.erase(m_castCommands.begin());
-    }
     if (event.kind == CombatKindEnum::CAST && yours) {
         m_casting = event.phase == CombatPhaseEnum::STARTED;
         m_released = event.phase == CombatPhaseEnum::DONE;
@@ -2464,9 +2450,18 @@ void OwnCastTracker::attribute(CombatEvent &event) const
     if (event.casterUnnamed && event.actor.isEmpty() && own) {
         event.actor = QStringLiteral("you");
     }
-    if (answersCastCommand(event) && event.phase == CombatPhaseEnum::STARTED
-        && !m_castCommands.empty() && !m_castCommands.front().spell.isEmpty()) {
-        event.detail = m_castCommands.front().spell;
+    if (answersCastCommand(event) && event.phase == CombatPhaseEnum::STARTED) {
+        const auto command = queryCommand(
+            [](const SentCommand &sent) {
+                return !sent.verb.isEmpty() && QStringLiteral("cast").startsWith(sent.verb);
+            },
+            CommandMatchEnum::BY_WORDS);
+        if (command.has_value()) {
+            const QString spell = spellOfCastCommand(command->verb, command->args);
+            if (!spell.isEmpty()) {
+                event.detail = spell;
+            }
+        }
     }
     if (event.kind == CombatKindEnum::BACKSTAB && event.phase == CombatPhaseEnum::ATTEMPT
         && event.actor == QStringLiteral("you")) {

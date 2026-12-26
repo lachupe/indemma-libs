@@ -3,6 +3,8 @@
 
 #include "LineReader.h"
 
+#include <utility>
+
 #include <QStringList>
 
 SentCommand::SentCommand(const QString &sentLine, const EpochMs now)
@@ -33,6 +35,44 @@ std::vector<SentCommand> splitSentCommands(const QString &sent, const EpochMs no
 }
 
 LineReader::~LineReader() = default;
+
+void LineReader::setCommandQuery(CommandQueryFn query)
+{
+    m_commandQuery = std::move(query);
+}
+
+void LineReader::setCommandPending(CommandOpenFn pending)
+{
+    m_commandPending = std::move(pending);
+}
+
+std::optional<SentCommand> LineReader::queryCommand(const CommandMatchFn &accepts,
+                                                    const CommandMatchEnum match) const
+{
+    if (!m_commandQuery) {
+        return std::nullopt;
+    }
+    return m_commandQuery(accepts, match);
+}
+
+bool LineReader::isCommandPending(const QString &id) const
+{
+    return m_commandPending && m_commandPending(id);
+}
+
+void LineReaders::setCommandQuery(const CommandQueryFn &query)
+{
+    for (LineReader *const reader : m_readers) {
+        reader->setCommandQuery(query);
+    }
+}
+
+void LineReaders::setCommandPending(const CommandOpenFn &pending)
+{
+    for (LineReader *const reader : m_readers) {
+        reader->setCommandPending(pending);
+    }
+}
 
 void LineReaders::reset(const ResetReason reason)
 {

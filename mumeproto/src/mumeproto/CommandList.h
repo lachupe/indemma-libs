@@ -10,6 +10,7 @@
 #include "mumeproto/RoomPosition.h"
 #include "mumetext/CommandWords.h"
 #include "mumetext/GameStateLines.h"
+#include "mumetext/LineReader.h"
 
 #include <cstdint>
 #include <deque>
@@ -167,6 +168,9 @@ public:
 public:
     NODISCARD const AnswerBlock &block() const { return m_block; }
     NODISCARD const ListedCommand *oldestSent() const;
+    NODISCARD std::optional<SentCommand> findCommand(const CommandMatchFn &accepts,
+                                                     CommandMatchEnum match) const;
+    NODISCARD bool isCommandPending(const QString &id) const;
     NODISCARD std::vector<GmcpMessage> states() const;
     NODISCARD std::optional<GmcpMessage> stateOf(const QString &id) const;
     NODISCARD bool settled() const;

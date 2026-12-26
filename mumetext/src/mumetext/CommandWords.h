@@ -48,6 +48,7 @@ struct NODISCARD CommandTraits final
     CommandWordsEnum words = CommandWordsEnum::NONE;
     bool costs = false;
     bool barePrompt = false;
+    bool textOnly = false;
     QString itemAction;
 };
 

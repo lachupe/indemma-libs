@@ -200,9 +200,17 @@ CommandList::CommandList(GameObserver &observer,
         }
         m_room = position.serverId;
     });
+    m_observer.setCommandLookup(
+        [this](const CommandMatchFn &accepts, const CommandMatchEnum match) {
+            return findCommand(accepts, match);
+        },
+        [this](const QString &id) { return isCommandPending(id); });
 }
 
-CommandList::~CommandList() = default;
+CommandList::~CommandList()
+{
+    m_observer.setCommandLookup({}, {});
+}
 
 int64_t CommandList::now() const
 {
@@ -417,6 +425,50 @@ CommandList::Entry CommandList::firstSent() const
 const ListedCommand *CommandList::oldestSent() const
 {
     return firstSent().get();
+}
+
+std::optional<SentCommand> CommandList::findCommand(const CommandMatchFn &accepts,
+                                                    const CommandMatchEnum match) const
+{
+    const auto matched = [&accepts](const Entry &entry) -> std::optional<SentCommand> {
+        SentCommand sent{entry->request.text, entry->sentAt.value_or(entry->askedAt)};
+        sent.id = entry->request.id;
+        return (!accepts || accepts(sent)) ? std::optional<SentCommand>{std::move(sent)}
+                                           : std::nullopt;
+    };
+    if (match == CommandMatchEnum::IN_TURN || match == CommandMatchEnum::ANSWERED) {
+        if (m_block.beginsEmpty()) {
+            return std::nullopt;
+        }
+        const Entry entry = firstSent();
+        if (entry == nullptr) {
+            return std::nullopt;
+        }
+        if (match == CommandMatchEnum::ANSWERED && !takesInTurn(entry->traits, m_block)) {
+            return std::nullopt;
+        }
+        return matched(entry);
+    }
+    const auto sent = [](const Entry &entry) { return entry->state == S::SENT; };
+    const auto owed = [](const Entry &entry) { return entry->isOwedAnAnswer(); };
+    const auto listening = [](const Entry &entry) { return entry->isListening(); };
+    for (const auto pred : {+sent, +owed, +listening}) {
+        for (const Entry &entry : m_commands) {
+            if (!pred(entry)) {
+                continue;
+            }
+            if (auto found = matched(entry)) {
+                return found;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+bool CommandList::isCommandPending(const QString &id) const
+{
+    const Entry entry = find(id);
+    return entry != nullptr && (entry->state == S::WAITING || entry->state == S::SENT);
 }
 
 std::vector<GmcpMessage> CommandList::states() const

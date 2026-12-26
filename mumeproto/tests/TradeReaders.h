@@ -23,7 +23,14 @@ public:
         : m_observer{observer}
         , m_listener{observer}
         , m_frame{m_listener}
-    {}
+    {
+        m_tracker.setCommandQuery([this](const CommandMatchFn &accepts,
+                                         const CommandMatchEnum match) {
+            return m_observer.findCommand(accepts, match);
+        });
+        m_tracker.setCommandPending(
+            [this](const QString &id) { return m_observer.isCommandPending(id); });
+    }
 
     /// False when the line is the answer to a pager, which is no command for any tracker.
     NODISCARD bool receiveCommand(const QString &line)

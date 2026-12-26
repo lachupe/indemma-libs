@@ -1,32 +1,34 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
+#include "FakeCommandList.h"
 #include "TestExitLooks.h"
 
 #include "mumetext/ExitLooks.h"
 
 #include <QtTest/QtTest>
 
-// The answers are MUME's own, from the powwow logs under <powwow>/logs/archives;
-// each case names where it was found, with that directory left off.
-
 namespace {
 
 using L = LineKindEnum;
 using K = ExitLookKindEnum;
 
-/// Sends `command`, gives MUME's `lines` and a prompt, and returns what that prompt closed.
 std::vector<ExitLook> exchange(ExitLookTracker &tracker,
+                               FakeCommandList &commands,
                                const char *const command,
                                std::initializer_list<std::pair<const char *, L>> lines)
 {
     if (command != nullptr) {
-        tracker.receiveCommand(QString::fromUtf8(command));
+        tracker.receiveCommand(commands.add(QString::fromUtf8(command)));
     }
     for (const auto &[text, kind] : lines) {
         tracker.receiveLine(QString::fromUtf8(text), kind);
     }
-    return tracker.receivePrompt();
+    auto done = tracker.receivePrompt();
+    if (!done.empty()) {
+        commands.pop();
+    }
+    return done;
 }
 
 QStringList list(std::initializer_list<const char *> lines)
@@ -59,10 +61,11 @@ void TestExitLooks::directionTest()
 void TestExitLooks::answerKindsTest()
 {
     ExitLookTracker tracker;
+    FakeCommandList commands;
+    commands.attach(tracker);
     tracker.receiveRoom(1101);
 
-    // log-2005.09.03-02.28.34.txt:11403-11406
-    auto done = exchange(tracker, "l n", {{"The giant, thick wooden is open.", L::TEXT}});
+    auto done = exchange(tracker, commands, "l n", {{"The giant, thick wooden is open.", L::TEXT}});
     QCOMPARE(done.size(), size_t{1});
     QCOMPARE(done[0].room, std::optional<int64_t>{1101});
     QCOMPARE(done[0].dir, QStringLiteral("north"));
@@ -72,19 +75,17 @@ void TestExitLooks::answerKindsTest()
     QCOMPARE(done[0].doorState, QStringLiteral("open"));
     QVERIFY(!done[0].uncertain);
 
-    // log-2005.09.03-02.28.34.txt:11500-11502
-    done = exchange(tracker, "l n", {{"The giant, strong pizdecdoor is closed.", L::TEXT}});
+    done = exchange(tracker, commands, "l n", {{"The giant, strong pizdecdoor is closed.", L::TEXT}});
     QCOMPARE(done[0].kind, K::DOOR);
     QCOMPARE(done[0].doorState, QStringLiteral("closed"));
 
-    // log-2005.09.05-19.23.16.txt:29369
-    done = exchange(tracker, "l s", {{"A broken rockdoor.", L::TEXT}});
+    done = exchange(tracker, commands, "l s", {{"A broken rockdoor.", L::TEXT}});
     QCOMPARE(done[0].kind, K::DOOR);
     QCOMPARE(done[0].door, QStringLiteral("rockdoor"));
     QCOMPARE(done[0].doorState, QStringLiteral("broken"));
 
-    // A description and its door's line: log-2005.09.05-19.23.16.txt:108228-108230
     done = exchange(tracker,
+                    commands,
                     "l w",
                     {{"A really ugly wall of thorns. It seems to be very harmful to touch.",
                       L::TEXT},
@@ -96,30 +97,30 @@ void TestExitLooks::answerKindsTest()
     QCOMPARE(done[0].door, QStringLiteral("thorns"));
     QCOMPARE(done[0].doorState, QStringLiteral("open"));
 
-    // The commonest answer: 82 of the 251 looks in the logs.
-    done = exchange(tracker, "look east", {{"You see nothing special there...", L::TEXT}});
+    done = exchange(tracker, commands, "look east", {{"You see nothing special there...", L::TEXT}});
     QCOMPARE(done[0].kind, K::NOTHING);
     QCOMPARE(done[0].dir, QStringLiteral("east"));
 
-    done = exchange(tracker, "l d", {{"It is pitch black...", L::TEXT}});
+    done = exchange(tracker, commands, "l d", {{"It is pitch black...", L::TEXT}});
     QCOMPARE(done[0].kind, K::DARK);
 
-    done = exchange(tracker, "l u", {{"Arglebargle, glop-glyf!?!", L::TEXT}});
+    done = exchange(tracker, commands, "l u", {{"Arglebargle, glop-glyf!?!", L::TEXT}});
     QCOMPARE(done[0].kind, K::OTHER);
     QVERIFY(done[0].uncertain);
     QCOMPARE(done[0].reasons, list({"other"}));
 
-    // Blank lines are no part of an answer.
-    done = exchange(tracker, "l n", {{"", L::TEXT}, {"A narrow path.", L::TEXT}, {"  ", L::TEXT}});
+    done = exchange(tracker, commands, "l n", {{"", L::TEXT}, {"A narrow path.", L::TEXT}, {"  ", L::TEXT}});
     QCOMPARE(done[0].lines, list({"A narrow path."}));
     QVERIFY(!tracker.waiting());
 }
 
 void TestExitLooks::asyncInsideTest()
 {
-    // A say inside a look's answer: log-2005.09.03-02.28.34.txt:11384-11388.
     ExitLookTracker tracker;
+    FakeCommandList commands;
+    commands.attach(tracker);
     const auto done = exchange(tracker,
+                               commands,
                                "l n",
                                {{"The giant, thick wooden is open.", L::TEXT},
                                 {"*Stolb the Orc* [stolb] says 'yawn'", L::ASYNC}});
@@ -133,14 +134,14 @@ void TestExitLooks::asyncInsideTest()
 
 void TestExitLooks::asyncPromptTest()
 {
-    // A narrate with a prompt of its own (log-2006.05.06-20.16.22.txt:827-829) between two looks
-    // sent at once: it closes neither.
     ExitLookTracker tracker;
-    tracker.receiveCommand("l n");
-    tracker.receiveCommand("l e");
-    auto done = exchange(tracker, nullptr, {{"Apollo narrates 'insane' in Orkish.", L::ASYNC}});
+    FakeCommandList commands;
+    commands.attach(tracker);
+    tracker.receiveCommand(commands.add("l n"));
+    tracker.receiveCommand(commands.add("l e"));
+    auto done = exchange(tracker, commands, nullptr, {{"Apollo narrates 'insane' in Orkish.", L::ASYNC}});
     QVERIFY(done.empty());
-    done = exchange(tracker, nullptr, {{"You see nothing special there...", L::TEXT}});
+    done = exchange(tracker, commands, nullptr, {{"You see nothing special there...", L::TEXT}});
     QCOMPARE(done.size(), size_t{1});
     QCOMPARE(done[0].dir, QStringLiteral("north"));
     QCOMPARE(done[0].kind, K::NOTHING);
@@ -148,7 +149,7 @@ void TestExitLooks::asyncPromptTest()
     QCOMPARE(done[0].reasons, list({"extra-prompt"}));
     QCOMPARE(done[0].raw,
              list({"Apollo narrates 'insane' in Orkish.", "You see nothing special there..."}));
-    done = exchange(tracker, nullptr, {{"A wide road leads east.", L::TEXT}});
+    done = exchange(tracker, commands, nullptr, {{"A wide road leads east.", L::TEXT}});
     QCOMPARE(done.size(), size_t{1});
     QCOMPARE(done[0].dir, QStringLiteral("east"));
     QVERIFY(!done[0].uncertain);
@@ -156,14 +157,16 @@ void TestExitLooks::asyncPromptTest()
 
 void TestExitLooks::fightTest()
 {
-    // A blow with its prompt before the answer: log-2005.09.02-23.20.17.txt:7213-7218.
     ExitLookTracker tracker;
+    FakeCommandList commands;
+    commands.attach(tracker);
     auto done = exchange(tracker,
+                         commands,
                          "l n",
                          {{"You evade *a Dreadful Orc*'s bash, causing him to fall flat on his face.",
                            L::COMBAT}});
     QVERIFY(done.empty());
-    done = exchange(tracker, nullptr, {{"The giant, strong wooden is closed.", L::TEXT}});
+    done = exchange(tracker, commands, nullptr, {{"The giant, strong wooden is closed.", L::TEXT}});
     QCOMPARE(done.size(), size_t{1});
     QCOMPARE(done[0].kind, K::DOOR);
     QVERIFY(done[0].uncertain);
@@ -174,38 +177,41 @@ void TestExitLooks::fightTest()
 
 void TestExitLooks::otherCommandsTest()
 {
-    // The player's own say is answered in speech markup: it is closed by its prompt all the
-    // same, and the look after it gets the next answer.
     ExitLookTracker tracker;
-    tracker.receiveCommand("say hi");
-    tracker.receiveCommand("l w");
-    auto done = exchange(tracker, nullptr, {{"You say 'hi'", L::ASYNC}});
+    FakeCommandList commands;
+    commands.attach(tracker);
+    tracker.receiveCommand(commands.add("say hi"));
+    tracker.receiveCommand(commands.add("l w"));
+    auto done = exchange(tracker, commands, nullptr, {{"You say 'hi'", L::ASYNC}});
     QVERIFY(done.empty());
+    commands.pop();
     QVERIFY(tracker.waiting());
     done = exchange(tracker,
+                    commands,
                     nullptr,
                     {{"A large patch of thorny brush grows west of here.", L::TEXT}});
     QCOMPARE(done.size(), size_t{1});
     QCOMPARE(done[0].dir, QStringLiteral("west"));
     QVERIFY(!done[0].uncertain);
 
-    // Any other line is counted and never published.
-    done = exchange(tracker, "score", {{"You have 120/120 hit points.", L::TEXT}});
+    done = exchange(tracker, commands, "score", {{"You have 120/120 hit points.", L::TEXT}});
     QVERIFY(done.empty());
+    commands.pop();
 }
 
 void TestExitLooks::severalLooksTest()
 {
-    // `_lookexits`, or an alias: the looks go out together and are answered in order.
     ExitLookTracker tracker;
+    FakeCommandList commands;
+    commands.attach(tracker);
     tracker.receiveRoom(42);
-    tracker.receiveCommand("look north");
-    tracker.receiveCommand("look east");
-    tracker.receiveCommand("look down");
+    tracker.receiveCommand(commands.add("look north"));
+    tracker.receiveCommand(commands.add("look east"));
+    tracker.receiveCommand(commands.add("look down"));
     QVERIFY(tracker.waiting());
-    auto a = exchange(tracker, nullptr, {{"A narrow path winds up the hill.", L::TEXT}});
-    auto b = exchange(tracker, nullptr, {{"The gate is closed.", L::TEXT}});
-    auto c = exchange(tracker, nullptr, {{"You see nothing special there...", L::TEXT}});
+    auto a = exchange(tracker, commands, nullptr, {{"A narrow path winds up the hill.", L::TEXT}});
+    auto b = exchange(tracker, commands, nullptr, {{"The gate is closed.", L::TEXT}});
+    auto c = exchange(tracker, commands, nullptr, {{"You see nothing special there...", L::TEXT}});
     QCOMPARE(a.size() + b.size() + c.size(), size_t{3});
     QCOMPARE(a[0].dir, QStringLiteral("north"));
     QCOMPARE(b[0].dir, QStringLiteral("east"));
@@ -217,35 +223,37 @@ void TestExitLooks::severalLooksTest()
 void TestExitLooks::movedTest()
 {
     ExitLookTracker tracker;
+    FakeCommandList commands;
+    commands.attach(tracker);
     tracker.receiveRoom(1);
-    tracker.receiveCommand("l n");
-    tracker.receiveRoom(1); // the same room again: a plain look
+    tracker.receiveCommand(commands.add("l n"));
+    tracker.receiveRoom(1);
     tracker.receiveRoom(2);
-    const auto done = exchange(tracker, nullptr, {{"A narrow path.", L::TEXT}});
+    const auto done = exchange(tracker, commands, nullptr, {{"A narrow path.", L::TEXT}});
     QCOMPARE(done[0].room, std::optional<int64_t>{1});
     QCOMPARE(done[0].reasons, list({"moved"}));
 }
 
 void TestExitLooks::roomDisplayTest()
 {
-    // A room display nobody asked for while a look waits (the character was led, dragged or fell):
-    // it answers no line, and the look's answer after it is uncertain.
     ExitLookTracker tracker;
+    FakeCommandList commands;
+    commands.attach(tracker);
     auto done = exchange(tracker,
+                         commands,
                          "l n",
                          {{"The Prancing Pony", L::ROOM},
                           {"You are in the common room.", L::ROOM},
                           {"Exits: north, east.", L::ROOM}});
     QVERIFY(done.empty());
-    done = exchange(tracker, nullptr, {{"A narrow corridor.", L::TEXT}});
+    done = exchange(tracker, commands, nullptr, {{"A narrow corridor.", L::TEXT}});
     QCOMPARE(done.size(), size_t{1});
     QCOMPARE(done[0].kind, K::DESCRIPTION);
     QVERIFY(done[0].reasons.contains(QStringLiteral("room-display")));
     QVERIFY(done[0].reasons.contains(QStringLiteral("extra-prompt")));
     QCOMPARE(done[0].dropped.size(), qsizetype{3});
 
-    // A room display inside the answer's own window is left out of it.
-    done = exchange(tracker, "l e", {{"A wide road.", L::TEXT}, {"The Prancing Pony", L::ROOM}});
+    done = exchange(tracker, commands, "l e", {{"A wide road.", L::TEXT}, {"The Prancing Pony", L::ROOM}});
     QCOMPARE(done[0].text, QStringLiteral("A wide road."));
     QCOMPARE(done[0].reasons, list({"room-display"}));
 }
@@ -253,23 +261,24 @@ void TestExitLooks::roomDisplayTest()
 void TestExitLooks::emptyAndLostTest()
 {
     ExitLookTracker tracker;
-    auto done = exchange(tracker, "l n", {});
+    FakeCommandList commands;
+    commands.attach(tracker);
+    auto done = exchange(tracker, commands, "l n", {});
     QCOMPARE(done.size(), size_t{1});
     QCOMPARE(done[0].kind, K::EMPTY);
     QCOMPARE(done[0].reasons, list({"empty"}));
 
-    // Only MUME's own lines, prompt after prompt: given up after MAX_PROMPTS windows.
-    tracker.receiveCommand("l e");
-    for (int i = 1; i < ExitLookTracker::MAX_PROMPTS; ++i) {
-        QVERIFY(exchange(tracker, nullptr, {{"Gandalf narrates 'hi'", L::ASYNC}}).empty());
+    tracker.receiveCommand(commands.add("l e"));
+    for (int i = 0; i < 8; ++i) {
+        QVERIFY(exchange(tracker, commands, nullptr, {{"Gandalf narrates 'hi'", L::ASYNC}}).empty());
     }
-    done = exchange(tracker, nullptr, {{"Gandalf narrates 'hi'", L::ASYNC}});
-    QCOMPARE(done.size(), size_t{1});
-    QVERIFY(done[0].reasons.contains(QStringLiteral("lost")));
+    QVERIFY(tracker.waiting());
+    commands.pop();
+    QVERIFY(exchange(tracker, commands, nullptr, {{"Gandalf narrates 'hi'", L::ASYNC}}).empty());
+    QVERIFY(!tracker.waiting());
 
-    // A prompt with nothing waiting closes nothing; reset forgets the looks.
-    QVERIFY(exchange(tracker, nullptr, {{"The sun rises in the east.", L::ASYNC}}).empty());
-    tracker.receiveCommand("l w");
+    QVERIFY(exchange(tracker, commands, nullptr, {{"The sun rises in the east.", L::ASYNC}}).empty());
+    tracker.receiveCommand(commands.add("l w"));
     tracker.reset();
     QVERIFY(!tracker.waiting());
 }

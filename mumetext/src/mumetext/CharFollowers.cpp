@@ -16,10 +16,6 @@ namespace {
 // A command whose answer has not come after this many prompts (as in ContainerTracker) and
 // this many seconds is given up on. Both, since the prompts of commands sent before it come
 // first: five moves and an order sent at once have five prompts before the order's answer.
-constexpr int PROMPTS_TO_WAIT = 3;
-constexpr int64_t SECONDS_TO_WAIT = 10;
-// The followers kept. One left behind for good is never said to be gone, so the oldest of
-// those makes room.
 constexpr size_t FOLLOWERS_TO_KEEP = 16;
 // The mounts seen ridden that are remembered; the oldest goes first.
 constexpr int RIDDEN_TO_KEEP = 16;
@@ -538,14 +534,6 @@ std::optional<FollowLeader> leaderOf(const CharFollowers &state)
     return std::nullopt;
 }
 
-void CharFollowersTracker::receiveCommand(const SentCommand &sent)
-{
-    if (auto command = parseFollowerCommand(sent.line)) {
-        m_pending.push_back(
-            Pending{std::move(*command), secondsOf(sent.nowMs), 0, false, false, std::nullopt, {}});
-    }
-}
-
 CharFollower *CharFollowersTracker::find(const QString &name,
                                          const QString &label,
                                          const MatchEnum match)
@@ -636,14 +624,26 @@ FollowerKindEnum CharFollowersTracker::kindOf(const QString &name) const
     return followerKindOf(name);
 }
 
-CharFollowersTracker::Pending *CharFollowersTracker::firstOrder()
+CharFollowersTracker::ActiveOrder *CharFollowersTracker::activeOrder()
 {
-    // What was sent before it had its answer go by unread.
-    while (!m_pending.empty()
-           && m_pending.front().command.type != FollowerCommand::TypeEnum::ORDER) {
-        m_pending.pop_front();
+    if (m_activeOrder.has_value()) {
+        return &*m_activeOrder;
     }
-    return m_pending.empty() ? nullptr : &m_pending.front();
+    const auto sent = queryCommand(
+        [](const SentCommand &command) {
+            const auto parsed = parseFollowerCommand(command.line);
+            return parsed.has_value() && parsed->type == FollowerCommand::TypeEnum::ORDER;
+        },
+        CommandMatchEnum::BY_WORDS);
+    if (!sent.has_value()) {
+        return nullptr;
+    }
+    const auto parsed = parseFollowerCommand(sent->line);
+    if (!parsed.has_value() || parsed->type != FollowerCommand::TypeEnum::ORDER) {
+        return nullptr;
+    }
+    m_activeOrder.emplace(ActiveOrder{*parsed, false, std::nullopt, {}});
+    return &*m_activeOrder;
 }
 
 CharFollowers CharFollowersTracker::take(std::optional<FollowerReply> reply)
@@ -728,47 +728,53 @@ std::optional<CharFollowers> CharFollowersTracker::readLine(const QString &text,
 
     switch (line.kind) {
     case L::OK: {
-        if (m_pending.empty()) {
+        const auto sent = queryCommand({}, CommandMatchEnum::IN_TURN);
+        if (!sent.has_value()) {
             return std::nullopt;
         }
-        Pending &front = m_pending.front();
-        if (front.command.type == FollowerCommand::TypeEnum::ORDER) {
-            // The prompt ends the answer: a refusal may still come ("Ok." / "You failed to
-            // control an orc prisoner (one).").
-            front.answered = true;
-            front.ok = true;
+        const auto command = parseFollowerCommand(sent->line);
+        if (!command.has_value()) {
             return std::nullopt;
         }
-        const FollowerCommand command = front.command;
-        m_pending.pop_front();
-        CharFollower *const follower = findByWord(command.who, command.ordinal);
-        if (follower == nullptr || follower->label == command.label) {
+        if (command->type == FollowerCommand::TypeEnum::ORDER) {
+            if (!m_activeOrder.has_value()) {
+                m_activeOrder.emplace(ActiveOrder{*command, true, std::nullopt, {}});
+            } else {
+                m_activeOrder->command = *command;
+                m_activeOrder->ok = true;
+            }
             return std::nullopt;
         }
-        follower->label = command.label;
+        CharFollower *const follower = findByWord(command->who, command->ordinal);
+        if (follower == nullptr || follower->label == command->label) {
+            return std::nullopt;
+        }
+        follower->label = command->label;
         return take(std::nullopt);
     }
     case L::NONE_HERE:
     case L::SYNTAX:
-        // Only an order is answered so.
-        if (Pending *const order = firstOrder()) {
-            order->answered = true;
+        if (ActiveOrder *const order = activeOrder()) {
             order->result = line.kind == L::SYNTAX ? FollowerReplyEnum::SYNTAX
                                                    : FollowerReplyEnum::NONE_HERE;
         }
         return std::nullopt;
-    case L::ASLEEP:
-        // Any command is answered so by one asleep: the oldest waiting had this answer.
-        if (!m_pending.empty()) {
-            Pending &front = m_pending.front();
-            if (front.command.type == FollowerCommand::TypeEnum::ORDER) {
-                front.answered = true;
-                front.result = FollowerReplyEnum::ASLEEP;
+    case L::ASLEEP: {
+        const auto sent = queryCommand({}, CommandMatchEnum::IN_TURN);
+        if (!sent.has_value()) {
+            return std::nullopt;
+        }
+        const auto command = parseFollowerCommand(sent->line);
+        if (command.has_value() && command->type == FollowerCommand::TypeEnum::ORDER) {
+            if (!m_activeOrder.has_value()) {
+                m_activeOrder.emplace(ActiveOrder{*command, false, FollowerReplyEnum::ASLEEP, {}});
             } else {
-                m_pending.pop_front();
+                m_activeOrder->command = *command;
+                m_activeOrder->result = FollowerReplyEnum::ASLEEP;
             }
         }
         return std::nullopt;
+    }
     case L::RIDING:
     case L::RODE: {
         if (!isUnseen(line.name)) {
@@ -804,7 +810,7 @@ std::optional<CharFollowers> CharFollowersTracker::readLine(const QString &text,
     case L::YOU_DIED: {
         // The character wakes elsewhere, without them. Whether a bond outlasts that is not
         // known, so they are left behind rather than gone. No answer is coming either.
-        m_pending.clear();
+        m_activeOrder.reset();
         bool any = false;
         for (CharFollower &follower : m_followers) {
             if (follower.here || follower.state != S::LOST) {
@@ -985,9 +991,7 @@ std::optional<CharFollowers> CharFollowersTracker::readLine(const QString &text,
         std::ignore = relabel(*known);
         known->here = true;
         known->state = S::REFUSING;
-        if (Pending *const order = firstOrder()) {
-            // Told with the answer, at the prompt.
-            order->answered = true;
+        if (ActiveOrder *const order = activeOrder()) {
             order->failed.append(known->name);
             known->lastRefused = order->command.order;
             return std::nullopt;
@@ -1033,13 +1037,13 @@ std::optional<CharFollowers> CharFollowersTracker::readLine(const QString &text,
     return take(std::nullopt);
 }
 
-std::optional<CharFollowers> CharFollowersTracker::receivePrompt(const int64_t now)
+std::optional<CharFollowers> CharFollowersTracker::receivePrompt(const int64_t)
 {
     std::optional<CharFollowers> result;
     const bool listed = endProtectList();
-    if (!m_pending.empty() && m_pending.front().answered) {
-        const Pending done = m_pending.front();
-        m_pending.pop_front();
+    if (m_activeOrder.has_value()) {
+        const ActiveOrder done = std::move(*m_activeOrder);
+        m_activeOrder.reset();
 
         FollowerReply reply;
         reply.order = done.command.order;
@@ -1054,7 +1058,6 @@ std::optional<CharFollowers> CharFollowersTracker::receivePrompt(const int64_t n
         }
 
         if (done.ok) {
-            // "Ok.": the order was given, and those that said nothing against it took it.
             const auto obeys = [&done](CharFollower &follower) {
                 if (!follower.here || ended(follower) || done.failed.contains(follower.name)) {
                     return;
@@ -1074,17 +1077,6 @@ std::optional<CharFollowers> CharFollowersTracker::receivePrompt(const int64_t n
         }
         result = take(std::move(reply));
     }
-
-    for (Pending &p : m_pending) {
-        ++p.prompts;
-    }
-    m_pending.erase(std::remove_if(m_pending.begin(),
-                                   m_pending.end(),
-                                   [now](const Pending &p) {
-                                       return !p.answered && p.prompts > PROMPTS_TO_WAIT
-                                              && now - p.sent > SECONDS_TO_WAIT;
-                                   }),
-                    m_pending.end());
     if (!result.has_value() && listed) {
         result = take(std::nullopt);
     }
@@ -1100,7 +1092,7 @@ void CharFollowersTracker::reset()
     m_groupLeader.reset();
     m_protectListing = false;
     m_protectListed.clear();
-    m_pending.clear();
+    m_activeOrder.reset();
     m_ridden.clear();
 }
 

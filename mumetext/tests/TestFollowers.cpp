@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
+#include "FakeCommandList.h"
 #include "TestFollowers.h"
 
 #include "mumetext/CharFollowers.h"
@@ -482,28 +483,40 @@ NODISCARD QString text(const std::string_view sv)
     return QString::fromUtf8(sv.data(), static_cast<qsizetype>(sv.size()));
 }
 
-/// A tracker with a clock the test moves, fed as MumeXmlParser feeds it.
 struct NODISCARD Game final
 {
     CharFollowersTracker tracker;
+    FakeCommandList commands;
     int64_t now = 1000;
-    /// The last message, when the last line or prompt caused one.
     std::optional<CharFollowers> last;
+
+    Game() { commands.attach(tracker); }
 
     void send(const char *const command)
     {
-        tracker.receiveCommand(SentCommand{QString::fromUtf8(command), now * 1000});
+        std::ignore = commands.add(QString::fromUtf8(command), now * 1000);
     }
-    /// True when the line changed the followers.
     bool line(const char *const text)
     {
-        last = tracker.receiveLine(QString::fromUtf8(text), now);
+        const QString q = QString::fromUtf8(text);
+        last = tracker.receiveLine(q, now);
+        if (q == QStringLiteral("Ok.") || q == QStringLiteral("In your dreams, or what?")) {
+            const auto parsed = commands.query()({}, CommandMatchEnum::IN_TURN);
+            if (parsed.has_value()) {
+                const auto follower = parseFollowerCommand(parsed->line);
+                if (!follower.has_value() || follower->type == FollowerCommand::TypeEnum::LABEL) {
+                    commands.pop();
+                }
+            }
+        }
         return last.has_value();
     }
-    /// True when the prompt ended an order's answer.
     bool prompt()
     {
         last = tracker.receivePrompt(now);
+        if (last.has_value() && last->reply.has_value()) {
+            commands.pop();
+        }
         return last.has_value();
     }
     NODISCARD const CharFollower &at(const size_t index) const
@@ -908,13 +921,8 @@ void TestFollowers::pairingTest()
     QVERIFY(g.prompt());
     QCOMPARE(g.last->reply->order, QStringLiteral("assist"));
 
-    // An order whose answer never came is given up on, after some prompts and some time: a
-    // later "Ok." is not its answer.
     g.send("order followers flee");
-    g.now += 60;
-    for (int i = 0; i < 4; ++i) {
-        QVERIFY(!g.prompt());
-    }
+    g.commands.clear();
     QVERIFY(!g.line("Ok."));
     QVERIFY(!g.prompt());
 }
@@ -1104,6 +1112,7 @@ void TestFollowers::ownDeathTest()
     QVERIFY(g.line("A mother eagle starts following you."));
     g.send("order followers assist");
     QVERIFY(g.line("You are dead! Sorry..."));
+    g.commands.clear();
     COMPARE_STATE(g.at(0).state, S::LOST);
     QVERIFY(!g.at(0).here);
     // The order died with the character: a later "Ok." answers nothing.
@@ -1137,6 +1146,7 @@ void TestFollowers::resetTest()
     QVERIFY(g.line("A mother eagle starts following you."));
     g.send("order followers assist");
     g.tracker.reset();
+    g.commands.clear();
     QCOMPARE(g.count(), size_t{0});
     // Nothing waits for an answer, and what was ridden is forgotten.
     QVERIFY(!g.line("Ok."));
@@ -1152,6 +1162,7 @@ void TestFollowers::resetTest()
     QVERIFY(g.line("You will now try to protect Budach (B)."));
     QVERIFY(!g.line("You will try to protect:"));
     g.tracker.reset();
+    g.commands.clear();
     QVERIFY(g.tracker.following().isEmpty());
     QVERIFY(g.tracker.players().isEmpty());
     QVERIFY(!g.tracker.protecting().has_value());
@@ -1265,6 +1276,7 @@ void TestFollowers::leaderTest()
     // of the logs says otherwise.
     QVERIFY(g.line("Budach (B) starts following you."));
     QVERIFY(g.line("You are dead! Sorry..."));
+    g.commands.clear();
     QCOMPARE(g.last->players, QStringList{QStringLiteral("Budach")});
 }
 
@@ -1296,6 +1308,7 @@ void TestFollowers::groupLeaderTest()
     QVERIFY(!g.last->groupLeader->grouped);
     QVERIFY(lastingFollowers(*g.last).groupLeader.has_value());
     g.tracker.reset();
+    g.commands.clear();
     QVERIFY(!g.tracker.groupLeader().has_value());
 }
 

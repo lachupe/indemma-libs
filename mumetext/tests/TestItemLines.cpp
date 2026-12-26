@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
+#include "FakeCommandList.h"
 #include "TestItemLines.h"
 
 #include "mumetext/ItemLines.h"
@@ -342,7 +343,9 @@ void TestItemLines::containerBlockTest()
 {
     // azazello.txt:1133-1149, "l in backpack".
     ItemBlockTracker tracker;
-    tracker.receiveCommand(QStringLiteral("l in backpack"));
+    FakeCommandList commands;
+    commands.attach(tracker);
+    std::ignore = commands.add(QStringLiteral("l in backpack"));
     const auto blocks = feed(tracker,
                              {QStringLiteral("backpack (used) : "),
                               QStringLiteral("two azure scrolls"),
@@ -352,6 +355,7 @@ void TestItemLines::containerBlockTest()
                               QStringLiteral("some short, black fur"),
                               QStringLiteral("four small metal flasks"),
                               QStringLiteral("")});
+    commands.pop();
     QCOMPARE(blocks.size(), size_t{1});
     const ItemBlock &block = blocks.front();
     QCOMPARE(block.kind, ItemBlockKindEnum::CONTAINER);
@@ -366,9 +370,10 @@ void TestItemLines::containerBlockTest()
     QCOMPARE(block.items.at(5).name, QStringLiteral("small metal flasks"));
 
     // MUME's own first keyword, whatever was typed (trolls_roots.txt:150511), and a corpse.
-    tracker.receiveCommand(QStringLiteral("exami chest"));
+    std::ignore = commands.add(QStringLiteral("exami chest"));
     const auto chest = feed(tracker,
                             {QStringLiteral("stonechest (here) :"), QStringLiteral("Nothing.")});
+    commands.pop();
     QCOMPARE(chest.size(), size_t{1});
     QCOMPARE(chest.front().keyword, QStringLiteral("stonechest"));
     QCOMPARE(chest.front().where, QStringLiteral("here"));
@@ -390,41 +395,44 @@ void TestItemLines::containerBlockTest()
 void TestItemLines::closedContainerTest()
 {
     ItemBlockTracker tracker;
+    FakeCommandList commands;
+    commands.attach(tracker);
     std::ignore = feed(tracker,
                        {QStringLiteral("backpack (used) :"), QStringLiteral("a vellum scroll")});
 
-    // A look into a closed container is answered without a header; the command names it.
-    tracker.receiveCommand(QStringLiteral("l in backpack"));
+    std::ignore = commands.add(QStringLiteral("l in backpack"));
     const auto closed = feed(tracker, {QStringLiteral("It is closed.")});
+    commands.pop();
     QCOMPARE(closed.size(), size_t{1});
     QCOMPARE(closed.front().kind, ItemBlockKindEnum::CONTAINER);
     QCOMPARE(closed.front().keyword, QStringLiteral("backpack"));
-    // The last backpack listing might have described a different instance.
     QVERIFY(closed.front().where.isEmpty());
     QCOMPARE(closed.front().target, QStringLiteral("backpack"));
     QVERIFY(closed.front().closed);
     QVERIFY(closed.front().items.empty());
     QCOMPARE(closed.front().text, QStringLiteral("It is closed."));
 
-    // Without a look, "It is closed." is someone else's business.
     QVERIFY(feed(tracker, {QStringLiteral("It is closed.")}).empty());
 
-    // A container never listed has no place; MUME may name it in full instead of "It".
-    tracker.receiveCommand(QStringLiteral("look in cabinet"));
+    std::ignore = commands.add(QStringLiteral("look in cabinet"));
     const auto cabinet = feed(tracker, {QStringLiteral("A large cabinet is closed.")});
+    commands.pop();
     QCOMPARE(cabinet.size(), size_t{1});
     QCOMPARE(cabinet.front().keyword, QStringLiteral("cabinet"));
     QVERIFY(cabinet.front().where.isEmpty());
 
-    // A look in a direction is answered the same way for a door, which is not a container.
-    tracker.receiveCommand(QStringLiteral("look in pouch"));
+    std::ignore = commands.add(QStringLiteral("look in pouch"));
     QVERIFY(feed(tracker, {QStringLiteral("The door is closed.")}).empty());
+    commands.pop();
 
-    // The look is given up on after a couple of prompts.
-    tracker.receiveCommand(QStringLiteral("look in pouch"));
+    std::ignore = commands.add(QStringLiteral("look in pouch"));
+    commands.setUnasked(true);
     std::ignore = tracker.receivePrompt();
-    std::ignore = tracker.receivePrompt();
-    std::ignore = tracker.receivePrompt();
+    commands.setUnasked(false);
+    const auto kept = feed(tracker, {QStringLiteral("It is closed.")});
+    QCOMPARE(kept.size(), size_t{1});
+    QCOMPARE(kept.front().target, QStringLiteral("pouch"));
+    commands.pop();
     QVERIFY(feed(tracker, {QStringLiteral("It is closed.")}).empty());
 }
 
@@ -677,7 +685,9 @@ void TestItemLines::ownContainerHeadersTest()
     // A keyring answers "On your", not "In your" (the user's examine, Indemma FIX.220, 2026-10-16):
     // its listing was not read, and its one line was taken for the look's failure.
     ItemBlockTracker keyring;
-    keyring.receiveCommand(QStringLiteral("examine equipment.keyring"));
+    FakeCommandList keyringCommands;
+    keyringCommands.attach(keyring);
+    std::ignore = keyringCommands.add(QStringLiteral("examine equipment.keyring"));
     auto blocks = feed(keyring,
                        {QStringLiteral("On your keyring with a set of lock picks (worn on wrist):"),
                         QStringLiteral("a strange set of lock picks")});
@@ -689,15 +699,20 @@ void TestItemLines::ownContainerHeadersTest()
     QCOMPARE(blocks.front().items.size(), size_t{1});
     QCOMPARE(blocks.front().items.front().name, QStringLiteral("a strange set of lock picks"));
     ItemBlockTracker bare;
-    bare.receiveCommand(QStringLiteral("examine keyring"));
+    FakeCommandList bareCommands;
+    bareCommands.attach(bare);
+    std::ignore = bareCommands.add(QStringLiteral("examine keyring"));
     blocks = feed(bare,
                   {QStringLiteral("On your keyring with a set of lock picks (worn on wrist):"),
                    QStringLiteral("a strange set of lock picks")});
     QCOMPARE(blocks.front().target, QStringLiteral("keyring"));
     ItemCommandTracker commands;
-    std::ignore = commands.accept(identified(QStringLiteral("examine keyring")));
+    FakeCommandList itemCommands;
+    itemCommands.attach(commands);
+    std::ignore = commands.accept(itemCommands.add(identified(QStringLiteral("examine keyring"))));
     commands.receiveBlock(blocks.front());
     QCOMPARE(commands.finish(true).front().status, QStringLiteral("observed"));
+    itemCommands.pop();
 
     // A sable pouch is a pouch: its header was read as a "sable", so a look into equipment.pouch
     // was not given its listing (Indemma FIX.221).
@@ -719,7 +734,9 @@ void TestItemLines::ownContainerHeadersTest()
                                QStringLiteral("equipment.sable"),
                                QStringLiteral("pouch")}) {
         ItemBlockTracker tracker;
-        tracker.receiveCommand(QStringLiteral("examine ") + target);
+        FakeCommandList trackerCommands;
+        trackerCommands.attach(tracker);
+        std::ignore = trackerCommands.add(QStringLiteral("examine ") + target);
         blocks = feed(tracker, pouch);
         QCOMPARE(blocks.size(), size_t{1});
         QCOMPARE(blocks.front().keyword, QStringLiteral("pouch"));
@@ -728,9 +745,10 @@ void TestItemLines::ownContainerHeadersTest()
         QCOMPARE(blocks.front().listingMode, QStringLiteral("separate"));
         QCOMPARE(blocks.front().items.size(), size_t{13});
     }
-    // A look at something else is not given the pouch's listing.
     ItemBlockTracker other;
-    other.receiveCommand(QStringLiteral("examine equipment.backpack"));
+    FakeCommandList otherCommands;
+    otherCommands.attach(other);
+    std::ignore = otherCommands.add(QStringLiteral("examine equipment.backpack"));
     blocks = feed(other, pouch);
     QVERIFY(blocks.front().target.isEmpty());
 }
@@ -740,7 +758,9 @@ QTEST_MAIN(TestItemLines)
 void TestItemLines::largeContainerTest()
 {
     ItemBlockTracker tracker;
-    tracker.receiveCommand(QStringLiteral("look in 2.pouch"));
+    FakeCommandList commands;
+    commands.attach(tracker);
+    std::ignore = commands.add(QStringLiteral("look in 2.pouch"));
     std::ignore = tracker.receiveLine(QStringLiteral("pouch (used) :"));
     for (int i = 0; i < 700; ++i) {
         QVERIFY(tracker.receiveLine(QStringLiteral("a vellum scroll")).empty());
@@ -754,29 +774,36 @@ void TestItemLines::largeContainerTest()
 void TestItemLines::duplicateContainerTest()
 {
     ItemBlockTracker tracker;
+    FakeCommandList commands;
+    commands.attach(tracker);
     for (const auto &target : {QStringLiteral("pouch"), QStringLiteral("2.pouch")}) {
-        tracker.receiveCommand(QStringLiteral("look in ") + target);
+        std::ignore = commands.add(QStringLiteral("look in ") + target);
         const auto blocks = feed(tracker,
                                  {QStringLiteral("pouch (used) :"), QStringLiteral("Nothing.")});
         QCOMPARE(blocks.size(), size_t{1});
         QCOMPARE(blocks.front().target, target);
+        commands.pop();
     }
-    tracker.receiveCommand(QStringLiteral("look in pouch"));
-    tracker.receiveCommand(QStringLiteral("look in 2.pouch"));
-    const auto ambiguous = feed(tracker,
-                                {QStringLiteral("pouch (used) :"), QStringLiteral("a scroll")});
-    QCOMPARE(ambiguous.size(), size_t{1});
-    QVERIFY(ambiguous.front().target.isEmpty());
-    tracker.receiveCommand(QStringLiteral("look in pouch"));
-    std::ignore = tracker.receiveLine(QStringLiteral("pouch (used) :"));
-    tracker.receiveCommand(QStringLiteral("look in 2.pouch"));
-    const auto interrupted = feed(tracker, {QStringLiteral("a scroll")});
-    QCOMPARE(interrupted.size(), size_t{1});
-    QVERIFY(interrupted.front().target.isEmpty());
-    tracker.receiveCommand(QStringLiteral("look in pouch"));
-    tracker.receiveCommand(QStringLiteral("open door"));
-    QVERIFY(feed(tracker, {QStringLiteral("It is closed.")}).empty());
-    tracker.receiveCommand(QStringLiteral("look in pouch"));
+    std::ignore = commands.add(QStringLiteral("look in pouch"));
+    std::ignore = commands.add(QStringLiteral("look in 2.pouch"));
+    const auto first = feed(tracker,
+                            {QStringLiteral("pouch (used) :"), QStringLiteral("a scroll")});
+    QCOMPARE(first.size(), size_t{1});
+    QCOMPARE(first.front().target, QStringLiteral("pouch"));
+    commands.pop();
+    const auto second = feed(tracker,
+                             {QStringLiteral("pouch (used) :"), QStringLiteral("a ring")});
+    QCOMPARE(second.size(), size_t{1});
+    QCOMPARE(second.front().target, QStringLiteral("2.pouch"));
+    commands.pop();
+    std::ignore = commands.add(QStringLiteral("look in pouch"));
+    std::ignore = commands.add(QStringLiteral("open door"));
+    QCOMPARE(feed(tracker, {QStringLiteral("It is closed.")}).front().target,
+             QStringLiteral("pouch"));
+    commands.pop();
+    commands.pop();
+    std::ignore = commands.add(QStringLiteral("look in pouch"));
+    commands.pop();
     std::ignore = tracker.receivePrompt();
     QVERIFY(feed(tracker, {QStringLiteral("It is closed.")}).empty());
 }
@@ -784,38 +811,53 @@ void TestItemLines::duplicateContainerTest()
 void TestItemLines::commandObservationTest()
 {
     ItemCommandTracker tracker;
-    const auto get = tracker.accept(identified(QStringLiteral("get helmet\r\n")));
+    FakeCommandList commands;
+    commands.attach(tracker);
+    const SentCommand getCmd = commands.add(identified(QStringLiteral("get helmet\r\n")));
+    const auto get = tracker.accept(getCmd);
     QVERIFY(get.has_value());
     QCOMPARE(get->status, QStringLiteral("pending"));
     tracker.receiveLine(QStringLiteral("A guard tells you 'get a metal helmet'."));
     tracker.receiveLine(QStringLiteral("An orc arrives from the north."));
     tracker.receiveEvent(eventOf(QStringLiteral("You get a metal helmet.")));
     auto results = tracker.finish(true);
+    commands.pop();
     QCOMPARE(results.size(), size_t{1});
     QCOMPARE(results.front().id, get->id);
     QCOMPARE(results.front().status, QStringLiteral("observed"));
     QCOMPARE(results.front().successes, 1);
-    // The next step is independently observed, never an atomic ground-to-equipment move.
-    std::ignore = tracker.accept(identified(QStringLiteral("wear helmet")));
+
+    std::ignore = tracker.accept(commands.add(identified(QStringLiteral("wear helmet"))));
     tracker.receiveEvent(eventOf(QStringLiteral("You are already wearing something on your head.")));
     QCOMPARE(tracker.finish(true).front().status, QStringLiteral("refused"));
-    std::ignore = tracker.accept(identified(QStringLiteral("get scroll pouch")));
+    commands.pop();
+
+    std::ignore = tracker.accept(commands.add(identified(QStringLiteral("get scroll pouch"))));
     QCOMPARE(tracker.finish(true).front().status, QStringLiteral("unknown"));
-    std::ignore = tracker.accept(identified(QStringLiteral("get scroll pouch")));
+    commands.pop();
+
+    std::ignore = tracker.accept(commands.add(identified(QStringLiteral("get scroll pouch"))));
+    std::ignore = commands.add(identified(QStringLiteral("north")));
     tracker.receiveEvent(eventOf(QStringLiteral("You get a vellum scroll from a sable pouch.")));
-    std::ignore = tracker.accept(identified(QStringLiteral("north")));
-    QCOMPARE(tracker.finish(true).front().status, QStringLiteral("ambiguous"));
-    std::ignore = tracker.accept(identified(QStringLiteral("put scroll backpack")));
+    QCOMPARE(tracker.finish(true).front().status, QStringLiteral("observed"));
+    commands.clear();
+
+    std::ignore = tracker.accept(commands.add(identified(QStringLiteral("put scroll backpack"))));
     tracker.receiveEvent(eventOf(QStringLiteral("You put a vellum scroll in a leather backpack.")));
     QCOMPARE(tracker.finish(false).front().status, QStringLiteral("unknown"));
+    commands.clear();
     QVERIFY(tracker.finish(true).empty());
-    std::ignore = tracker.accept(identified(QStringLiteral("get all")));
+
+    std::ignore = tracker.accept(commands.add(identified(QStringLiteral("get all"))));
     tracker.receiveEvent(eventOf(QStringLiteral("You get a metal helmet.")));
     tracker.receiveEvent(eventOf(QStringLiteral("You can't carry that.")));
     QCOMPARE(tracker.finish(true).front().status, QStringLiteral("partial"));
-    std::ignore = tracker.accept(identified(QStringLiteral("get helmet")));
+    commands.pop();
+
+    std::ignore = tracker.accept(commands.add(identified(QStringLiteral("get helmet"))));
     tracker.receiveEvent(eventOf(QStringLiteral("A guard gives you a metal helmet.")));
     QCOMPARE(tracker.finish(true).front().status, QStringLiteral("unknown"));
+    commands.pop();
 }
 
 void TestItemLines::queryAndTimeoutTest()
@@ -840,105 +882,124 @@ void TestItemLines::queryAndTimeoutTest()
                                 QStringLiteral("quaff"),
                                 QStringLiteral("draw")}) {
         ItemCommandTracker action;
-        QVERIFY(action.accept(identified(verb + QStringLiteral(" inventory.item"))).has_value());
+        FakeCommandList actionCommands;
+        actionCommands.attach(action);
+        QVERIFY(action.accept(actionCommands.add(identified(verb + QStringLiteral(" inventory.item"))))
+                    .has_value());
         action.receiveLine(QStringLiteral("Unrecognised server wording."));
         QCOMPARE(action.finish(true).front().status, QStringLiteral("unknown"));
     }
     ItemCommandTracker butcher;
-    std::ignore = butcher.accept(identified(QStringLiteral("butcher room.corpse")));
+    FakeCommandList butcherCommands;
+    butcherCommands.attach(butcher);
+    std::ignore = butcher.accept(butcherCommands.add(identified(QStringLiteral("butcher room.corpse"))));
     butcher.receiveLine(QStringLiteral("You start butchering the corpse."));
     QCOMPARE(butcher.finish(true).front().status, QStringLiteral("unknown"));
-    std::ignore = butcher.accept(identified(QStringLiteral("butcher room.corpse")));
+    butcherCommands.pop();
+    std::ignore = butcher.accept(butcherCommands.add(identified(QStringLiteral("butcher room.corpse"))));
     butcher.receiveLine(QStringLiteral("You produce a short, moist tail."));
     QCOMPARE(butcher.finish(true).front().status, QStringLiteral("observed"));
+    butcherCommands.pop();
+
     ItemCommandTracker eat;
-    std::ignore = eat.accept(identified(QStringLiteral("eat inventory.bread")));
+    FakeCommandList eatCommands;
+    eatCommands.attach(eat);
+    std::ignore = eat.accept(eatCommands.add(identified(QStringLiteral("eat inventory.bread"))));
     eat.receiveLine(QStringLiteral("You eat a loaf of bread."));
     QCOMPARE(eat.finish(true).front().status, QStringLiteral("observed"));
-    std::ignore = eat.accept(identified(QStringLiteral("drink inventory.skin")));
-    std::ignore = eat.accept(identified(QStringLiteral("look")));
+    eatCommands.pop();
+    std::ignore = eat.accept(eatCommands.add(identified(QStringLiteral("drink inventory.skin"))));
+    std::ignore = eatCommands.add(identified(QStringLiteral("look")));
     eat.receiveLine(QStringLiteral("You drink the water."));
-    QCOMPARE(eat.finish(true).front().status, QStringLiteral("ambiguous"));
+    QCOMPARE(eat.finish(true).front().status, QStringLiteral("observed"));
+    eatCommands.clear();
+
     ItemCommandTracker pour;
-    QVERIFY(pour.accept(identified(QStringLiteral("pour water inventory.flask"))).has_value());
+    FakeCommandList pourCommands;
+    pourCommands.attach(pour);
+    QVERIFY(pour.accept(pourCommands.add(identified(QStringLiteral("pour water inventory.flask"))))
+                .has_value());
     pour.receiveLine(QStringLiteral("Unknown liquid-transfer wording."));
     QCOMPARE(pour.finish(true).front().status, QStringLiteral("unknown"));
-    // A gift received while observing another command is not evidence that it succeeded.
-    std::ignore = pour.accept(identified(QStringLiteral("pour water inventory.flask")));
+    pourCommands.pop();
+    std::ignore = pour.accept(pourCommands.add(identified(QStringLiteral("pour water inventory.flask"))));
     pour.receiveEvent(eventOf(QStringLiteral("Zhuk gives you a reinforced oak staff.")));
     QCOMPARE(pour.finish(true).front().status, QStringLiteral("unknown"));
+    pourCommands.pop();
+
     ItemCommandTracker use;
-    const auto pendingUse = use.accept(identified(QStringLiteral("use equipment.whetstone")));
+    FakeCommandList useCommands;
+    useCommands.attach(use);
+    const auto pendingUse = use.accept(useCommands.add(identified(QStringLiteral("use equipment.whetstone"))));
     QVERIFY(pendingUse.has_value());
     use.receiveLine(QStringLiteral("You must hold it first."));
     const auto useResult = use.finish(true);
     QCOMPARE(useResult.front().status, QStringLiteral("unknown"));
     QCOMPARE(useResult.front().text.front(), QStringLiteral("You must hold it first."));
-    // Arbitrary use prose is diagnostic evidence, never assumed success.
 
     const auto across = eventOf(QStringLiteral("You put a leather baldric across your shoulder."));
     QCOMPARE(across.action, ItemActionEnum::WEAR);
     QCOMPARE(across.slot, QStringLiteral("across_back"));
     ItemCommandTracker commands;
+    FakeCommandList list;
+    list.attach(commands);
     ItemBlockTracker listings;
+    list.attach(listings);
     std::ignore = commands.accept(
-        identified(SentCommand{QStringLiteral("look in equipment.2.pouch"), 100}));
-    listings.receiveCommand(QStringLiteral("look in equipment.2.pouch"));
+        list.add(identified(SentCommand{QStringLiteral("look in equipment.2.pouch"), 100})));
     const auto blocks = feed(listings,
                              {QStringLiteral("pouch (used) :"), QStringLiteral("Nothing.")});
     QCOMPARE(blocks.size(), size_t{1});
     QCOMPARE(blocks.front().target, QStringLiteral("equipment.2.pouch"));
     commands.receiveBlock(blocks.front());
     QCOMPARE(commands.finish(true).front().status, QStringLiteral("observed"));
+    list.pop();
     std::ignore = commands.accept(
-        identified(SentCommand{QStringLiteral("get all equipment.backpack"), 200}));
+        list.add(identified(SentCommand{QStringLiteral("get all equipment.backpack"), 200})));
     commands.receiveLine(QStringLiteral("It is closed."));
     QCOMPARE(commands.finish(true).front().status, QStringLiteral("refused"));
-    std::ignore = commands.accept(identified(SentCommand{QStringLiteral("get helmet"), 300}));
+    list.pop();
+    std::ignore = commands.accept(list.add(identified(SentCommand{QStringLiteral("get helmet"), 300})));
     commands.receiveLine(QStringLiteral("You don't see that here."));
     QCOMPARE(commands.finish(true).front().status, QStringLiteral("refused"));
-    std::ignore = commands.accept(identified(SentCommand{QStringLiteral("inventory"), 1000}));
+    list.pop();
+    const SentCommand inv = list.add(identified(SentCommand{QStringLiteral("inventory"), 1000}));
+    std::ignore = commands.accept(inv);
     QVERIFY(commands.expire(15999).empty());
+    list.remove(inv.id);
     const auto expired = commands.expire(16000);
     QCOMPARE(expired.size(), size_t{1});
     QCOMPARE(expired.front().status, QStringLiteral("unknown"));
     QVERIFY(!expired.front().text.empty());
-    std::ignore = commands.accept(identified(SentCommand{QStringLiteral("get helmet"), 16001}));
-    commands.receiveEvent(eventOf(QStringLiteral("You get a metal helmet.")));
-    QCOMPARE(commands.finish(true).front().status, QStringLiteral("ambiguous"));
-    // The real prompt has now drained the timed-out window.
-    std::ignore = commands.accept(identified(QStringLiteral("look")));
+    std::ignore = commands.accept(list.add(identified(QStringLiteral("look"))));
     commands.receiveRoom(false);
     QCOMPARE(commands.finish(true).front().status, QStringLiteral("observed"));
-    std::ignore = commands.accept(identified(QStringLiteral("look")));
+    list.pop();
+    std::ignore = commands.accept(list.add(identified(QStringLiteral("look"))));
     commands.receiveRoom(true);
     QCOMPARE(commands.finish(true).front().status, QStringLiteral("observed"));
-    std::ignore = commands.accept(identified(QStringLiteral("open equipment.backpack")));
+    list.pop();
+    std::ignore = commands.accept(list.add(identified(QStringLiteral("open equipment.backpack"))));
     commands.receiveLine(QStringLiteral("Ok."));
     QCOMPARE(commands.finish(true).front().status, QStringLiteral("observed"));
+    list.pop();
     const std::vector<std::pair<QString, QString>>
         alreadySo{{QStringLiteral("open chest"), QStringLiteral("It's already open!")},
                   {QStringLiteral("open gate"), QStringLiteral("But it's already open!")},
                   {QStringLiteral("close chest"), QStringLiteral("It's already closed!")},
                   {QStringLiteral("close gate"), QStringLiteral("But it's already closed!")}};
     for (const auto &[command, answer] : alreadySo) {
-        std::ignore = commands.accept(identified(command));
+        std::ignore = commands.accept(list.add(identified(command)));
         commands.receiveLine(answer);
         QCOMPARE(commands.finish(true).front().status, QStringLiteral("observed"));
+        list.pop();
     }
-    ItemCommandTracker late;
-    std::ignore = late.accept(identified(SentCommand{QStringLiteral("get helmet"), 1000}));
-    QCOMPARE(late.expire(16000).size(), size_t{1});
-    std::ignore = late.accept(identified(SentCommand{QStringLiteral("get shield"), 16500}));
-    QVERIFY(late.expire(17000).empty());
-    std::ignore = late.accept(identified(SentCommand{QStringLiteral("get sword"), 30000}));
-    QVERIFY(late.expire(31500).empty());
-    QCOMPARE(late.expire(45000).size(), size_t{2});
-    std::ignore = commands.accept(identified(QStringLiteral("get all equipment.backpack")));
+    std::ignore = commands.accept(list.add(identified(QStringLiteral("get all equipment.backpack"))));
     for (int i = 0; i < 700; ++i) {
         commands.receiveEvent(eventOf(QStringLiteral("You get a scroll from a backpack.")));
     }
     const auto bulk = commands.finish(true);
+    list.pop();
     QCOMPARE(bulk.front().successes, 700);
     QCOMPARE(bulk.front().status, QStringLiteral("observed"));
 }
@@ -946,21 +1007,27 @@ void TestItemLines::queryAndTimeoutTest()
 void TestItemLines::quaffAndDrawTest()
 {
     ItemCommandTracker quaff;
-    std::ignore = quaff.accept(identified(QStringLiteral("quaff potion")));
+    FakeCommandList quaffCommands;
+    quaffCommands.attach(quaff);
+    std::ignore = quaff.accept(quaffCommands.add(identified(QStringLiteral("quaff potion"))));
     quaff.receiveLine(QStringLiteral("Ok."));
     quaff.receiveLine(QStringLiteral("You feel a made-up warmth."));
     auto done = quaff.finish(true);
+    quaffCommands.pop();
     QCOMPARE(done.front().action, QStringLiteral("quaff"));
     QCOMPARE(done.front().status, QStringLiteral("observed"));
-    std::ignore = quaff.accept(identified(QStringLiteral("quaff potion")));
+    std::ignore = quaff.accept(quaffCommands.add(identified(QStringLiteral("quaff potion"))));
     quaff.receiveEvent(eventOf(QStringLiteral("You don't have a potion.")));
     QCOMPARE(quaff.finish(true).front().status, QStringLiteral("refused"));
+    quaffCommands.pop();
 
     for (const QString &line : {QStringLiteral("You swiftly draw a test bow from across your back."),
                                 QStringLiteral("You swiftly draw a test bow."),
                                 QStringLiteral("You awkwardly wield a test axe, ready to test.")}) {
         ItemCommandTracker draw;
-        std::ignore = draw.accept(identified(QStringLiteral("draw weapon")));
+        FakeCommandList drawCommands;
+        drawCommands.attach(draw);
+        std::ignore = draw.accept(drawCommands.add(identified(QStringLiteral("draw weapon"))));
         const QString removed = QStringLiteral("You remove a plain test blade.");
         draw.receiveLine(removed);
         draw.receiveEvent(eventOf(removed));
@@ -970,7 +1037,9 @@ void TestItemLines::quaffAndDrawTest()
         QVERIFY2(done.front().status == QStringLiteral("observed"), qPrintable(line));
     }
     ItemCommandTracker wielded;
-    std::ignore = wielded.accept(identified(QStringLiteral("draw axe")));
+    FakeCommandList wieldCommands;
+    wieldCommands.attach(wielded);
+    std::ignore = wielded.accept(wieldCommands.add(identified(QStringLiteral("draw axe"))));
     wielded.receiveEvent(eventOf(QStringLiteral("You wield a test axe.")));
     QCOMPARE(wielded.finish(true).front().status, QStringLiteral("observed"));
 }
@@ -986,7 +1055,9 @@ void TestItemLines::examineStacksTest()
                              QStringLiteral("moneybag"),
                              QStringLiteral("web")}) {
         ItemBlockTracker named;
-        named.receiveCommand(QStringLiteral("examine inventory.") + name);
+        FakeCommandList namedCommands;
+        namedCommands.attach(named);
+        std::ignore = namedCommands.add(QStringLiteral("examine inventory.") + name);
         const auto listed = feed(named,
                                  {QStringLiteral("In your silvan %1 (in inventory):").arg(name),
                                   QStringLiteral("a map of Bree")});
@@ -999,7 +1070,9 @@ void TestItemLines::examineStacksTest()
                                  QStringLiteral("worn across back"),
                                  QStringLiteral("worn on belt")}) {
         ItemBlockTracker located;
-        located.receiveCommand(QStringLiteral("examine equipment.satchel"));
+        FakeCommandList locatedCommands;
+        locatedCommands.attach(located);
+        std::ignore = locatedCommands.add(QStringLiteral("examine equipment.satchel"));
         const auto listed = feed(located,
                                  {QStringLiteral("In your silvan satchel (%1):").arg(location),
                                   QStringLiteral("a map of Bree")});
@@ -1007,47 +1080,55 @@ void TestItemLines::examineStacksTest()
         QCOMPARE(listed.front().where, QStringLiteral("used"));
     }
     ItemBlockTracker tracker;
-    tracker.receiveCommand(QStringLiteral("examine equipment.backpack"));
+    FakeCommandList trackerCommands;
+    trackerCommands.attach(tracker);
+    std::ignore = trackerCommands.add(QStringLiteral("examine equipment.backpack"));
     auto blocks = feed(tracker,
                        {QStringLiteral("In your backpack (worn on back):"),
                         QStringLiteral("a flask of miruvor"),
                         QStringLiteral("a small metal flask"),
                         QStringLiteral("a flask of miruvor")});
+    trackerCommands.pop();
     QCOMPARE(blocks.size(), size_t{1});
     QCOMPARE(blocks.front().target, QStringLiteral("equipment.backpack"));
     QCOMPARE(blocks.front().where, QStringLiteral("used"));
     QCOMPARE(blocks.front().listingMode, QStringLiteral("separate"));
     QCOMPARE(blocks.front().items.size(), size_t{3});
     QCOMPARE(blocks.front().items.at(2).count, 1);
-    tracker.receiveCommand(QStringLiteral("examine inventory.sack"));
+    std::ignore = trackerCommands.add(QStringLiteral("examine inventory.sack"));
     blocks = feed(tracker,
                   {QStringLiteral("In your large sack (in inventory):"),
                    QStringLiteral("a map of Bree")});
+    trackerCommands.pop();
     QCOMPARE(blocks.size(), size_t{1});
     QCOMPARE(blocks.front().target, QStringLiteral("inventory.sack"));
     QCOMPARE(blocks.front().keyword, QStringLiteral("sack"));
     QCOMPARE(blocks.front().where, QStringLiteral("carried"));
     QCOMPARE(blocks.front().listingMode, QStringLiteral("separate"));
     QCOMPARE(blocks.front().items.size(), size_t{1});
-    tracker.receiveCommand(QStringLiteral("look in equipment.backpack"));
+    std::ignore = trackerCommands.add(QStringLiteral("look in equipment.backpack"));
     blocks = feed(tracker,
                   {QStringLiteral("In your backpack (worn on back):"),
                    QStringLiteral("two flasks of miruvor"),
                    QStringLiteral("a small metal flask")});
+    trackerCommands.pop();
     QCOMPARE(blocks.front().listingMode, QStringLiteral("grouped"));
     QCOMPARE(blocks.front().items.at(0).count, 2);
-    tracker.receiveCommand(QStringLiteral("examine equipment.pouch"));
+    std::ignore = trackerCommands.add(QStringLiteral("examine equipment.pouch"));
     std::ignore = tracker.receiveLine(QStringLiteral("In your pouch (worn on belt):"));
-    tracker.receiveCommand(QStringLiteral("look"));
     blocks = feed(tracker, {QStringLiteral("a wooden pipe")});
-    QVERIFY(blocks.front().target.isEmpty());
-    QCOMPARE(blocks.front().listingMode, QStringLiteral("unknown"));
+    QCOMPARE(blocks.front().target, QStringLiteral("equipment.pouch"));
+    QCOMPARE(blocks.front().listingMode, QStringLiteral("separate"));
+    trackerCommands.pop();
     ItemCommandTracker commands;
-    std::ignore = commands.accept(identified(QStringLiteral("examine")));
+    FakeCommandList list;
+    list.attach(commands);
+    std::ignore = commands.accept(list.add(identified(QStringLiteral("examine"))));
     commands.receiveRoom(true);
     QCOMPARE(commands.finish(true).front().status, QStringLiteral("observed"));
-    // Real get all.flask output: matching objects can have several distinct names.
-    std::ignore = commands.accept(identified(QStringLiteral("get all.flask equipment.backpack")));
+    list.pop();
+    std::ignore = commands.accept(
+        list.add(identified(QStringLiteral("get all.flask equipment.backpack"))));
     commands.receiveEvent(
         eventOf(QStringLiteral("You get a flask of miruvor from a leather backpack.")));
     commands.receiveEvent(

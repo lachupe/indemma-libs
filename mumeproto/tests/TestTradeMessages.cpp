@@ -3,6 +3,7 @@
 
 #include "TestTradeMessages.h"
 
+#include "../../mumetext/tests/FakeCommandList.h"
 #include "mumeproto/GmcpMessage.h"
 #include "mumeproto/TradeMessages.h"
 #include "mumetext/TradeLines.h"
@@ -74,7 +75,9 @@ void TestTradeMessages::messagesTest()
                    "You sell a fine metal breastplate, a great helm.",
                    PROMPT}));
     TradeLinesTracker tracker;
-    tracker.receiveCommand(QStringLiteral("list helm"));
+    FakeCommandList commands;
+    commands.attach(tracker);
+    std::ignore = commands.add(QStringLiteral("list helm"));
     r.append(feedInto(tracker, g_helms));
     r.append(feedInto(tracker, {PROMPT}));
     QCOMPARE(r.lists.size(), size_t{1});

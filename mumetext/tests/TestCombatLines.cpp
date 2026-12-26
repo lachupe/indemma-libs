@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
+#include "FakeCommandList.h"
 #include "TestCombatLines.h"
 
 #include "mumetext/CharAffects.h"
@@ -2942,6 +2943,8 @@ void TestCombatLines::spellOfCastCommandTest()
 void TestCombatLines::ownSpellNameTest()
 {
     OwnCastTracker tracker;
+    FakeCommandList commands;
+    commands.attach(tracker);
     const auto feed = [&tracker](const char *const line) {
         std::optional<CombatEvent> event = parseCombatLine(QString::fromUtf8(line));
         if (event) {
@@ -2950,21 +2953,24 @@ void TestCombatLines::ownSpellNameTest()
         }
         return event;
     };
-    tracker.receiveCommand(SentCommand{"cast 'cu se' Torkild", 1000});
+    std::ignore = commands.add(SentCommand{"cast 'cu se' Torkild", 1000});
     const auto started = feed("You start to concentrate...");
     QCOMPARE(started->detail, QString("cure serious"));
     const auto done = tracker.receivePrompt();
+    commands.pop();
     QCOMPARE(done->phase, CombatPhaseEnum::DONE);
     QCOMPARE(done->detail, QString("cure serious"));
 
-    tracker.receiveCommand(SentCommand{"cast 'fireball' orc", 2000});
-    tracker.receiveCommand(SentCommand{"cast 'magic missile' orc", 2100});
+    std::ignore = commands.add(SentCommand{"cast 'fireball' orc", 2000});
+    std::ignore = commands.add(SentCommand{"cast 'magic missile' orc", 2100});
     QCOMPARE(feed("You can't concentrate enough while resting.")->phase, CombatPhaseEnum::REFUSED);
+    commands.pop();
     QCOMPARE(feed("You start to concentrate...")->detail, QString("magic missile"));
     QCOMPARE(tracker.receivePrompt()->detail, QString("magic missile"));
+    commands.pop();
 
-    tracker.receiveCommand(SentCommand{"cast 'fireball' orc", 10000});
-    tracker.receiveCommand(SentCommand{"look", 10000 + OwnCastTracker::CAST_COMMAND_MS + 1});
+    std::ignore = commands.add(SentCommand{"cast 'fireball' orc", 10000});
+    commands.clear();
     QVERIFY(feed("You start to concentrate...")->detail.isEmpty());
     std::ignore = tracker.receivePrompt();
 }

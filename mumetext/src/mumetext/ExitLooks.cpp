@@ -88,12 +88,21 @@ QString lookedDirection(const QString &input)
     return wordOf(aim->dir);
 }
 
+void ExitLookTracker::pruneMeta()
+{
+    if (!hasCommandPending()) {
+        return;
+    }
+    std::erase_if(m_meta,
+                  [this](const auto &entry) { return !isCommandPending(entry.first); });
+}
+
 void ExitLookTracker::receiveRoom(const std::optional<int64_t> room)
 {
     if (room != m_room) {
-        for (Pending &pending : m_pending) {
-            if (!pending.dir.isEmpty() && pending.room != room) {
-                addReason(pending.reasons, "moved");
+        for (auto &[id, state] : m_meta) {
+            if (state.room != room) {
+                addReason(state.reasons, "moved");
             }
         }
     }
@@ -102,19 +111,14 @@ void ExitLookTracker::receiveRoom(const std::optional<int64_t> room)
 
 void ExitLookTracker::receiveCommand(const SentCommand &sent)
 {
-    // A look waits for its answer, and so does each line the player sent, empty or not: only
-    // a line with nothing in it is none.
-    if (sent.line.trimmed().isEmpty()) {
+    pruneMeta();
+    if (sent.id.isEmpty() || lookedDirection(sent.line).isEmpty()) {
         return;
     }
-    Pending pending;
-    pending.command = sent.line.trimmed();
-    pending.dir = lookedDirection(pending.command);
-    pending.room = m_room;
-    m_pending.push_back(std::move(pending));
-    while (m_pending.size() > MAX_PENDING) {
-        m_pending.pop_front();
+    if (!m_meta.contains(sent.id) && m_meta.size() >= MAX_PENDING) {
+        return;
     }
+    m_meta[sent.id].room = m_room;
 }
 
 void ExitLookTracker::receiveLine(const QString &line, const LineKindEnum kind)
@@ -131,78 +135,85 @@ std::vector<ExitLook> ExitLookTracker::receivePrompt()
     std::vector<ExitLook> done;
     auto window = std::move(m_window);
     m_window.clear();
-    if (m_pending.empty()) {
+    pruneMeta();
+    const auto cmd = queryCommand({}, CommandMatchEnum::IN_TURN);
+    if (!cmd.has_value()) {
         return done;
+    }
+    const QString command = cmd->line.trimmed();
+    const QString dir = lookedDirection(command);
+    if (dir.isEmpty()) {
+        return done;
+    }
+    LookState state;
+    if (const auto it = m_meta.find(cmd->id); it != m_meta.end()) {
+        state = std::move(it->second);
+    } else {
+        state.room = m_room;
     }
     const bool anyText = std::any_of(window.begin(), window.end(), [](const auto &entry) {
         return entry.second == LineKindEnum::TEXT;
     });
-    Pending &head = m_pending.front();
+    QStringList kept;
     for (const auto &[text, kind] : window) {
-        head.raw.append(text);
+        state.raw.append(text);
         switch (kind) {
         case LineKindEnum::TEXT:
-            head.kept.append(text);
+            kept.append(text);
             break;
         case LineKindEnum::ASYNC:
-            head.dropped.append(text);
+            state.dropped.append(text);
             break;
         case LineKindEnum::COMBAT:
-            head.dropped.append(text);
-            addReason(head.reasons, "fight");
+            state.dropped.append(text);
+            addReason(state.reasons, "fight");
             break;
         case LineKindEnum::ROOM:
-            head.dropped.append(text);
-            addReason(head.reasons, "room-display");
+            state.dropped.append(text);
+            addReason(state.reasons, "room-display");
             break;
         }
     }
-    // MUME's own prompt after a narrate, an arrival or a fight's round answers no line. Only
-    // while a look is the oldest line waiting: the player's own `say` is answered in the same
-    // markup, and any other line is closed by any prompt, as before.
-    if (!head.dir.isEmpty() && !window.empty() && !anyText) {
-        if (++head.prompts >= MAX_PROMPTS) {
-            addReason(head.reasons, "lost");
-        } else {
-            addReason(head.reasons, "extra-prompt");
-            return done;
+    if (!window.empty() && !anyText) {
+        addReason(state.reasons, "extra-prompt");
+        if (!cmd->id.isEmpty() && (m_meta.contains(cmd->id) || m_meta.size() < MAX_PENDING)) {
+            m_meta[cmd->id] = std::move(state);
         }
+        return done;
     }
-    Pending answered = std::move(head);
-    m_pending.pop_front();
-    if (!answered.dir.isEmpty()) {
-        done.push_back(finish(answered));
-    }
+    m_meta.erase(cmd->id);
+    done.push_back(finish(command, dir, state, kept));
     return done;
 }
 
 bool ExitLookTracker::waiting() const
 {
-    return std::any_of(m_pending.begin(), m_pending.end(), [](const Pending &pending) {
-        return !pending.dir.isEmpty();
-    });
+    return !m_meta.empty();
 }
 
 void ExitLookTracker::reset()
 {
-    m_pending.clear();
+    m_meta.clear();
     m_window.clear();
     m_room.reset();
 }
 
-ExitLook ExitLookTracker::finish(const Pending &pending)
+ExitLook ExitLookTracker::finish(const QString &command,
+                                 const QString &dir,
+                                 const LookState &state,
+                                 const QStringList &kept)
 {
     ExitLook look;
-    look.room = pending.room;
-    look.dir = pending.dir;
-    look.command = pending.command;
-    look.lines = pending.kept;
-    look.text = pending.kept.join(QLatin1Char('\n'));
-    look.dropped = pending.dropped;
-    look.raw = pending.raw;
-    look.reasons = pending.reasons;
+    look.room = state.room;
+    look.dir = dir;
+    look.command = command;
+    look.lines = kept;
+    look.text = kept.join(QLatin1Char('\n'));
+    look.dropped = state.dropped;
+    look.raw = state.raw;
+    look.reasons = state.reasons;
 
-    const QStringList &lines = pending.kept;
+    const QStringList &lines = kept;
     // The door's line, wherever it stands in the answer: "The gate is closed." or "A broken gate."
     for (const QString &line : lines) {
         if (const auto m = g_doorState.match(line); m.hasMatch()) {

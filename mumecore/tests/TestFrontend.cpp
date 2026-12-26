@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
+#include "../../mumetext/tests/FakeCommandList.h"
 #include "TestFrontend.h"
 
 #include "../../mumeproto/tests/TestHost.h"
@@ -78,8 +79,10 @@ NODISCARD QJsonObject payloadOf(const GmcpMessage &msg)
 NODISCARD std::vector<ItemBlock> listed(const QStringList &lines, const QString &command = {})
 {
     ItemBlockTracker tracker;
+    FakeCommandList commands;
+    commands.attach(tracker);
     if (!command.isEmpty()) {
-        tracker.receiveCommand(command);
+        std::ignore = commands.add(command);
     }
     std::vector<ItemBlock> blocks;
     for (const QString &line : lines) {
@@ -1277,13 +1280,16 @@ void TestFrontend::containerEventTest()
     chest.container = true;
     contents.objects.push_back(chest);
     ContainerTracker tracker;
+    FakeCommandList commands;
+    commands.attach(tracker);
     tracker.decorate(contents);
 
-    tracker.receiveCommand(QStringLiteral("exami chest"));
+    std::ignore = commands.add(QStringLiteral("exami chest"));
     std::ignore = tracker.receiveLine(QStringLiteral("chest (here) : "), 1790000000);
     std::ignore = tracker.receiveLine(QStringLiteral("a gold ring"), 1790000000);
     std::ignore = tracker.receiveLine(QStringLiteral("three azure scrolls"), 1790000000);
     const std::vector<ContainerEvent> events = tracker.receivePrompt(1790000000);
+    commands.pop();
     QCOMPARE(events.size(), size_t{1});
 
     const GmcpMessage msg = frontend_messages::makeContainerEvent(events.front());
@@ -1310,9 +1316,10 @@ void TestFrontend::containerEventTest()
 
     // A reply with nothing inside says so without an empty list, and one that did not reach an
     // object in the room has no index.
-    tracker.receiveCommand(QStringLiteral("open cabinet"));
+    std::ignore = commands.add(QStringLiteral("open cabinet"));
     const std::vector<ContainerEvent> missing
         = tracker.receiveLine(QStringLiteral("You don't see any cabinet here."), 1790000000);
+    commands.pop();
     QCOMPARE(missing.size(), size_t{1});
     const QJsonObject notFound = payloadOf(frontend_messages::makeContainerEvent(missing.front()));
     QCOMPARE(notFound["result"].toString(), QStringLiteral("not-found"));
@@ -2152,6 +2159,8 @@ void TestFrontend::charFollowersTest()
              GmcpMessageTypeEnum::MMAPPER_CHAR_FOLLOWERS);
 
     CharFollowersTracker tracker;
+    FakeCommandList commands;
+    commands.attach(tracker);
     FrontendReplayCache cache;
     QList<QByteArray> sent;
     // What FrontendServer does with each change the tracker reports: the message goes out
@@ -2186,13 +2195,15 @@ void TestFrontend::charFollowersTest()
     QVERIFY(line("A trained horse (my) starts following you.", 1005));
 
     // An order answered: the reply rides in the message its answer caused, and in none after.
-    tracker.receiveCommand(SentCommand{QStringLiteral("label eagle one"), 1010000});
+    std::ignore = commands.add(SentCommand{QStringLiteral("label eagle one"), 1010000});
     QVERIFY(line("Ok.", 1010));
+    commands.pop();
     QVERIFY(!publish(tracker.receivePrompt(1010)));
-    tracker.receiveCommand(SentCommand{QStringLiteral("order followers assist"), 1020000});
+    std::ignore = commands.add(SentCommand{QStringLiteral("order followers assist"), 1020000});
     QVERIFY(!line("You failed to control a mother eagle (one).", 1020));
     QVERIFY(!line("Ok.", 1020));
     QVERIFY(publish(tracker.receivePrompt(1020)));
+    commands.pop();
     QCOMPARE(sent.last(),
              QByteArray(R"(MMapper.Char.Followers {"followers":[)"
                         R"({"here":true,"kind":"charmie","label":"one","lastRefused":"assist",)"
@@ -2214,27 +2225,31 @@ void TestFrontend::charFollowersTest()
     QCOMPARE(replay(), twoBound);
 
     // The other results, with the followers unchanged.
-    tracker.receiveCommand(SentCommand{QStringLiteral("order followers"), 1030000});
+    std::ignore = commands.add(SentCommand{QStringLiteral("order followers"), 1030000});
     QVERIFY(!line("Order who to do what?", 1030));
     QVERIFY(publish(tracker.receivePrompt(1030)));
+    commands.pop();
     QJsonObject reply = payloadOf(GmcpMessage::fromRawBytes(sent.last()))["reply"].toObject();
     QCOMPARE(reply["result"].toString(), QStringLiteral("syntax"));
     QCOMPARE(reply["order"].toString(), QString{});
     QVERIFY(reply["failed"].isArray());
     QVERIFY(reply["failed"].toArray().isEmpty());
-    tracker.receiveCommand(SentCommand{QStringLiteral("order followers hit orc"), 1031000});
+    std::ignore = commands.add(SentCommand{QStringLiteral("order followers hit orc"), 1031000});
     QVERIFY(!line("You have no loyal subjects here.", 1031));
     QVERIFY(publish(tracker.receivePrompt(1031)));
+    commands.pop();
     reply = payloadOf(GmcpMessage::fromRawBytes(sent.last()))["reply"].toObject();
     QCOMPARE(reply["result"].toString(), QStringLiteral("none-here"));
-    tracker.receiveCommand(SentCommand{QStringLiteral("order followers hit orc"), 1032000});
+    std::ignore = commands.add(SentCommand{QStringLiteral("order followers hit orc"), 1032000});
     QVERIFY(!line("In your dreams, or what?", 1032));
     QVERIFY(publish(tracker.receivePrompt(1032)));
+    commands.pop();
     reply = payloadOf(GmcpMessage::fromRawBytes(sent.last()))["reply"].toObject();
     QCOMPARE(reply["result"].toString(), QStringLiteral("asleep"));
-    tracker.receiveCommand(SentCommand{QStringLiteral("order one stand"), 1033000});
+    std::ignore = commands.add(SentCommand{QStringLiteral("order one stand"), 1033000});
     QVERIFY(!line("Ok.", 1033));
     QVERIFY(publish(tracker.receivePrompt(1033)));
+    commands.pop();
     reply = payloadOf(GmcpMessage::fromRawBytes(sent.last()))["reply"].toObject();
     QCOMPARE(reply["result"].toString(), QStringLiteral("ok"));
     QCOMPARE(reply["who"].toString(), QStringLiteral("one"));
@@ -2617,7 +2632,9 @@ void TestFrontend::charConsiderTest()
     // the advice wrapped over two lines.
     {
         ConsiderReader reader;
-        reader.receiveCommand(QStringLiteral("consider soldier"));
+        FakeCommandList commands;
+        commands.attach(reader);
+        std::ignore = commands.add(QStringLiteral("consider soldier"));
         QVERIFY(!reader
                      .receiveLine(
                          QStringLiteral("A D\u00fanadan soldier is at a significantly higher level "
@@ -2641,14 +2658,15 @@ void TestFrontend::charConsiderTest()
                             R"(great equipment, powerful spells, and supportive allies!",)"
                             R"("verdict":"allies"})"));
         QVERIFY(!reader.receivePrompt().has_value());
+        commands.pop();
     }
-    // Narrower: the level sentence wrapped too, a pager pause (no prompt) and someone arriving
-    // before the reply; the logs' two-line form (mume-logs: "*an Orc* is at a slightly lower
-    // level than you." / "A perfect match!").
     {
         ConsiderReader reader;
-        reader.receiveCommand(QStringLiteral("con orc"));
+        FakeCommandList commands;
+        commands.attach(reader);
+        std::ignore = commands.add(QStringLiteral("con orc"));
         QVERIFY(!reader.receiveLine(QStringLiteral("A hungry wolf arrives from the north.")));
+        QVERIFY(!reader.receivePrompt().has_value());
         QVERIFY(!reader.receiveLine(QStringLiteral("*an Orc* is at a slightly lower level")));
         QVERIFY(!reader.receiveLine(QStringLiteral("than you.")));
         const auto orc = reader.receiveLine(QStringLiteral("A perfect match!"));
@@ -2658,19 +2676,21 @@ void TestFrontend::charConsiderTest()
         QCOMPARE(orc->text,
                  QStringLiteral("*an Orc* is at a slightly lower level than you. A perfect match!"));
         QCOMPARE(orc->target, QStringLiteral("orc"));
+        commands.pop();
     }
-    // An earlier command's prompt before the reply ends nothing; the advice alone still counts;
-    // an advice sentence not on the ladder is reported ungraded with its words.
     {
         ConsiderReader reader;
-        reader.receiveCommand(QStringLiteral("con elf"));
+        FakeCommandList commands;
+        commands.attach(reader);
+        std::ignore = commands.add(QStringLiteral("con elf"));
         QVERIFY(!reader.receivePrompt().has_value());
         const auto elf = reader.receiveLine(QStringLiteral("The perfect match!"));
         QVERIFY(elf.has_value());
         QCOMPARE(elf->target, QStringLiteral("elf"));
         QVERIFY(elf->level.isEmpty());
+        commands.pop();
 
-        reader.receiveCommand(QStringLiteral("con troll"));
+        std::ignore = commands.add(QStringLiteral("con troll"));
         QVERIFY(
             !reader.receiveLine(QStringLiteral("*a Troll* is at a much higher level than you.")));
         const auto troll = reader.receiveLine(QStringLiteral("You would need a miracle!"));
@@ -2678,22 +2698,25 @@ void TestFrontend::charConsiderTest()
         QCOMPARE(troll->verdict, QStringLiteral("unknown"));
         QCOMPARE(troll->grade, -1);
         QCOMPARE(troll->level, QStringLiteral("much-higher"));
+        commands.pop();
     }
-    // A level sentence and then the prompt: reported alone. An object's text: nothing. Out of a
-    // reply, a lone advice line, without target.
     {
         ConsiderReader reader;
-        reader.receiveCommand(QStringLiteral("con guard"));
+        FakeCommandList commands;
+        commands.attach(reader);
+        std::ignore = commands.add(QStringLiteral("con guard"));
         QVERIFY(!reader.receiveLine(QStringLiteral("*a guard* is at the same level as you.")));
         const auto guard = reader.receivePrompt();
         QVERIFY(guard.has_value());
         QCOMPARE(guard->level, QStringLiteral("same"));
         QCOMPARE(guard->text, QStringLiteral("*a guard* is at the same level as you."));
         QCOMPARE(guard->target, QStringLiteral("guard"));
+        commands.pop();
 
-        reader.receiveCommand(QStringLiteral("con sword"));
+        std::ignore = commands.add(QStringLiteral("con sword"));
         QVERIFY(!reader.receiveLine(QStringLiteral("It is a longsword (used, new).")));
         QVERIFY(!reader.receivePrompt().has_value());
+        commands.pop();
         const auto lone = reader.receiveLine(QStringLiteral("Easy."));
         QVERIFY(lone.has_value());
         QVERIFY(lone->target.isEmpty());
@@ -2823,8 +2846,11 @@ void TestFrontend::charRefusedTest()
     // A door's refusal comes from the answer paired with its command, as ContainerTracker pairs
     // it: `open exit e` / "It seems to be locked." (log-2006.08.03-19.24.37.txt:18504-18505).
     ContainerTracker containers;
-    containers.receiveCommand(QStringLiteral("open exit e"));
+    FakeCommandList commands;
+    commands.attach(containers);
+    std::ignore = commands.add(QStringLiteral("open exit e"));
     QVERIFY(containers.receiveLine(QStringLiteral("It seems to be locked."), 1000).empty());
+    commands.pop();
     const std::vector<DoorReply> replies = containers.takeDoorReplies();
     QCOMPARE(replies.size(), size_t{1});
     QCOMPARE(replies[0].command.direction, QStringLiteral("e"));
@@ -2832,10 +2858,10 @@ void TestFrontend::charRefusedTest()
              QByteArray(R"(MMapper.Char.Refused {"action":"open","dir":"e","reason":"door-locked",)"
                         R"("text":"It seems to be locked."})"));
     QVERIFY(containers.takeDoorReplies().empty());
-    // The same sentence about a chest is MMapper.Room.Container's, and no door reply.
-    containers.receiveCommand(QStringLiteral("open chest"));
+    std::ignore = commands.add(QStringLiteral("open chest"));
     QCOMPARE(containers.receiveLine(QStringLiteral("It seems to be locked."), 1001).size(),
              size_t{1});
+    commands.pop();
     QVERIFY(containers.takeDoorReplies().empty());
 
     // An event: nothing of it is kept for a frontend that connects later.
@@ -3082,11 +3108,14 @@ void TestFrontend::roomLookTest()
     // A say inside the answer (log-2005.09.03-02.28.34.txt:11384-11388), as MumeXmlParser
     // hands it on.
     ExitLookTracker tracker;
+    FakeCommandList commands;
+    commands.attach(tracker);
     tracker.receiveRoom(1101);
-    tracker.receiveCommand(QStringLiteral("l n"));
+    tracker.receiveCommand(commands.add(QStringLiteral("l n")));
     tracker.receiveLine(QStringLiteral("The giant, thick wooden is open."), LineKindEnum::TEXT);
     tracker.receiveLine(QStringLiteral("*Stolb the Orc* [stolb] says 'yawn'"), LineKindEnum::ASYNC);
     const auto done = tracker.receivePrompt();
+    commands.pop();
     QCOMPARE(done.size(), size_t{1});
     const GmcpMessage msg = frontend_messages::makeRoomLook(done[0]);
     QCOMPARE(msg.toRawBytes(),
@@ -3115,9 +3144,10 @@ void TestFrontend::roomDoorTest()
     RoomDoorTracker tracker;
     tracker.setNotDoor([](const QString &word) { return namesContainer(word); });
     ContainerTracker containers;
+    FakeCommandList commands;
+    commands.attach(containers);
     FrontendReplayCache cache;
     QList<QByteArray> sent;
-    // What MumeXmlParser and FrontendServer do with each change the tracker reports.
     const auto publish = [&cache, &sent](const std::optional<RoomDoors> &change) {
         if (!change.has_value()) {
             return false;
@@ -3130,8 +3160,8 @@ void TestFrontend::roomDoorTest()
     const auto gmcp = [](const char *const raw) {
         return QJsonDocument::fromJson(parse(raw).getJson()->toQByteArray()).object();
     };
-    const auto command = [&tracker, &containers](const char *const input) {
-        containers.receiveCommand(QString::fromLatin1(input));
+    const auto command = [&tracker, &commands](const char *const input) {
+        std::ignore = commands.add(QString::fromLatin1(input));
         tracker.receiveCommand(QString::fromLatin1(input));
     };
     const auto line = [&tracker, &containers, &publish](const char *const text, const int64_t now) {
@@ -3508,11 +3538,15 @@ void TestFrontend::itemObservationMetadataTest()
     QVERIFY(object["selector"].isNull());
     QCOMPARE(object["targetEvidence"].toString(), QStringLiteral("display-order-unverified"));
     ItemCommandTracker tracker;
-    const auto pending = tracker.accept(identified(QStringLiteral("get helmet")));
+    FakeCommandList commands;
+    commands.attach(tracker);
+    const SentCommand get = commands.add(identified(QStringLiteral("get helmet")));
+    const auto pending = tracker.accept(get);
     QVERIFY(pending.has_value());
     const auto start = payloadOf(frontend_messages::makeCharCommand(*pending));
     QCOMPARE(start["status"].toString(), QStringLiteral("pending"));
     const auto end = payloadOf(frontend_messages::makeCharCommand(tracker.finish(true).front()));
+    commands.pop();
     QCOMPARE(end["id"], start["id"]);
     QCOMPARE(end["status"].toString(), QStringLiteral("unknown"));
 }

@@ -507,33 +507,35 @@ std::string_view to_string_view(const ItemActionEnum action)
     return "refused";
 }
 
-void ItemBlockTracker::receiveCommand(const SentCommand &sent)
+std::optional<ItemBlockTracker::Look> ItemBlockTracker::currentLook() const
 {
-    m_commands = std::min(m_commands + 1, 2);
-    m_look.reset();
-    if (m_open.has_value() && !m_open->paging.ended()) {
-        m_open->block.target.clear();
-        m_open->block.listingMode = QStringLiteral("unknown");
+    const auto sent = queryCommand(
+        [](const SentCommand &one) {
+            const auto command = parseContainerCommand(one.line);
+            return command.has_value() && command->action == ContainerActionEnum::LOOK;
+        },
+        CommandMatchEnum::BY_WORDS);
+    if (!sent.has_value()) {
+        return std::nullopt;
     }
-    const auto command = parseContainerCommand(sent.line);
-    if (m_commands == 1 && command.has_value() && command->action == ContainerActionEnum::LOOK) {
-        QString word = command->target;
-        // A location prefix is before the ordinal (equipment.2.pouch).
-        const auto parts = word.split(QLatin1Char('.'));
-        if (!parts.isEmpty()
-            && (QStringLiteral("equipment").startsWith(parts.front())
-                || QStringLiteral("inventory").startsWith(parts.front())
-                || QStringLiteral("room").startsWith(parts.front()))) {
-            word = parts.back();
-        } else {
-            word = command->word;
-        }
-        const QString verb = sent.verb;
-        m_look = Look{word,
-                      command->target,
-                      QStringLiteral("examine").startsWith(verb) ? QStringLiteral("separate")
+    const auto command = parseContainerCommand(sent->line);
+    if (!command.has_value() || command->action != ContainerActionEnum::LOOK) {
+        return std::nullopt;
+    }
+    QString word = command->target;
+    const auto parts = word.split(QLatin1Char('.'));
+    if (!parts.isEmpty()
+        && (QStringLiteral("equipment").startsWith(parts.front())
+            || QStringLiteral("inventory").startsWith(parts.front())
+            || QStringLiteral("room").startsWith(parts.front()))) {
+        word = parts.back();
+    } else {
+        word = command->word;
+    }
+    return Look{word,
+                command->target,
+                QStringLiteral("examine").startsWith(sent->verb) ? QStringLiteral("separate")
                                                                  : QStringLiteral("grouped")};
-    }
 }
 
 std::vector<ItemBlock> ItemBlockTracker::receiveLine(const QString &line)
@@ -604,25 +606,23 @@ std::vector<ItemBlock> ItemBlockTracker::receiveLine(const QString &line)
         if (block.where == QStringLiteral("in inventory")) {
             block.where = QStringLiteral("carried");
         }
-        if (m_look.has_value()
-            && (namesContainer(m_look->word, block.keyword)
-                || namesAnyWord(m_look->word, header.captured(1)))) {
-            block.target = m_look->target;
-            block.listingMode = m_look->listingMode;
+        if (const auto look = currentLook();
+            look.has_value()
+            && (namesContainer(look->word, block.keyword)
+                || namesAnyWord(look->word, header.captured(1)))) {
+            block.target = look->target;
+            block.listingMode = look->listingMode;
         }
-        m_look.reset();
         open(blocks, std::move(block), text);
-    } else if (m_look.has_value() && isClosedReply(text, m_look->word)) {
-        // A look into a closed container is answered without a header.
+    } else if (const auto look = currentLook();
+               look.has_value() && isClosedReply(text, look->word)) {
         ItemBlock block;
         block.kind = K::CONTAINER;
-        block.keyword = m_look->word;
-        block.target = m_look->target;
-        block.listingMode = m_look->listingMode;
-        // Location is unknown: a previous listing may refer to another identical pouch.
+        block.keyword = look->word;
+        block.target = look->target;
+        block.listingMode = look->listingMode;
         block.closed = true;
         block.text = text;
-        m_look.reset();
         blocks.push_back(std::move(block));
         m_lastClaimed = true;
     }
@@ -641,8 +641,6 @@ std::vector<ItemBlock> ItemBlockTracker::receivePrompt()
     std::vector<ItemBlock> blocks = close();
     m_lastOwner.clear();
     m_toldEquipment.clear();
-    m_look.reset();
-    m_commands = 0;
     return blocks;
 }
 
@@ -651,10 +649,8 @@ void ItemBlockTracker::reset()
     m_lastClaimed = false;
     m_lastClaimedOwner = QStringLiteral("you");
     m_open.reset();
-    m_look.reset();
     m_lastOwner.clear();
     m_toldEquipment.clear();
-    m_commands = 0;
 }
 
 void ItemBlockTracker::open(std::vector<ItemBlock> &blocks, ItemBlock block, const QString &header)
@@ -789,12 +785,36 @@ std::vector<ItemCommandObservation> ItemCommandTracker::takeReady()
     return std::exchange(m_ready, {});
 }
 
+ItemCommandTracker::Pending *ItemCommandTracker::findPending(const QString &id)
+{
+    const auto it = std::find_if(m_pending.begin(), m_pending.end(), [&id](const Pending &entry) {
+        return entry.observation.id == id;
+    });
+    return it == m_pending.end() ? nullptr : &*it;
+}
+
+bool ItemCommandTracker::hasPending(const QString &id) const
+{
+    return std::any_of(m_pending.begin(), m_pending.end(), [&id](const Pending &entry) {
+        return entry.observation.id == id;
+    });
+}
+
+QString ItemCommandTracker::statusOf(const Pending &pending, const bool prompt)
+{
+    const ItemCommandObservation &obs = pending.observation;
+    return !prompt          ? QStringLiteral("unknown")
+           : pending.overflow ? QStringLiteral("ambiguous")
+           : obs.successes > 0 && obs.refusals > 0 ? QStringLiteral("partial")
+           : obs.successes > 0                     ? QStringLiteral("observed")
+           : obs.refusals > 0                      ? QStringLiteral("refused")
+                                                   : QStringLiteral("unknown");
+}
+
 std::optional<ItemCommandObservation> ItemCommandTracker::accept(const SentCommand &sent)
 {
-    m_commands = std::min(m_commands + 1, 2);
     const QString trimmed = sent.line.trimmed();
     if (trimmed.contains(QLatin1Char('\n')) || trimmed.contains(QLatin1Char('\r'))) {
-        m_commands = 2;
         return std::nullopt;
     }
     const QString command = trimmed.simplified();
@@ -824,44 +844,66 @@ std::optional<ItemCommandObservation> ItemCommandTracker::accept(const SentComma
     observation.id = sent.id;
     observation.command = command;
     observation.action = verb;
-    m_started = sent.nowMs;
-    m_pending.push_back(observation);
+    m_pending.push_back(Pending{observation, false});
     return observation;
 }
 
 void ItemCommandTracker::receiveEvent(const ItemEvent &event)
 {
-    if (m_commands != 1 || m_pending.size() != 1) {
+    const auto matched = queryCommand(
+        [this, &event](const SentCommand &sent) {
+            const Pending *const entry = findPending(sent.id);
+            if (entry == nullptr) {
+                return false;
+            }
+            return event.action == ItemActionEnum::REFUSED
+                   || itemEventReply(entry->observation.action, event).has_value();
+        },
+        CommandMatchEnum::BY_WORDS);
+    if (!matched.has_value()) {
         return;
     }
-    auto &pending = m_pending.front();
-    if (pending.replies.size() >= 4096) {
-        m_commands = 2;
+    Pending *const pending = findPending(matched->id);
+    if (pending == nullptr) {
+        return;
+    }
+    ItemCommandObservation &obs = pending->observation;
+    if (obs.replies.size() >= 4096) {
+        pending->overflow = true;
         return;
     }
     if (event.action == ItemActionEnum::REFUSED) {
-        ++pending.refusals;
-        pending.replies.push_back(event);
-    } else if (itemEventReply(pending.action, event).has_value()) {
-        ++pending.successes;
-        pending.replies.push_back(event);
+        ++obs.refusals;
+        obs.replies.push_back(event);
+    } else if (itemEventReply(obs.action, event).has_value()) {
+        ++obs.successes;
+        obs.replies.push_back(event);
     }
 }
 
 std::vector<ItemCommandObservation> ItemCommandTracker::finish(const bool prompt)
 {
-    auto result = std::move(m_pending);
-    m_pending.clear();
-    for (auto &observation : result) {
-        observation.status = !prompt           ? QStringLiteral("unknown")
-                             : m_commands != 1 ? QStringLiteral("ambiguous")
-                             : observation.successes > 0 && observation.refusals > 0
-                                 ? QStringLiteral("partial")
-                             : observation.successes > 0 ? QStringLiteral("observed")
-                             : observation.refusals > 0  ? QStringLiteral("refused")
-                                                         : QStringLiteral("unknown");
+    std::vector<ItemCommandObservation> result;
+    if (!prompt) {
+        for (Pending &entry : m_pending) {
+            entry.observation.status = statusOf(entry, false);
+            result.push_back(std::move(entry.observation));
+        }
+        m_pending.clear();
+        return result;
     }
-    m_commands = 0;
+    const auto answered = queryCommand({}, CommandMatchEnum::ANSWERED);
+    std::erase_if(m_pending, [&answered, &result](Pending &entry) {
+        const ItemCommandObservation &obs = entry.observation;
+        const bool done = (answered.has_value() && obs.id == answered->id) || obs.successes > 0
+                          || obs.refusals > 0 || entry.overflow;
+        if (!done) {
+            return false;
+        }
+        entry.observation.status = statusOf(entry, true);
+        result.push_back(std::move(entry.observation));
+        return true;
+    });
     return result;
 }
 
@@ -874,56 +916,105 @@ void ItemCommandTracker::receiveLine(const QString &line)
     if (text.isEmpty()) {
         return;
     }
-    for (auto &pending : m_pending) {
-        if (pending.text.size() < 32) {
-            pending.text.push_back(text.left(1024));
+    const auto appendText = [&text](ItemCommandObservation &obs) {
+        if (obs.text.size() < 32) {
+            obs.text.push_back(text.left(1024));
         }
+    };
+    const auto inTurn = queryCommand({}, CommandMatchEnum::IN_TURN);
+    Pending *const turnPending = inTurn.has_value() ? findPending(inTurn->id) : nullptr;
+    if (turnPending != nullptr) {
+        appendText(turnPending->observation);
     }
-    if (m_commands != 1 || m_pending.size() != 1 || parseItemEvent(text).has_value()) {
+    if (parseItemEvent(text).has_value()) {
         return;
     }
-    auto &pending = m_pending.front();
-    if (const std::optional<bool> landed = itemLineReply(pending.action, text)) {
-        ++(landed.value() ? pending.successes : pending.refusals);
+    if (text == QStringLiteral("Ok.")) {
+        if (turnPending != nullptr) {
+            if (const std::optional<bool> landed = itemLineReply(turnPending->observation.action,
+                                                                 text)) {
+                ++(landed.value() ? turnPending->observation.successes
+                                  : turnPending->observation.refusals);
+            }
+        }
+        return;
+    }
+    const auto matched = queryCommand(
+        [this, &text](const SentCommand &sent) {
+            const Pending *const entry = findPending(sent.id);
+            return entry != nullptr && itemLineReply(entry->observation.action, text).has_value();
+        },
+        CommandMatchEnum::BY_WORDS);
+    if (!matched.has_value()) {
+        return;
+    }
+    Pending *const pending = findPending(matched->id);
+    if (pending == nullptr) {
+        return;
+    }
+    if (pending != turnPending) {
+        appendText(pending->observation);
+    }
+    if (const std::optional<bool> landed = itemLineReply(pending->observation.action, text)) {
+        ++(landed.value() ? pending->observation.successes : pending->observation.refusals);
     }
 }
 
 void ItemCommandTracker::receiveBlock(const ItemBlock &block)
 {
-    if (m_commands != 1 || m_pending.size() != 1) {
-        return;
-    }
-    auto &pending = m_pending.front();
-    if ((block.kind == K::INVENTORY && !block.peek && pending.action == QStringLiteral("inventory"))
-        || (block.kind == K::EQUIPMENT && block.owner == QStringLiteral("you")
-            && pending.action == QStringLiteral("equipment"))
-        || (block.kind == K::CONTAINER && !block.target.isEmpty()
-            && (pending.action == QStringLiteral("look")
-                || pending.action == QStringLiteral("examine")))) {
-        ++pending.successes;
+    const auto matched = queryCommand(
+        [this, &block](const SentCommand &sent) {
+            const Pending *const entry = findPending(sent.id);
+            if (entry == nullptr) {
+                return false;
+            }
+            const ItemCommandObservation &obs = entry->observation;
+            return (block.kind == K::INVENTORY && !block.peek
+                    && obs.action == QStringLiteral("inventory"))
+                   || (block.kind == K::EQUIPMENT && block.owner == QStringLiteral("you")
+                       && obs.action == QStringLiteral("equipment"))
+                   || (block.kind == K::CONTAINER && !block.target.isEmpty()
+                       && (obs.action == QStringLiteral("look")
+                           || obs.action == QStringLiteral("examine")));
+        },
+        CommandMatchEnum::BY_WORDS);
+    if (matched.has_value()) {
+        if (Pending *const pending = findPending(matched->id)) {
+            ++pending->observation.successes;
+        }
     }
 }
 
 void ItemCommandTracker::receiveRoom(const bool)
 {
-    if (m_commands == 1 && m_pending.size() == 1
-        && (m_pending.front().command.compare(QStringLiteral("look"), Qt::CaseInsensitive) == 0
-            || m_pending.front().command.compare(QStringLiteral("examine"), Qt::CaseInsensitive)
+    const auto inTurn = queryCommand({}, CommandMatchEnum::IN_TURN);
+    if (!inTurn.has_value()) {
+        return;
+    }
+    Pending *const pending = findPending(inTurn->id);
+    if (pending != nullptr
+        && (pending->observation.command.compare(QStringLiteral("look"), Qt::CaseInsensitive) == 0
+            || pending->observation.command.compare(QStringLiteral("examine"), Qt::CaseInsensitive)
                    == 0)) {
-        ++m_pending.front().successes;
+        ++pending->observation.successes;
     }
 }
 
-std::vector<ItemCommandObservation> ItemCommandTracker::expire(const int64_t nowMs)
+std::vector<ItemCommandObservation> ItemCommandTracker::expire(const int64_t)
 {
-    if (m_pending.empty() || nowMs - m_started < 15000) {
-        return {};
+    std::vector<ItemCommandObservation> result;
+    if (!hasCommandPending()) {
+        return result;
     }
-    auto result = finish(false);
-    m_commands = 2;
-    for (auto &entry : result) {
-        entry.text.push_back(
+    std::erase_if(m_pending, [this, &result](Pending &entry) {
+        if (isCommandPending(entry.observation.id)) {
+            return false;
+        }
+        entry.observation.status = QStringLiteral("unknown");
+        entry.observation.text.push_back(
             QStringLiteral("MMapper: command observation timed out; refresh before retrying."));
-    }
+        result.push_back(std::move(entry.observation));
+        return true;
+    });
     return result;
 }

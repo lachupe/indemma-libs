@@ -5,7 +5,9 @@
 #include "support/macros.h"
 
 #include <cstdint>
+#include <functional>
 #include <initializer_list>
+#include <optional>
 #include <vector>
 
 #include <QString>
@@ -80,12 +82,27 @@ struct NODISCARD SentCommand final
 /// make an empty line, and an empty string is the one empty line (Return, which answers a pager).
 NODISCARD std::vector<SentCommand> splitSentCommands(const QString &sent, EpochMs now);
 
+enum class NODISCARD CommandMatchEnum : uint8_t {
+    IN_TURN,
+    BY_WORDS,
+    ANSWERED,
+};
+
+using CommandMatchFn = std::function<bool(const SentCommand &)>;
+using CommandQueryFn = std::function<std::optional<SentCommand>(const CommandMatchFn &,
+                                                                CommandMatchEnum)>;
+using CommandOpenFn = std::function<bool(const QString &id)>;
+
 /// What every line reader of MumeXmlParser shares: it forgets on the reasons it declares, and
 /// takes the player's commands as typed SentCommands. What a reader makes of MUME's lines and
 /// prompts differs in kind (a block, an optional, a list), so those stay each reader's own
 /// typed receiveLine() and receivePrompt(), and the parser publishes what they return.
 class NODISCARD LineReader
 {
+private:
+    CommandQueryFn m_commandQuery;
+    CommandOpenFn m_commandPending;
+
 public:
     LineReader() = default;
     virtual ~LineReader();
@@ -95,12 +112,21 @@ public:
     LineReader &operator=(LineReader &&) = default;
 
 public:
+    void setCommandQuery(CommandQueryFn query);
+    void setCommandPending(CommandOpenFn pending);
+    NODISCARD bool hasCommandQuery() const { return static_cast<bool>(m_commandQuery); }
+    NODISCARD bool hasCommandPending() const { return static_cast<bool>(m_commandPending); }
     /// The reasons that reset this reader.
     NODISCARD virtual ResetSet resetsOn() const = 0;
     /// Forgets everything held: no reply gathered, no command waiting.
     virtual void reset() = 0;
     /// One command on its way to MUME. A reader that has no use for commands ignores them.
     virtual void receiveCommand(const SentCommand &) {}
+
+protected:
+    NODISCARD std::optional<SentCommand> queryCommand(const CommandMatchFn &accepts,
+                                                      CommandMatchEnum match) const;
+    NODISCARD bool isCommandPending(const QString &id) const;
 };
 
 /// The readers of MumeXmlParser in one ordered list, so that a reason resets all that declare
@@ -112,6 +138,8 @@ private:
 
 public:
     void add(LineReader &reader) { m_readers.push_back(&reader); }
+    void setCommandQuery(const CommandQueryFn &query);
+    void setCommandPending(const CommandOpenFn &pending);
     NODISCARD const std::vector<LineReader *> &all() const { return m_readers; }
     /// Resets, in the order added, each reader that declares `reason`.
     void reset(ResetReason reason);

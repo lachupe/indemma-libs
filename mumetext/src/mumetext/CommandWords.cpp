@@ -233,6 +233,9 @@ NODISCARD AnswerFit fitItem(const CommandTraits &traits,
 
 NODISCARD bool isAnswerLine(const CommandTraits &traits, const AnswerBlock::Line &line)
 {
+    if (traits.textOnly) {
+        return line.mark == MudLineMarkEnum::PLAIN;
+    }
     switch (line.mark) {
     case MudLineMarkEnum::PLAIN:
         return true;
@@ -261,6 +264,7 @@ CommandTraits commandTraitsOf(const QString &command)
             traits.words = W::READ;
         }
         traits.barePrompt = QLatin1String{"look"}.startsWith(sent.verb) && isDirection(sent.args);
+        traits.textOnly = traits.barePrompt;
         return traits;
     }
     traits.words = verb->words;

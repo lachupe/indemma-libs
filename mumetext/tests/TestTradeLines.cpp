@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
+#include "FakeCommandList.h"
 #include "TestTradeLines.h"
 
 #include "TradeReaders.h"
@@ -319,10 +320,13 @@ void TestTradeLines::longTellTest()
 void TestTradeLines::shopListTest()
 {
     TradeLinesTracker tracker;
-    tracker.receiveCommand(QStringLiteral("li helm"));
+    FakeCommandList commands;
+    commands.attach(tracker);
+    std::ignore = commands.add(QStringLiteral("li helm"));
     TradeReplies r = feedInto(tracker, g_helms);
-    QVERIFY(r.lists.empty()); // published at the prompt
+    QVERIFY(r.lists.empty());
     r.append(feedInto(tracker, {PROMPT}));
+    commands.pop();
     QCOMPARE(r.lists.size(), size_t{1});
     const ShopList &l = r.lists.front();
     QCOMPARE(l.query, QStringLiteral("helm"));
@@ -393,8 +397,11 @@ void TestTradeLines::shopListEmptyAndForeignTest()
 {
     // powwow logs/archives/log-2005.10.26-01.18.32.txt:1041
     TradeLinesTracker tracker;
-    tracker.receiveCommand(QStringLiteral("li blood"));
+    FakeCommandList commands;
+    commands.attach(tracker);
+    std::ignore = commands.add(QStringLiteral("li blood"));
     const TradeReplies none = feedInto(tracker, {"There are no such things for sale.", "", PROMPT});
+    commands.pop();
     QCOMPARE(none.lists.size(), size_t{1});
     QVERIFY(none.lists[0].empty);
     QVERIFY(none.lists[0].rows.empty());
@@ -482,7 +489,9 @@ void TestTradeLines::shopPiecesTest()
     // `list 547` and `list 593` at the King's Armoury (live 2026-11-02): one line per piece, each with its own number; the
     // second piece's price wraps.
     TradeLinesTracker tracker;
-    tracker.receiveCommand(QStringLiteral("list 547"));
+    FakeCommandList commands;
+    commands.attach(tracker);
+    std::ignore = commands.add(QStringLiteral("list 547"));
     const TradeReplies two
         = feedInto(tracker,
                    {"You can buy:",
@@ -509,7 +518,9 @@ void TestTradeLines::shopPiecesTest()
 
     // A word as the query stays an ordinary list.
     TradeLinesTracker words;
-    words.receiveCommand(QStringLiteral("list gloves"));
+    FakeCommandList wordCommands;
+    wordCommands.attach(words);
+    std::ignore = wordCommands.add(QStringLiteral("list gloves"));
     const TradeReplies plain
         = feedInto(words,
                    {"You can buy:",
@@ -891,14 +902,17 @@ void TestTradeLines::practisedTest()
     // elvenrunes 2015-12-28_Orc-vs-Pointyears_Shadowdancer.txt:1030-1066: ten queued commands,
     // each answered before its own prompt.
     TradeLinesTracker tracker;
-    tracker.receiveCommand(QStringLiteral("prac shocking grasp"));
-    tracker.receiveCommand(QStringLiteral("prac shocking grasp"));
+    FakeCommandList commands;
+    commands.attach(tracker);
+    std::ignore = commands.add(QStringLiteral("prac shocking grasp"));
+    std::ignore = commands.add(QStringLiteral("prac shocking grasp"));
     const TradeReplies r
         = feedInto(tracker,
                    {"You took 1 out of 11 sessions in this skill. Your knowledge is now 25%.",
                     PROMPT,
                     "You took 2 out of 11 sessions in this skill. Your knowledge is now 35%.",
                     PROMPT});
+    commands.clear();
     QCOMPARE(r.practised.size(), size_t{2});
     QCOMPARE(r.practised[0].name, QStringLiteral("shocking grasp"));
     QCOMPARE(r.practised[0].used, std::optional<int64_t>{1});
@@ -908,17 +922,19 @@ void TestTradeLines::practisedTest()
     QCOMPARE(r.practised[1].used, std::optional<int64_t>{2});
     QCOMPARE(r.practised[1].knowledgePct, std::optional<int64_t>{35});
 
-    // The practised line comes out at once, before the prompt.
     TradeLinesTracker once;
-    once.receiveCommand(QStringLiteral("practise earthquake"));
+    FakeCommandList onceCommands;
+    onceCommands.attach(once);
+    std::ignore = onceCommands.add(QStringLiteral("practise earthquake"));
     const TradeReplies at = once.receiveLine(
         QStringLiteral("You took 10 out of 11 sessions in this skill. Your knowledge is now 64%."));
     QCOMPARE(at.practised.size(), size_t{1});
     QCOMPARE(at.practised[0].name, QStringLiteral("earthquake"));
 
-    // elvenrunes (one log): refused while not standing.
     TradeLinesTracker sitting;
-    sitting.receiveCommand(QStringLiteral("prac block door"));
+    FakeCommandList sittingCommands;
+    sittingCommands.attach(sitting);
+    std::ignore = sittingCommands.add(QStringLiteral("prac block door"));
     const TradeReplies refused = sitting.receiveLine(
         QStringLiteral("You have to stand in order to practice anything."));
     QCOMPARE(refused.practised.size(), size_t{1});
@@ -927,9 +943,10 @@ void TestTradeLines::practisedTest()
     QCOMPARE(refused.practised[0].name, QStringLiteral("block door"));
     QVERIFY(!refused.practised[0].used.has_value());
 
-    // Indemma's live test of 2026-10-03 (all-2026-10-03-134913.log:1479): the level's limit.
     TradeLinesTracker limited;
-    limited.receiveCommand(QStringLiteral("prac slashing weapons"));
+    FakeCommandList limitedCommands;
+    limitedCommands.attach(limited);
+    std::ignore = limitedCommands.add(QStringLiteral("prac slashing weapons"));
     const TradeReplies limit = limited.receiveLine(
         QStringLiteral("You need to be more experienced before practicing this skill further."));
     QCOMPARE(limit.practised.size(), size_t{1});
@@ -938,10 +955,11 @@ void TestTradeLines::practisedTest()
                  "You need to be more experienced before practicing this skill further."));
     QCOMPARE(limit.practised[0].name, QStringLiteral("slashing weapons"));
 
-    // Live reply reported on 2026-10-11, both to a named practice and to bare `prac`.
     for (const char *const command : {"prac slashing weapons", "prac"}) {
         TradeLinesTracker unavailable;
-        unavailable.receiveCommand(QString::fromUtf8(command));
+        FakeCommandList unavailableCommands;
+        unavailableCommands.attach(unavailable);
+        std::ignore = unavailableCommands.add(QString::fromUtf8(command));
         const TradeReplies no = unavailable.receiveLine(
             QStringLiteral("You do not seem to be able to practice now."));
         QCOMPARE(no.practised.size(), size_t{1});
@@ -951,10 +969,11 @@ void TestTradeLines::practisedTest()
         QCOMPARE(unavailable.lastLineKind(), TradeLineKindEnum::GUILD);
     }
 
-    // `prac` alone and `list` are no practice commands.
     TradeLinesTracker bare;
-    bare.receiveCommand(QStringLiteral("prac"));
-    bare.receiveCommand(QStringLiteral("pray"));
+    FakeCommandList bareCommands;
+    bareCommands.attach(bare);
+    std::ignore = bareCommands.add(QStringLiteral("prac"));
+    std::ignore = bareCommands.add(QStringLiteral("pray"));
     const TradeReplies unnamed = bare.receiveLine(
         QStringLiteral("You took 3 out of 11 sessions in this skill. Your knowledge is now 41%."));
     QVERIFY(unnamed.practised[0].name.isEmpty());

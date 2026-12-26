@@ -7,7 +7,6 @@
 #include "support/macros.h"
 
 #include <cstdint>
-#include <deque>
 #include <optional>
 #include <vector>
 
@@ -394,14 +393,7 @@ private:
     TradeReplies m_done;
     TradeLineKindEnum m_lastKind = TradeLineKindEnum::NONE;
 
-    /// The filters of `list` commands gone out, oldest first, and the names of `prac <name>`.
-    std::deque<QString> m_listQueries;
-    std::deque<QString> m_pracNames;
-
 public:
-    /// A line on its way to MUME: `list <filter>` names the query of the next list, `prac
-    /// <name>` the skill of the next practised line.
-    void receiveCommand(const SentCommand &command) override;
     /// Reads one line of MUME's output, colour removed, a glued pager already stripped.
     NODISCARD TradeReplies receiveLine(const QString &line);
     /// A pager line: keeps the open reply open and marks it paged.
@@ -434,6 +426,8 @@ private:
     NODISCARD bool readDealLine(const QString &text, TradeReplies &out);
     NODISCARD bool readInnLine(const QString &text, TradeReplies &out);
     void closeRetire(TradeReplies &out);
+    NODISCARD QString listQuery() const;
+    NODISCARD QString pracName() const;
     void readTell(const QString &speaker,
                   const QString &said,
                   const QStringList &lines,

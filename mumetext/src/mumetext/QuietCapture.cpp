@@ -146,11 +146,7 @@ QuietTrafficEnum quietTrafficOf(const bool inRoom,
 
 QuietAnswerReader::QuietAnswerReader(const QString &command)
     : m_answer{quietAnswerOf(command)}
-{
-    const SentCommand sent{command.trimmed()};
-    m_readers.trade.receiveCommand(sent);
-    m_readers.items.receiveCommand(sent);
-}
+{}
 
 bool QuietAnswerReader::claims(const QuietAnswerEnum answer, Readers &readers, const QString &plain)
 {
