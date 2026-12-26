@@ -579,6 +579,67 @@ void TestAccountLines::rowTest()
     QCOMPARE(broga->cls, QStringLiteral("C"));
     QVERIFY(!parseAccountCharRow(sub, 13, false).has_value());
     QVERIFY(!parseAccountCharRow(wide, 14, true).has_value());
+
+    const auto grombald = parseAccountCharRow(
+        QStringLiteral("Grombald     dwa fir  00   new   nowhere unknown 23 hrs  host.example"),
+        13,
+        true);
+    QVERIFY(grombald.has_value());
+    QCOMPARE(grombald->name, QStringLiteral("Grombald"));
+    QCOMPARE(grombald->race, QStringLiteral("dwa"));
+    QCOMPARE(grombald->sub, QStringLiteral("fir"));
+    QCOMPARE(grombald->lvl, QStringLiteral("00"));
+    QVERIFY(grombald->cls.isEmpty());
+    QCOMPARE(grombald->level, std::optional<int64_t>{0});
+    QCOMPARE(grombald->logon, QStringLiteral("new"));
+    QVERIFY(!grombald->playing);
+    QCOMPARE(grombald->area, QStringLiteral("nowhere"));
+    QCOMPARE(grombald->rent, QStringLiteral("unknown"));
+    QCOMPARE(grombald->deletion, QStringLiteral("23 hrs"));
+
+    const auto beric = parseAccountCharRow(
+        QStringLiteral("Beric        man eri  01 22 hrs  Fornost unknown 14 days host.example"),
+        13,
+        true);
+    QVERIFY(beric.has_value());
+    QCOMPARE(beric->lvl, QStringLiteral("01"));
+    QCOMPARE(beric->level, std::optional<int64_t>{1});
+    QCOMPARE(beric->area, QStringLiteral("Fornost"));
+    QCOMPARE(beric->rent, QStringLiteral("unknown"));
+    QCOMPARE(beric->deletion, QStringLiteral("14 days"));
+
+    const auto keldorinn = parseAccountCharRow(
+        QString::fromUtf8("Keld\xc3\xb3rinn    dwa fir  00   new   nowhere unknown 23 hrs  host.example"),
+        13,
+        true);
+    QVERIFY(keldorinn.has_value());
+    QCOMPARE(keldorinn->name, QString::fromUtf8("Keld\xc3\xb3rinn"));
+    QCOMPARE(keldorinn->level, std::optional<int64_t>{0});
+
+    const auto branald = parseAccountCharRow(
+        QString::fromUtf8("Bran\xc3\xa2ld      dwa fir  01  5 mins Bree    unknown 14 days host.example"),
+        13,
+        true);
+    QVERIFY(branald.has_value());
+    QCOMPARE(branald->name, QString::fromUtf8("Bran\xc3\xa2ld"));
+    QCOMPARE(branald->level, std::optional<int64_t>{1});
+
+    QVERIFY(parseAccountCharRow(
+                QStringLiteral("Grombald     dwa fir  00   new   nowhere unknown 23 hrs"),
+                13,
+                true)
+                .has_value());
+    const auto shortDel = parseAccountCharRow(
+        QStringLiteral("Grombald     dwa fir  00   new   nowhere unknown now"),
+        13,
+        true);
+    QVERIFY(shortDel.has_value());
+    QCOMPARE(shortDel->deletion, QStringLiteral("now"));
+    QVERIFY(!parseAccountCharRow(
+                 QStringLiteral("Grombald     dwa fir  00   new   nowhere unknown        "),
+                 13,
+                 true)
+                 .has_value());
 }
 
 void TestAccountLines::repliesTest()
