@@ -222,6 +222,7 @@ private:
     void onFightStarted() final;
     void onTick() final;
     void onCommandEvicted(const ListedCommand &command) final;
+    void onBeforeSend(const QString &text) final;
     NODISCARD bool onPager(const PagerLine &pager) final;
 
 private:

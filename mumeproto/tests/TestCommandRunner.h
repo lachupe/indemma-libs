@@ -75,4 +75,5 @@ private Q_SLOTS:
     static void queuedReadsRulesTest();
     static void unclearCostlyCheckTest();
     static void checkEvictionTest();
+    static void scriptLimitInteractionTest();
 };

@@ -1545,4 +1545,212 @@ void TestCommandList::checkStateAndResolveTest()
     fullChecks.list->setListener(nullptr);
 }
 
+void TestCommandList::scriptAndActionLimitTest()
+{
+    const auto submitAs = [](Channel &c,
+                             const char *const sender,
+                             const char *const id,
+                             const char *const text) {
+        CommandRequest req;
+        req.sender = QString::fromUtf8(sender);
+        req.id = QString::fromUtf8(id);
+        req.text = QString::fromUtf8(text);
+        c.list->submit(req);
+    };
+
+    Channel pool;
+    submitAs(pool, "script", "s1", "say one");
+    submitAs(pool, "action", "a2", "say two");
+    pool.flush();
+    QCOMPARE(pool.sent, (QStringList{"say one", "say two"}));
+    QCOMPARE(pool.state("s1"), QStringLiteral("sent"));
+    QCOMPARE(pool.state("a2"), QStringLiteral("sent"));
+    submitAs(pool, "script", "s3", "say three");
+    submitAs(pool, "action", "a4", "say four");
+    QCOMPARE(pool.sent, (QStringList{"say one", "say two"}));
+    QCOMPARE(pool.state("s3"), QStringLiteral("waiting: script limit"));
+    QVERIFY(!pool.last("s3").contains("sentMs"));
+    QCOMPARE(pool.last("s3")["mayHaveHappened"].toBool(), false);
+    QCOMPARE(pool.state("a4"), QStringLiteral("waiting: script limit"));
+    QVERIFY(!pool.last("a4").contains("sentMs"));
+    QCOMPARE(pool.last("a4")["mayHaveHappened"].toBool(), false);
+    QVERIFY(pool.list->hasUnanswered());
+    QVERIFY(!pool.list->settled());
+    QVERIFY(!pool.list->isQuiet());
+    pool.wait(CommandList::QUIET_MS);
+    QVERIFY(!pool.list->settled());
+    QVERIFY(!pool.list->isQuiet());
+
+    Channel clockTest;
+    submitAs(clockTest, "script", "s1", "say one");
+    submitAs(clockTest, "action", "s2", "say two");
+    clockTest.flush();
+    submitAs(clockTest, "script", "s3", "say three");
+    submitAs(clockTest, "action", "s4", "say four");
+    clockTest.clock += 2000;
+    clockTest.observer.observeMudLine(MudLine{QStringLiteral("|\n"), M::PLAIN, true});
+    clockTest.clock += 2000;
+    clockTest.observer.observeMudLine(MudLine{QStringLiteral("|\n"), M::PLAIN, true});
+    clockTest.clock += 2000;
+    clockTest.observer.observeMudLine(MudLine{QStringLiteral("|\n"), M::PLAIN, true});
+    clockTest.list->expire();
+    QCOMPARE(clockTest.state("s1"), QStringLiteral("sent: busy"));
+    QCOMPARE(clockTest.state("s2"), QStringLiteral("sent: busy"));
+    QCOMPARE(clockTest.state("s3"), QStringLiteral("waiting: script limit"));
+    QCOMPARE(clockTest.state("s4"), QStringLiteral("waiting: script limit"));
+    clockTest.line("You say 'one'");
+    clockTest.prompt();
+    QCOMPARE(clockTest.state("s1"), QStringLiteral("done: order"));
+    QCOMPARE(clockTest.state("s3"), QStringLiteral("waiting: leaving"));
+    QCOMPARE(clockTest.state("s4"), QStringLiteral("waiting: script limit"));
+    clockTest.clock += 100;
+    clockTest.flush();
+    QCOMPARE(clockTest.state("s3"), QStringLiteral("sent"));
+    QCOMPARE(clockTest.last("s3")["sentMs"].toInt(), 6100);
+    clockTest.wait(CommandList::STEP_TIMEOUT_MS - 1);
+    QCOMPARE(clockTest.state("s3"), QStringLiteral("sent"));
+    clockTest.wait(1);
+    QCOMPARE(clockTest.state("s3"), QStringLiteral("unclear: no answer"));
+    QCOMPARE(clockTest.state("s4"), QStringLiteral("waiting: leaving"));
+    clockTest.flush();
+    QCOMPARE(clockTest.sent, (QStringList{"say one", "say two", "say three", "say four"}));
+
+    Channel cap;
+    submitAs(cap, "script", "f1", "say 1");
+    submitAs(cap, "action", "f2", "say 2");
+    cap.flush();
+    for (int i = 1; i <= static_cast<int>(CommandList::MAX_SCRIPT_WAITING); ++i) {
+        const QByteArray id = QByteArrayLiteral("w") + QByteArray::number(i);
+        const QByteArray text = QByteArrayLiteral("say w") + QByteArray::number(i);
+        submitAs(cap, (i % 2 == 0) ? "action" : "script", id.constData(), text.constData());
+        QCOMPARE(cap.state(id.constData()), QStringLiteral("waiting: script limit"));
+    }
+    QCOMPARE(cap.sent, (QStringList{"say 1", "say 2"}));
+    submitAs(cap, "script", "w11", "say overflow");
+    QCOMPARE(cap.state("w11"), QStringLiteral("dropped: script limit"));
+    QCOMPARE(cap.last("w11")["mayHaveHappened"].toBool(), false);
+    QVERIFY(!cap.list->stateOf(QStringLiteral("w11")).has_value());
+    QCOMPARE(cap.sent, (QStringList{"say 1", "say 2"}));
+    QCOMPARE(cap.list->drop(QStringLiteral("w3")), CommandList::DropEnum::TAKEN_BACK);
+    QCOMPARE(cap.state("w3"), QStringLiteral("dropped: taken back"));
+    submitAs(cap, "action", "w12", "say replacement");
+    QCOMPARE(cap.state("w12"), QStringLiteral("waiting: script limit"));
+    QVERIFY(cap.list->stateOf(QStringLiteral("w12")).has_value());
+    submitAs(cap, "script", "w13", "say overflow2");
+    QCOMPARE(cap.state("w13"), QStringLiteral("dropped: script limit"));
+    QVERIFY(!cap.list->stateOf(QStringLiteral("w13")).has_value());
+
+    Channel multi;
+    QStringList parts;
+    for (int i = 1; i <= 14; ++i) {
+        parts << QStringLiteral("say %1").arg(i);
+    }
+    const QByteArray joined = parts.join(QLatin1Char('\n')).toUtf8();
+    submitAs(multi, "script", "m", joined.constData());
+    multi.flush();
+    QCOMPARE(multi.sent, (QStringList{"say 1", "say 2"}));
+    QCOMPARE(multi.state("m"), QStringLiteral("sent"));
+    QCOMPARE(multi.state("m#2"), QStringLiteral("sent"));
+    for (int i = 3; i <= 12; ++i) {
+        const QByteArray id = QByteArrayLiteral("m#") + QByteArray::number(i);
+        QCOMPARE(multi.state(id.constData()), QStringLiteral("waiting: script limit"));
+    }
+    QCOMPARE(multi.state("m#13"), QStringLiteral("dropped: script limit"));
+    QCOMPARE(multi.state("m#14"), QStringLiteral("dropped: script limit"));
+    QVERIFY(!multi.list->stateOf(QStringLiteral("m#13")).has_value());
+    QVERIFY(!multi.list->stateOf(QStringLiteral("m#14")).has_value());
+
+    Channel flee;
+    submitAs(flee, "script", "s1", "say 1");
+    submitAs(flee, "action", "s2", "say 2");
+    submitAs(flee, "script", "s3", "say 3");
+    flee.flush();
+    submitAs(flee, "typed", "fl1", "flee");
+    submitAs(flee, "button", "fl2", "flee");
+    flee.flush();
+    QCOMPARE(flee.sent, (QStringList{"say 1", "say 2", "flee", "flee"}));
+    QCOMPARE(flee.state("fl1"), QStringLiteral("sent"));
+    QCOMPARE(flee.state("fl2"), QStringLiteral("sent"));
+    QCOMPARE(flee.state("s3"), QStringLiteral("waiting: script limit"));
+
+    Channel fight;
+    fight.observer.observeSentToUserGmcp(
+        GmcpMessage::fromRawBytes(QByteArray{R"(Char.Vitals {"opponent":"an orc"})"}));
+    QVERIFY(fight.list->fightInRoom());
+    submitAs(fight, "script", "s1", "say 1");
+    submitAs(fight, "action", "a2", "say 2");
+    fight.flush();
+    QCOMPARE(fight.sent, (QStringList{"say 1", "say 2"}));
+    QCOMPARE(fight.state("s1"), QStringLiteral("sent"));
+    QCOMPARE(fight.state("a2"), QStringLiteral("sent"));
+    submitAs(fight, "script", "s3", "say 3");
+    QCOMPARE(fight.state("s3"), QStringLiteral("waiting: script limit"));
+
+    Channel exp;
+    submitAs(exp, "script", "s1", "say 1");
+    submitAs(exp, "action", "s2", "say 2");
+    submitAs(exp, "script", "s3", "say 3");
+    submitAs(exp, "action", "s4", "say 4");
+    exp.flush();
+    exp.wait(CommandList::STEP_TIMEOUT_MS);
+    QCOMPARE(exp.state("s1"), QStringLiteral("unclear: no answer"));
+    QCOMPARE(exp.state("s2"), QStringLiteral("unclear: no answer"));
+    exp.flush();
+    QCOMPARE(exp.sent, (QStringList{"say 1", "say 2", "say 3", "say 4"}));
+    QCOMPARE(exp.state("s3"), QStringLiteral("sent"));
+    QCOMPARE(exp.state("s4"), QStringLiteral("sent"));
+
+    Channel pass;
+    submitAs(pass, "script", "s1", "say 1");
+    submitAs(pass, "action", "s2", "say 2");
+    submitAs(pass, "script", "s3", "say 3");
+    submitAs(pass, "action", "s4", "say 4");
+    pass.flush();
+    submitAs(pass, "typed", "b", "get sword");
+    pass.flush();
+    pass.line("You get a sword.");
+    ItemEvent got;
+    got.action = ItemActionEnum::GET;
+    pass.observer.observeItemEvent(got);
+    pass.prompt();
+    QCOMPARE(pass.state("s1"), QStringLiteral("unclear: passed over"));
+    QCOMPARE(pass.state("s2"), QStringLiteral("unclear: passed over"));
+    QCOMPARE(pass.state("b"), QStringLiteral("done: words"));
+    pass.flush();
+    QCOMPARE(pass.state("s3"), QStringLiteral("sent"));
+    QCOMPARE(pass.state("s4"), QStringLiteral("sent"));
+
+    Channel ending;
+    submitAs(ending, "script", "s1", "say 1");
+    submitAs(ending, "action", "s2", "say 2");
+    submitAs(ending, "script", "s3", "say 3");
+    submitAs(ending, "action", "s4", "say 4");
+    ending.flush();
+    ending.list->end(QStringLiteral("disconnected"));
+    QCOMPARE(ending.state("s1"), QStringLiteral("unclear: disconnected"));
+    QCOMPARE(ending.state("s2"), QStringLiteral("unclear: disconnected"));
+    QCOMPARE(ending.state("s3"), QStringLiteral("dropped: disconnected"));
+    QCOMPARE(ending.state("s4"), QStringLiteral("dropped: disconnected"));
+    QCOMPARE(ending.sent, (QStringList{"say 1", "say 2"}));
+
+    Channel stalled;
+    submitAs(stalled, "script", "s1", "say 1");
+    submitAs(stalled, "action", "a2", "say 2");
+    submitAs(stalled, "script", "s3", "say 3");
+    QCOMPARE(stalled.state("s1"), QStringLiteral("waiting: leaving"));
+    QCOMPARE(stalled.state("a2"), QStringLiteral("waiting: leaving"));
+    QCOMPARE(stalled.state("s3"), QStringLiteral("waiting: script limit"));
+    QCOMPARE(stalled.sent, (QStringList{"say 1", "say 2"}));
+    QVERIFY(stalled.list->hasUnanswered());
+    QVERIFY(!stalled.list->settled());
+    QVERIFY(!stalled.list->isQuiet());
+    stalled.flush();
+    QCOMPARE(stalled.state("s1"), QStringLiteral("sent"));
+    QCOMPARE(stalled.state("a2"), QStringLiteral("sent"));
+    QCOMPARE(stalled.state("s3"), QStringLiteral("waiting: script limit"));
+    QVERIFY(stalled.list->hasUnanswered());
+    QVERIFY(!stalled.list->settled());
+    QVERIFY(!stalled.list->isQuiet());
+}
+
 QTEST_MAIN(TestCommandList)

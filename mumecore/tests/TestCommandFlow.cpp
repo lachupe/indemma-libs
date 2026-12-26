@@ -706,6 +706,73 @@ void step5ChecksTest()
           "typed buy triggers no automatic check: " + game.last("tb"));
 }
 
+void scriptLimitFlowTest()
+{
+    const auto sendInput = [](Game &g,
+                              const std::string &sender,
+                              const std::string &id,
+                              const std::string &text) {
+        return g.request("MMapper.Input.Command",
+                         R"({"id":")" + id + R"(","sender":")" + sender + R"(","text":")" + text
+                             + R"("})");
+    };
+
+    Game game;
+    game.enter();
+    const std::string s1Out = sendInput(game, "script", "sc1", "say 1");
+    const std::string a2Out = sendInput(game, "action", "ac2", "say 2");
+    check(s1Out == "say 1\r\n" && a2Out == "say 2\r\n" && game.is("sc1", "sent")
+              && game.is("ac2", "sent"),
+          "first two pooled script/action commands leave at once");
+
+    std::string heldOut;
+    bool allHeld = true;
+    for (int i = 1; i <= 10; ++i) {
+        const std::string id = "w" + std::to_string(i);
+        const std::string sender = (i % 2 == 0) ? "action" : "script";
+        heldOut += sendInput(game, sender, id, "say w" + std::to_string(i));
+        allHeld = allHeld && game.is(id, "waiting") && game.says(id, "script limit");
+    }
+    check(heldOut.empty() && allHeld, "next 10 script/action lines wait with script limit");
+
+    const std::string dropOut = sendInput(game, "script", "w11", "say overflow");
+    check(dropOut.empty() && game.is("w11", "dropped") && game.says("w11", "script limit"),
+          "13th script line drops with script limit without sending");
+
+    const std::string fleeOut = sendInput(game, "button", "fl", "flee");
+    check(fleeOut == "flee\r\n" && game.is("fl", "sent") && game.is("w1", "waiting"),
+          "player flee leaves immediately ahead of waiting scripts");
+
+    game.feed("You say '1'\r\n" + PROMPT);
+    check(game.is("sc1", "done") && game.is("w1", "sent") && game.is("w2", "waiting"),
+          "prompt releases the next waiting script line in FIFO order");
+
+    std::ignore = game.request("MMapper.Command.Drop", R"({"id":"w2"})");
+    check(game.is("w2", "dropped") && game.says("w2", "taken back"),
+          "Command.Drop takes back a waiting script line");
+
+    Game shop;
+    shop.enter();
+    std::ignore = shop.request("MMapper.Trade.Request",
+                               R"({"id":"s","action":"shop.sell","items":["helm","sword"]})");
+    std::ignore = sendInput(shop, "script", "hs1", "say one");
+    std::ignore = sendInput(shop, "action", "hs2", "say two");
+    const std::string badOut = sendInput(shop, "script", "hsBad", "get helm");
+    check(badOut.empty() && shop.is("hsBad", "waiting")
+              && shop.count("MMapper.Trade.Operation", R"("status":"stopped")") == 0,
+          "held harmful script line does not prematurely abort shop.sell");
+    std::ignore = shop.request("MMapper.Command.Drop", R"({"id":"hsBad"})");
+    check(shop.is("hsBad", "dropped") && shop.says("hsBad", "taken back"),
+          "dropped harmful script line is taken back");
+    shop.feed("You sell a helm.\r\n" + PROMPT);
+    shop.feed("You say 'one'\r\n" + PROMPT);
+    shop.feed("You say 'two'\r\n" + PROMPT);
+    shop.feed("You sell a sword.\r\n" + PROMPT);
+    check(shop.count("MMapper.Trade.Operation", R"("status":"done")") == 1
+              && shop.count("MMapper.Trade.Operation", R"("status":"stopped")") == 0,
+          "shop.sell completes after held harmful script line is dropped");
+}
+
 } // namespace
 
 int main()
@@ -726,6 +793,7 @@ int main()
     itemOrderingAndExpiryTest();
     step4RulesTest();
     step5ChecksTest();
+    scriptLimitFlowTest();
     std::printf("%d of %d checks failed\n", g_failures, g_checks);
     return g_failures == 0 ? 0 : 1;
 }

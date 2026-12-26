@@ -1097,6 +1097,11 @@ void CommandRunner::onCommandEvicted(const ListedCommand &command)
     cancelPendingCheck(command.request.id);
 }
 
+void CommandRunner::onBeforeSend(const QString &text)
+{
+    beforePlayerLine(text);
+}
+
 void CommandRunner::onEnding(const QString &reason)
 {
     m_pendingChecks.clear();

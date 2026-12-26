@@ -3470,4 +3470,158 @@ void TestCommandRunner::checkEvictionTest()
     QCOMPARE(lastState(queueEvict, "q0")["check"].toString(), QStringLiteral("no baseline"));
 }
 
+void TestCommandRunner::scriptLimitInteractionTest()
+{
+    const auto submitScript = [](Mume &mume,
+                                 const char *const sender,
+                                 const char *const id,
+                                 const char *const text) {
+        CommandRequest req;
+        req.sender = QString::fromUtf8(sender);
+        req.id = QString::fromUtf8(id);
+        req.text = QString::fromUtf8(text);
+        mume.commands->submit(req);
+    };
+    const auto findOp = [](const Mume &mume, const char *const status) -> QJsonObject {
+        for (auto it = mume.ops.rbegin(); it != mume.ops.rend(); ++it) {
+            if ((*it)["status"].toString() == QString::fromUtf8(status)) {
+                return *it;
+            }
+        }
+        return {};
+    };
+
+    Mume prio;
+    prio.request(R"({"id":"d","action":"shop.sell","items":["helm","sword"]})");
+    prio.flush();
+    submitScript(prio, "script", "sc1", "say one");
+    submitScript(prio, "action", "sc2", "say two");
+    prio.flush();
+    submitScript(prio, "script", "sc3", "say three");
+    prio.requestQuiet(R"({"id":"qr","text":"prac"})");
+    QCOMPARE(stateOf(prio, "sc3"), QStringLiteral("waiting: script limit"));
+    QCOMPARE(stateOf(prio, "qr"), QStringLiteral("waiting: earlier command"));
+    prio.line(QStringLiteral("You sell a helm."));
+    prio.observer.observeShopDeal(deal(ShopDealKindEnum::SELL));
+    prio.prompt();
+    QCOMPARE(stateOf(prio, "d#1"), QStringLiteral("done"));
+    QCOMPARE(stateOf(prio, "d#2"), QStringLiteral("waiting: earlier command"));
+    QCOMPARE(stateOf(prio, "sc3"), QStringLiteral("waiting: script limit"));
+    QVERIFY(!prio.sent.contains(QStringLiteral("sell sword")));
+    QVERIFY(!prio.sent.contains(QStringLiteral("prac")));
+    prio.line(QStringLiteral("You say 'one'"));
+    prio.prompt();
+    prio.flush();
+    QCOMPARE(stateOf(prio, "sc3"), QStringLiteral("sent"));
+    QVERIFY(prio.sent.contains(QStringLiteral("say three")));
+    QVERIFY(!prio.sent.contains(QStringLiteral("sell sword")));
+    QVERIFY(!prio.sent.contains(QStringLiteral("prac")));
+    prio.line(QStringLiteral("You say 'two'"));
+    prio.prompt();
+    prio.line(QStringLiteral("You say 'three'"));
+    prio.prompt();
+    prio.flush();
+    QCOMPARE(stateOf(prio, "d#2"), QStringLiteral("sent"));
+    QVERIFY(!prio.sent.contains(QStringLiteral("prac")));
+    prio.line(QStringLiteral("You sell a sword."));
+    prio.observer.observeShopDeal(deal(ShopDealKindEnum::SELL));
+    prio.prompt();
+    QCOMPARE(findOp(prio, "done")["id"].toString(), QStringLiteral("d"));
+    QVERIFY(!prio.sent.contains(QStringLiteral("prac")));
+    prio.clock += CommandList::SETTLE_MS;
+    prio.commands->expire();
+    prio.flush();
+    QCOMPARE(stateOf(prio, "qr"), QStringLiteral("sent"));
+
+    Mume heldDrop;
+    heldDrop.request(R"({"id":"s","action":"shop.sell","items":["helm","sword"]})");
+    heldDrop.flush();
+    submitScript(heldDrop, "script", "sc1", "say one");
+    submitScript(heldDrop, "action", "sc2", "say two");
+    heldDrop.flush();
+    submitScript(heldDrop, "script", "scBad", "get helm");
+    QCOMPARE(stateOf(heldDrop, "scBad"), QStringLiteral("waiting: script limit"));
+    QVERIFY(findOp(heldDrop, "stopped").isEmpty());
+    QCOMPARE(heldDrop.commands->drop(QStringLiteral("scBad")), CommandList::DropEnum::TAKEN_BACK);
+    QCOMPARE(stateOf(heldDrop, "scBad"), QStringLiteral("dropped: taken back"));
+    heldDrop.line(QStringLiteral("You sell a helm."));
+    heldDrop.observer.observeShopDeal(deal(ShopDealKindEnum::SELL));
+    heldDrop.prompt();
+    heldDrop.line(QStringLiteral("You say 'one'"));
+    heldDrop.prompt();
+    heldDrop.line(QStringLiteral("You say 'two'"));
+    heldDrop.prompt();
+    heldDrop.flush();
+    QCOMPARE(stateOf(heldDrop, "s#2"), QStringLiteral("sent"));
+    heldDrop.line(QStringLiteral("You sell a sword."));
+    heldDrop.observer.observeShopDeal(deal(ShopDealKindEnum::SELL));
+    heldDrop.prompt();
+    QCOMPARE(findOp(heldDrop, "done")["id"].toString(), QStringLiteral("s"));
+    QVERIFY(findOp(heldDrop, "stopped").isEmpty());
+
+    Mume heldDispatch;
+    submitScript(heldDispatch, "script", "sc1", "say one");
+    submitScript(heldDispatch, "action", "sc2", "say two");
+    heldDispatch.flush();
+    heldDispatch.request(R"({"id":"s","action":"shop.sell","items":["helm","sword"]})");
+    heldDispatch.flush();
+    submitScript(heldDispatch, "script", "scBad", "get helm");
+    QCOMPARE(stateOf(heldDispatch, "scBad"), QStringLiteral("waiting: script limit"));
+    QVERIFY(findOp(heldDispatch, "stopped").isEmpty());
+    heldDispatch.line(QStringLiteral("You say 'one'"));
+    heldDispatch.prompt();
+    const QJsonObject stopped = findOp(heldDispatch, "stopped");
+    QCOMPARE(stopped["id"].toString(), QStringLiteral("s"));
+    QCOMPARE(stopped["reason"].toString(), QStringLiteral("player input"));
+    QCOMPARE(stopped["done"].toInt(), 0);
+    QCOMPARE(stopped["unclear"].toInt(), 1);
+    QCOMPARE(stopped["notSent"].toInt(), 1);
+    QCOMPARE(stateOf(heldDispatch, "s#2"), QStringLiteral("dropped: cancelled"));
+    heldDispatch.flush();
+    QCOMPARE(stateOf(heldDispatch, "scBad"), QStringLiteral("sent"));
+    QCOMPARE(heldDispatch.sent.back(), QStringLiteral("get helm"));
+
+    Mume pgImm;
+    pgImm.request(R"({"id":"t","action":"char.trophies"})");
+    pgImm.flush();
+    pgImm.pager(50);
+    QVERIFY(pgImm.commands->pagerOwned());
+    submitScript(pgImm, "script", "sc", "look");
+    QVERIFY(pgImm.sent.size() >= 2);
+    QCOMPARE(pgImm.sent.mid(pgImm.sent.size() - 2), (QStringList{"q", "look"}));
+    QCOMPARE(findOp(pgImm, "stopped")["reason"].toString(), QStringLiteral("player input"));
+
+    Mume pgDelay;
+    pgDelay.requestQuiet(R"({"id":"q","text":"prac"})");
+    pgDelay.flush();
+    submitScript(pgDelay, "script", "sc1", "say one");
+    submitScript(pgDelay, "action", "sc2", "say two");
+    pgDelay.flush();
+    pgDelay.clock += 100;
+    pgDelay.quietPager(50);
+    QVERIFY(pgDelay.commands->pagerOwned());
+    submitScript(pgDelay, "script", "sc3", "look");
+    QCOMPARE(stateOf(pgDelay, "sc3"), QStringLiteral("waiting: script limit"));
+    QVERIFY(!pgDelay.sent.contains(QStringLiteral("q")));
+    QVERIFY(!pgDelay.sent.contains(QStringLiteral("look")));
+    pgDelay.clock += CommandList::STEP_TIMEOUT_MS - 100;
+    pgDelay.commands->expire();
+    QVERIFY(pgDelay.sent.size() >= 2);
+    QCOMPARE(pgDelay.sent.mid(pgDelay.sent.size() - 2), (QStringList{"q", "look"}));
+    QCOMPARE(findOp(pgDelay, "stopped")["reason"].toString(), QStringLiteral("player input"));
+
+    Mume fight;
+    submitScript(fight, "script", "sc1", "say one");
+    submitScript(fight, "action", "sc2", "say two");
+    fight.flush();
+    fight.requestQuiet(R"({"id":"qa","text":"stat","auto":true})");
+    submitScript(fight, "script", "sc3", "say three");
+    QCOMPARE(stateOf(fight, "qa"), QStringLiteral("waiting: earlier command"));
+    QCOMPARE(stateOf(fight, "sc3"), QStringLiteral("waiting: script limit"));
+    fight.observer.observeSentToUserGmcp(
+        GmcpMessage::fromRawBytes(QByteArray{R"(Char.Vitals {"opponent":"an orc"})"}));
+    QCOMPARE(stateOf(fight, "qa"), QStringLiteral("dropped: fight"));
+    QCOMPARE(stateOf(fight, "sc3"), QStringLiteral("waiting: script limit"));
+}
+
 QTEST_MAIN(TestCommandRunner)

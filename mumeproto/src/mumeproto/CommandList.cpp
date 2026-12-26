@@ -31,8 +31,14 @@ const QString g_neverLeft = QStringLiteral("never left");
 const QString g_unknownAnswer = QStringLiteral("unknown answer");
 const QString g_fitsTwo = QStringLiteral("fits two commands");
 const QString g_listFull = QStringLiteral("list full");
+const QString g_scriptLimit = QStringLiteral("script limit");
 const QString g_checkDue = QStringLiteral("due");
 const QString g_checkRunning = QStringLiteral("running");
+
+NODISCARD bool isScriptSender(const QString &sender)
+{
+    return sender == QStringLiteral("script") || sender == QStringLiteral("action");
+}
 
 NODISCARD int64_t steadyNowMs()
 {
@@ -333,9 +339,11 @@ CommandList::Entry CommandList::add(const CommandRequest &request, const QString
     return entry;
 }
 
-void CommandList::turnAway(const CommandRequest &request, const CommandStateEnum state)
+void CommandList::turnAway(const CommandRequest &request,
+                           const CommandStateEnum state,
+                           const QString &reason)
 {
-    change(makeEntry(request), state, g_listFull);
+    change(makeEntry(request), state, reason);
 }
 
 bool CommandList::makeRoom()
@@ -353,7 +361,9 @@ bool CommandList::makeRoom()
     }
     if (it == m_commands.end()) {
         it = std::find_if(m_commands.begin(), m_commands.end(), [](const Entry &entry) {
-            return isHeldEntry(entry) && entry->request.owner != 0 && !entry->traits.costs;
+            return isHeldEntry(entry)
+                   && ((entry->request.owner != 0 && !entry->traits.costs)
+                       || isScriptSender(entry->request.sender));
         });
     }
     if (it == m_commands.end()) {
@@ -391,6 +401,10 @@ void CommandList::submit(const CommandRequest &request)
     if (!isSending()) {
         std::erase_if(m_leaving, [](const Leaving &one) { return one.command == nullptr; });
     }
+    if (isScriptSender(request.sender)) {
+        submitScript(request);
+        return;
+    }
     int number = 0;
     for (const SentCommand &line : splitSentCommands(request.text, 0)) {
         if (line.verb.isEmpty()) {
@@ -404,16 +418,107 @@ void CommandList::submit(const CommandRequest &request)
         }
         const bool room = makeRoom();
         if (!room && request.owner != 0) {
-            turnAway(one, S::DROPPED);
+            turnAway(one, S::DROPPED, g_listFull);
             return;
         }
         m_leaving.push_back(
             Leaving{asItLeaves(line.line), room ? add(one, g_leaving) : nullptr, now()});
         if (!room) {
-            turnAway(one, S::UNCLEAR);
+            turnAway(one, S::UNCLEAR, g_listFull);
         }
     }
     m_send(request.text);
+}
+
+void CommandList::submitScript(const CommandRequest &request)
+{
+    dispatchHeldScripts();
+    int number = 0;
+    for (const SentCommand &line : splitSentCommands(request.text, 0)) {
+        if (line.verb.isEmpty()) {
+            continue;
+        }
+        if (!listing() || !m_endReason.isEmpty()) {
+            return;
+        }
+        ++number;
+        CommandRequest one = request;
+        one.text = line.line;
+        if (number > 1 && !request.id.isEmpty()) {
+            one.id = QStringLiteral("%1#%2").arg(request.id).arg(number);
+        }
+        if (waitingScriptCount() == 0 && inFlightScriptCount() < MAX_SCRIPT_UNANSWERED) {
+            if (m_listener != nullptr) {
+                m_listener->onBeforeSend(one.text);
+            }
+            if (!listing() || !m_endReason.isEmpty()) {
+                turnAway(one, S::DROPPED, m_endReason.isEmpty() ? g_neverLeft : m_endReason);
+                return;
+            }
+            if (!makeRoom()) {
+                turnAway(one, S::DROPPED, g_listFull);
+                continue;
+            }
+            const Entry entry = add(one, g_leaving);
+            m_leaving.push_back(Leaving{asItLeaves(line.line), entry, now()});
+            m_send(line.line);
+            continue;
+        }
+        if (waitingScriptCount() >= MAX_SCRIPT_WAITING) {
+            turnAway(one, S::DROPPED, g_scriptLimit);
+            continue;
+        }
+        if (!makeRoom()) {
+            turnAway(one, S::DROPPED, g_listFull);
+            continue;
+        }
+        std::ignore = add(one, g_scriptLimit);
+    }
+    if (number == 0 && listing() && waitingScriptCount() == 0
+        && inFlightScriptCount() < MAX_SCRIPT_UNANSWERED) {
+        m_send(request.text);
+    }
+}
+
+void CommandList::dispatchHeldScripts()
+{
+    if (m_dispatchingScripts || m_judging || !listing() || !m_endReason.isEmpty()) {
+        return;
+    }
+    struct NODISCARD Guard final
+    {
+        bool &flag;
+        explicit Guard(bool &f)
+            : flag{f}
+        {
+            flag = true;
+        }
+        ~Guard() { flag = false; }
+        DELETE_CTORS_AND_ASSIGN_OPS(Guard);
+    } guard{m_dispatchingScripts};
+
+    while (listing() && m_endReason.isEmpty() && inFlightScriptCount() < MAX_SCRIPT_UNANSWERED) {
+        const auto it = std::find_if(m_commands.begin(), m_commands.end(), [](const Entry &entry) {
+            return isScriptSender(entry->request.sender) && entry->state == S::WAITING
+                   && entry->reason == g_scriptLimit;
+        });
+        if (it == m_commands.end()) {
+            break;
+        }
+        const Entry entry = *it;
+        if (m_listener != nullptr) {
+            m_listener->onBeforeSend(entry->request.text);
+        }
+        if (!listing() || !m_endReason.isEmpty()) {
+            break;
+        }
+        if (entry->state != S::WAITING || entry->reason != g_scriptLimit) {
+            continue;
+        }
+        m_leaving.push_back(Leaving{asItLeaves(entry->request.text), entry, now()});
+        change(entry, S::WAITING, g_leaving);
+        m_send(entry->request.text);
+    }
 }
 
 void CommandList::hold(const CommandRequest &request, const QString &reason)
@@ -421,7 +526,7 @@ void CommandList::hold(const CommandRequest &request, const QString &reason)
     if (makeRoom()) {
         std::ignore = add(request, reason);
     } else {
-        turnAway(request, S::DROPPED);
+        turnAway(request, S::DROPPED, g_listFull);
     }
 }
 
@@ -614,9 +719,37 @@ bool CommandList::hasLeaving() const
               });
 }
 
+size_t CommandList::inFlightScriptCount() const
+{
+    return static_cast<size_t>(std::count_if(m_commands.begin(),
+                                             m_commands.end(),
+                                             [](const Entry &entry) {
+                                                 return isScriptSender(entry->request.sender)
+                                                        && (entry->state == S::SENT
+                                                            || (entry->state == S::WAITING
+                                                                && entry->reason == g_leaving));
+                                             }));
+}
+
+size_t CommandList::waitingScriptCount() const
+{
+    return static_cast<size_t>(std::count_if(m_commands.begin(),
+                                             m_commands.end(),
+                                             [](const Entry &entry) {
+                                                 return isScriptSender(entry->request.sender)
+                                                        && entry->state == S::WAITING
+                                                        && entry->reason == g_scriptLimit;
+                                             }));
+}
+
+bool CommandList::hasHeldScript() const
+{
+    return waitingScriptCount() > 0;
+}
+
 bool CommandList::quietBlocked() const
 {
-    return fightInRoom() || m_waitingFlag || m_bashedFlag
+    return fightInRoom() || m_waitingFlag || m_bashedFlag || hasHeldScript()
            || std::any_of(m_commands.begin(), m_commands.end(), [](const Entry &entry) {
                   return entry->state == S::SENT
                          && entry->request.sender != QStringLiteral("read")
@@ -650,7 +783,7 @@ bool CommandList::fightInRoom() const
 
 bool CommandList::hasUnanswered() const
 {
-    return oldestSent() != nullptr || hasLeaving();
+    return oldestSent() != nullptr || hasLeaving() || hasHeldScript();
 }
 
 bool CommandList::isQuiet() const
@@ -662,7 +795,7 @@ bool CommandList::isQuiet() const
 bool CommandList::settled() const
 {
     const int64_t at = now();
-    if (m_pagerOpen || hasLeaving()) {
+    if (m_pagerOpen || hasLeaving() || hasHeldScript()) {
         return false;
     }
     if (!m_seenActivity || at - m_lastActivityAt >= STEP_TIMEOUT_MS) {
@@ -874,6 +1007,8 @@ void CommandList::onPrompt()
     syncQuiet();
     m_judging = false;
     m_block = AnswerBlock{};
+    dispatchHeldScripts();
+    syncQuiet();
 }
 
 void CommandList::onGmcp(const GmcpMessage &msg)
@@ -1195,6 +1330,7 @@ void CommandList::expire()
             m_listener->onClockRanOut(*entry);
         }
     }
+    dispatchHeldScripts();
     std::erase_if(m_commands, [at](const Entry &entry) {
         return !isCheckActive(entry) && entry->state != S::WAITING && entry->state != S::SENT
                && at - entry->changedAt >= STEP_TIMEOUT_MS && (entry->clockOver || entry->ended);

@@ -337,11 +337,14 @@ void FrontendServer::handleInput(Client &client, const GmcpMessage &msg)
                                             "MMapper.Input.Command needs a 'text' string"));
         return;
     }
-    m_runner.beforePlayerLine(optText.value());
-    m_loginMemory.noteSent(m_publishers.loginPrompt().kind,
-                           optText.value(),
-                           m_publishers.loginPrompt().text);
-    m_commands.submit(playerRequest(*optObj, optText.value()));
+    const CommandRequest request = playerRequest(*optObj, optText.value());
+    if (request.sender != QStringLiteral("script") && request.sender != QStringLiteral("action")) {
+        m_runner.beforePlayerLine(optText.value());
+        m_loginMemory.noteSent(m_publishers.loginPrompt().kind,
+                               optText.value(),
+                               m_publishers.loginPrompt().text);
+    }
+    m_commands.submit(request);
 }
 
 void FrontendServer::handleCommandDrop(Client &client, const GmcpMessage &msg)

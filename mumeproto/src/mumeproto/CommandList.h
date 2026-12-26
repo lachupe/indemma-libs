@@ -87,6 +87,7 @@ public:
     virtual void onFightStarted() {}
     virtual void onTick() {}
     virtual void onCommandEvicted(const ListedCommand &) {}
+    virtual void onBeforeSend(const QString &) {}
     NODISCARD virtual bool onPager(const PagerLine &pager) = 0;
 };
 
@@ -108,6 +109,8 @@ public:
     static constexpr int MAX_ANSWER_CHARS = 1024;
     static constexpr int MAX_ID_CHARS = 128;
     static constexpr size_t MAX_COMMANDS = 512;
+    static constexpr size_t MAX_SCRIPT_UNANSWERED = 2;
+    static constexpr size_t MAX_SCRIPT_WAITING = 10;
 
 private:
     using Entry = std::shared_ptr<ListedCommand>;
@@ -131,6 +134,7 @@ private:
     std::deque<Leaving> m_leaving;
     AnswerBlock m_block;
     bool m_judging = false;
+    bool m_dispatchingScripts = false;
 
     bool m_loginPrompt = false;
     std::optional<int64_t> m_retireAskedAt;
@@ -202,6 +206,9 @@ private:
     NODISCARD bool listing() const;
     NODISCARD bool isSending() const { return m_sending && m_sending(); }
     NODISCARD bool hasLeaving() const;
+    NODISCARD size_t inFlightScriptCount() const;
+    NODISCARD size_t waitingScriptCount() const;
+    NODISCARD bool hasHeldScript() const;
     NODISCARD bool quietBlocked() const;
     NODISCARD bool leftBy(const ListedCommand &command, GameStateEnum state) const;
     NODISCARD Entry find(const QString &id) const;
@@ -209,7 +216,9 @@ private:
     NODISCARD QString freeId(const QString &wanted) const;
     NODISCARD Entry makeEntry(const CommandRequest &request) const;
     NODISCARD Entry add(const CommandRequest &request, const QString &reason);
-    void turnAway(const CommandRequest &request, CommandStateEnum state);
+    void turnAway(const CommandRequest &request, CommandStateEnum state, const QString &reason);
+    void submitScript(const CommandRequest &request);
+    void dispatchHeldScripts();
     void change(const Entry &entry,
                 CommandStateEnum state,
                 const QString &reason,

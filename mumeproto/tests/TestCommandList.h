@@ -62,4 +62,5 @@ private Q_SLOTS:
     static void commandPendingNonOwedTest();
     static void letsDialogContinueTest();
     static void checkStateAndResolveTest();
+    static void scriptAndActionLimitTest();
 };
