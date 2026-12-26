@@ -3,10 +3,12 @@
 
 #include "../src/core/MumeCore.h"
 
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <tuple>
 #include <vector>
 
@@ -603,6 +605,63 @@ void itemOrderingAndExpiryTest()
           "non-timeout disconnect closes cl-1 without timed out text: " + lost);
 }
 
+void step4RulesTest()
+{
+    Game game;
+    game.enter();
+    std::ignore = game.request(
+        "MMapper.Trade.Request",
+        R"({"id":"s","action":"shop.sell","items":["a","b","c","d","e"]})");
+    game.feed("You sell a.\r\n" + PROMPT);
+    game.feed("You sell b.\r\n" + PROMPT);
+    game.clearPackages();
+    game.feed(gmcp(R"(Char.Vitals {"opponent":"an orc"})"));
+    const std::string stopped = game.lastPackageContaining("MMapper.Trade.Operation",
+                                                           R"("status":"stopped")");
+    check(stopped.find(R"("reason":"fight")") != std::string::npos
+              && stopped.find(R"("done":2)") != std::string::npos
+              && stopped.find(R"("unclear":1)") != std::string::npos
+              && stopped.find(R"("notSent":2)") != std::string::npos,
+          "fight stops shop.sell with 2 done, 1 unclear, 2 not sent: " + stopped);
+    check(game.is("s#4", "dropped") && game.says("s#4", "fight") && game.is("s#5", "dropped"),
+          "unsent steps are dropped with fight");
+    game.feed("You sell c.\r\n" + PROMPT);
+    check(game.is("s#3", "done"), "sent step still takes its late answer");
+
+    Game dialog;
+    dialog.enter();
+    std::ignore = dialog.request(
+        "MMapper.Trade.Request",
+        R"({"id":"d","action":"shop.sell","items":["helm","sword"]})");
+    std::ignore = dialog.input("say1", "say wait");
+    dialog.feed("You sell a helm.\r\n" + PROMPT);
+    check(dialog.is("d#2", "waiting") && dialog.says("d#2", "earlier command"),
+          "harmless say lets dialog continue and waits before step 2");
+    dialog.feed("You say 'wait'\r\n" + PROMPT);
+    check(dialog.is("d#2", "sent"), "step 2 releases once say clears");
+
+    Game reads;
+    reads.enter();
+    std::ignore = reads.input("l", "look");
+    reads.feed("A shop.\r\n" + PROMPT);
+    std::ignore = reads.request("MMapper.Input.Quiet", R"({"id":"q-wait","text":"prac"})");
+    check(reads.is("q-wait", "waiting"), "hidden read asked within 500 ms waits");
+    std::this_thread::sleep_for(std::chrono::milliseconds(550));
+    reads.advance(250);
+    check(reads.is("q-wait", "sent"), "hidden read launches automatically after 500 ms");
+    reads.feed("You have 0 practice sessions left.\r\n" + PROMPT);
+
+    reads.clearPackages();
+    std::ignore = reads.request(
+        "MMapper.Input.Quiet",
+        R"({"id":"q-drop","text":"stat","auto":true,"hold":true,"source":"hud"})");
+    check(reads.is("q-drop", "waiting"), "auto read waits for 5 s quiet");
+    std::ignore = reads.request("MMapper.Command.Drop", R"({"id":"q-drop"})");
+    check(reads.is("q-drop", "dropped") && reads.says("q-drop", "taken back")
+              && reads.count("MMapper.Input.Reply", R"("status":"stopped")") == 1,
+          "Command.Drop takes back a waiting queued read");
+}
+
 } // namespace
 
 int main()
@@ -621,6 +680,7 @@ int main()
     considerKeepsTargetTest();
     lookAcrossCombatPromptTest();
     itemOrderingAndExpiryTest();
+    step4RulesTest();
     std::printf("%d of %d checks failed\n", g_failures, g_checks);
     return g_failures == 0 ? 0 : 1;
 }

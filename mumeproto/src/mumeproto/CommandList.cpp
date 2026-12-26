@@ -85,6 +85,39 @@ NODISCARD QString groundName(const G ground)
     return {};
 }
 
+NODISCARD bool flagOf(const QJsonValue &value)
+{
+    if (value.isBool()) {
+        return value.toBool();
+    }
+    if (value.isDouble()) {
+        return value.toDouble() != 0.0;
+    }
+    return false;
+}
+
+NODISCARD bool fightingOf(const QJsonValue &value)
+{
+    if (value.isUndefined() || value.isNull()) {
+        return false;
+    }
+    if (value.isBool()) {
+        return value.toBool();
+    }
+    if (value.isString()) {
+        return !value.toString().trimmed().isEmpty();
+    }
+    if (value.isDouble()) {
+        return value.toDouble() > 0.0;
+    }
+    return true;
+}
+
+NODISCARD bool isHeldEntry(const std::shared_ptr<ListedCommand> &entry)
+{
+    return entry->state == S::WAITING && entry->reason != g_leaving;
+}
+
 } // namespace
 
 GmcpMessage makeCommandState(const ListedCommand &command, const int64_t nowMs)
@@ -194,9 +227,12 @@ CommandList::CommandList(GameObserver &observer,
     m_observer.sig2_gameStateChanged.connect(m_lifetime, [this](const GameStateEnum state) {
         onGameState(state);
     });
+    m_observer.sig2_sentToUserGmcp.connect(m_lifetime,
+                                           [this](const GmcpMessage &msg) { onGmcp(msg); });
     m_observer.sig2_roomPosition.connect(m_lifetime, [this](const RoomPosition &position) {
         if (position.serverId != m_room || position.moved != CommandEnum::LOOK) {
             m_retireAskedAt.reset();
+            m_quietFrom = this->now();
         }
         m_room = position.serverId;
     });
@@ -296,7 +332,7 @@ bool CommandList::makeRoom()
     }
     if (it == m_commands.end()) {
         it = std::find_if(m_commands.begin(), m_commands.end(), [](const Entry &entry) {
-            return entry->reason == g_earlier && entry->request.owner != 0 && !entry->traits.costs;
+            return isHeldEntry(entry) && entry->request.owner != 0 && !entry->traits.costs;
         });
     }
     if (it == m_commands.end()) {
@@ -351,10 +387,10 @@ void CommandList::submit(const CommandRequest &request)
     m_send(request.text);
 }
 
-void CommandList::hold(const CommandRequest &request)
+void CommandList::hold(const CommandRequest &request, const QString &reason)
 {
     if (makeRoom()) {
-        std::ignore = add(request, g_earlier);
+        std::ignore = add(request, reason);
     } else {
         turnAway(request, S::DROPPED);
     }
@@ -363,8 +399,7 @@ void CommandList::hold(const CommandRequest &request)
 void CommandList::release(const uint64_t owner, const int step)
 {
     for (const Entry &entry : m_commands) {
-        if (entry->request.owner != owner || entry->request.step != step
-            || entry->state != S::WAITING || entry->reason != g_earlier) {
+        if (entry->request.owner != owner || entry->request.step != step || !isHeldEntry(entry)) {
             continue;
         }
         const Entry released = entry;
@@ -375,13 +410,27 @@ void CommandList::release(const uint64_t owner, const int step)
     }
 }
 
-void CommandList::dropHeld(const uint64_t owner, const QString &reason)
+int CommandList::dropHeld(const uint64_t owner, const QString &reason)
 {
+    int dropped = 0;
     const std::vector<Entry> all = m_commands;
     for (const Entry &entry : all) {
-        if (entry->request.owner == owner && entry->state == S::WAITING
-            && entry->reason == g_earlier) {
+        if (entry->request.owner == owner && isHeldEntry(entry)) {
             change(entry, S::DROPPED, m_endReason.isEmpty() ? reason : m_endReason);
+            ++dropped;
+        }
+    }
+    return dropped;
+}
+
+void CommandList::setWaitingReason(const uint64_t owner, const int step, const QString &reason)
+{
+    for (const Entry &entry : m_commands) {
+        if (entry->request.owner == owner && entry->request.step == step && isHeldEntry(entry)) {
+            if (entry->reason != reason) {
+                change(entry, S::WAITING, reason);
+            }
+            return;
         }
     }
 }
@@ -407,7 +456,7 @@ CommandList::DropEnum CommandList::drop(const QString &id)
     if (entry == nullptr) {
         return DropEnum::UNKNOWN;
     }
-    if (entry->state != S::WAITING || entry->reason != g_earlier) {
+    if (entry->state != S::WAITING || !isHeldEntry(entry)) {
         return DropEnum::STANDS;
     }
     change(entry, S::DROPPED, QStringLiteral("taken back"));
@@ -482,8 +531,7 @@ CommandPendingEnum CommandList::commandPending(const QString &id) const
     if (entry->isOwedAnAnswer()) {
         return entry->clockOver ? CommandPendingEnum::TIMED_OUT : CommandPendingEnum::PENDING;
     }
-    return entry->clockOver && entry->isListening() ? CommandPendingEnum::TIMED_OUT
-                                                    : CommandPendingEnum::CLOSED;
+    return CommandPendingEnum::CLOSED;
 }
 
 std::vector<GmcpMessage> CommandList::states() const
@@ -501,13 +549,60 @@ std::optional<GmcpMessage> CommandList::stateOf(const QString &id) const
     return entry == nullptr ? std::nullopt : std::optional{makeCommandState(*entry, now())};
 }
 
+bool CommandList::hasLeaving() const
+{
+    const int64_t at = now();
+    return isSending()
+           || std::any_of(m_leaving.begin(), m_leaving.end(), [at](const Leaving &one) {
+                  return at - one.since < STEP_TIMEOUT_MS;
+              });
+}
+
+bool CommandList::quietBlocked() const
+{
+    return fightInRoom() || m_waitingFlag || m_bashedFlag || oldestSent() != nullptr;
+}
+
+void CommandList::syncQuiet()
+{
+    const bool blocked = quietBlocked();
+    if (blocked || m_quietBlocked) {
+        m_quietFrom = now();
+    }
+    m_quietBlocked = blocked;
+}
+
+void CommandList::clearRoomState()
+{
+    m_selfFighting = false;
+    m_waitingFlag = false;
+    m_bashedFlag = false;
+    m_roomFighting.clear();
+    m_quietFrom.reset();
+    m_quietBlocked = false;
+}
+
+bool CommandList::fightInRoom() const
+{
+    return m_selfFighting || !m_roomFighting.empty();
+}
+
+bool CommandList::hasUnanswered() const
+{
+    return oldestSent() != nullptr || hasLeaving();
+}
+
+bool CommandList::isQuiet() const
+{
+    return !fightInRoom() && !m_waitingFlag && !m_bashedFlag && !m_pagerOpen
+           && oldestSent() == nullptr && !hasLeaving()
+           && (!m_quietFrom.has_value() || now() - *m_quietFrom >= QUIET_MS);
+}
+
 bool CommandList::settled() const
 {
     const int64_t at = now();
-    if (m_pagerOpen || isSending()
-        || std::any_of(m_leaving.begin(), m_leaving.end(), [at](const Leaving &one) {
-               return at - one.since < STEP_TIMEOUT_MS;
-           })) {
+    if (m_pagerOpen || hasLeaving()) {
         return false;
     }
     if (!m_seenActivity || at - m_lastActivityAt >= STEP_TIMEOUT_MS) {
@@ -531,6 +626,7 @@ void CommandList::change(const Entry &entry,
     command.reason = reason;
     command.ground = ground;
     command.changedAt = now();
+    syncQuiet();
     m_publish(makeCommandState(command, command.changedAt));
     if (m_listener != nullptr && state != S::WAITING && state != S::SENT) {
         m_listener->onCommandChanged(command);
@@ -636,6 +732,10 @@ QString CommandList::leave(const QString &line)
                       entry);
     entry->sentAt = now();
     entry->clockFrom = now();
+    if (entry->request.sender != QStringLiteral("read")
+        && entry->request.sender != QStringLiteral("core")) {
+        m_quietFrom = entry->sentAt;
+    }
     change(entry, S::SENT, {});
     if (m_listener != nullptr) {
         m_listener->onCommandLeft(*entry);
@@ -711,8 +811,76 @@ void CommandList::onPrompt()
     if (m_listener != nullptr) {
         m_listener->onPrompt();
     }
+    syncQuiet();
     m_judging = false;
     m_block = AnswerBlock{};
+}
+
+void CommandList::onGmcp(const GmcpMessage &msg)
+{
+    if (!msg.isCharVitals() && !msg.isRoomCharsSet() && !msg.isRoomCharsAdd()
+        && !msg.isRoomCharsUpdate() && !msg.isRoomCharsRemove()) {
+        return;
+    }
+    if (!msg.getJson().has_value()) {
+        return;
+    }
+    QJsonParseError error{};
+    const QJsonDocument doc = QJsonDocument::fromJson("[" + msg.getJson()->toQByteArray() + "]",
+                                                      &error);
+    if (error.error != QJsonParseError::NoError || !doc.isArray() || doc.array().size() != 1) {
+        return;
+    }
+    const QJsonValue payload = doc.array().first();
+    const bool wasFighting = fightInRoom();
+
+    if (msg.isCharVitals() && payload.isObject()) {
+        const QJsonObject obj = payload.toObject();
+        if (obj.contains(QStringLiteral("opponent"))) {
+            const QJsonValue opponent = obj.value(QStringLiteral("opponent"));
+            m_selfFighting = opponent.isString() && !opponent.toString().trimmed().isEmpty();
+        }
+        if (obj.contains(QStringLiteral("waiting"))) {
+            m_waitingFlag = flagOf(obj.value(QStringLiteral("waiting")));
+        }
+        if (obj.contains(QStringLiteral("bashed"))) {
+            m_bashedFlag = flagOf(obj.value(QStringLiteral("bashed")));
+        }
+    } else if (msg.isRoomCharsSet() && payload.isArray()) {
+        m_roomFighting.clear();
+        for (const QJsonValue &entry : payload.toArray()) {
+            if (!entry.isObject()) {
+                continue;
+            }
+            const QJsonObject obj = entry.toObject();
+            const QJsonValue id = obj.value(QStringLiteral("id"));
+            if (id.isDouble() && fightingOf(obj.value(QStringLiteral("fighting")))) {
+                m_roomFighting.insert(static_cast<int64_t>(id.toDouble()));
+            }
+        }
+    } else if ((msg.isRoomCharsAdd() || msg.isRoomCharsUpdate()) && payload.isObject()) {
+        const QJsonObject obj = payload.toObject();
+        const QJsonValue id = obj.value(QStringLiteral("id"));
+        if (id.isDouble()) {
+            const int64_t charId = static_cast<int64_t>(id.toDouble());
+            if (obj.contains(QStringLiteral("fighting"))) {
+                if (fightingOf(obj.value(QStringLiteral("fighting")))) {
+                    m_roomFighting.insert(charId);
+                } else {
+                    m_roomFighting.erase(charId);
+                }
+            } else if (msg.isRoomCharsAdd()) {
+                m_roomFighting.erase(charId);
+            }
+        }
+    } else if (msg.isRoomCharsRemove() && payload.isDouble()) {
+        m_roomFighting.erase(static_cast<int64_t>(payload.toDouble()));
+    }
+
+    syncQuiet();
+    if (!wasFighting && fightInRoom() && m_listener != nullptr) {
+        m_listener->onFightStarted();
+    }
 }
 
 void CommandList::judge()
@@ -906,6 +1074,7 @@ void CommandList::onGameState(const GameStateEnum state)
         change(entry, S::DONE, {}, G::STATE);
     }
     m_retireAskedAt.reset();
+    clearRoomState();
     end(QStringLiteral("left the game"));
 }
 
@@ -921,6 +1090,7 @@ void CommandList::resetConnection()
     m_pagerSince.reset();
     m_spinnerTurnedAt.reset();
     m_atPrompt = false;
+    clearRoomState();
 }
 
 void CommandList::pace()
@@ -963,4 +1133,8 @@ void CommandList::expire()
         return entry->state != S::WAITING && entry->state != S::SENT
                && at - entry->changedAt >= STEP_TIMEOUT_MS && (entry->clockOver || entry->ended);
     });
+    syncQuiet();
+    if (m_listener != nullptr) {
+        m_listener->onTick();
+    }
 }

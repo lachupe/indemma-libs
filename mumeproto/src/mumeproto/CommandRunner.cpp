@@ -89,6 +89,9 @@ GmcpMessage makeTradeOperation(const TradeOperationState &state)
     obj["reason"] = state.reason;
     obj["text"] = QJsonArray::fromStringList(state.text);
     obj["unanswered"] = state.unanswered;
+    obj["done"] = state.done;
+    obj["unclear"] = state.unclear;
+    obj["notSent"] = state.notSent;
     const QByteArray json = QJsonDocument{obj}.toJson(QJsonDocument::Compact);
     return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_TRADE_OPERATION,
                        GmcpJson{QString::fromUtf8(json)}};
@@ -320,6 +323,9 @@ void CommandRunner::request(const QJsonObject &payload, const Context &context)
     if (m_commands.pagerOpen()) {
         return refuse(id, action, QStringLiteral("pager open"));
     }
+    if (m_commands.fightInRoom()) {
+        return refuse(id, action, QStringLiteral("fight"));
+    }
 
     start(std::move(op));
 }
@@ -358,25 +364,134 @@ void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &cont
     if (!context.echo || !m_commands.echo()) {
         return refuse("echo off");
     }
-    if (m_op.has_value()) {
-        return refuse("busy");
-    }
-    if (m_commands.pagerOpen()) {
-        return refuse("pager open");
-    }
-    if (!m_commands.settled()) {
-        return refuse("not idle");
+
+    const bool isAuto = payload.value("auto").toBool(false);
+    const bool hold = payload.value("hold").toBool(false);
+    const QString source = payload.value("source").toString().left(CommandList::MAX_ID_CHARS);
+
+    if (isAuto && !hold && m_commands.fightInRoom()) {
+        return refuse("fight");
     }
 
+    const auto existing = std::find_if(m_queuedReads.begin(),
+                                       m_queuedReads.end(),
+                                       [&text](const QueuedRead &read) {
+                                           return read.text == text;
+                                       });
+    if (existing != m_queuedReads.end()) {
+        existing->isAuto = existing->isAuto && isAuto;
+        existing->hold = existing->hold || hold;
+        const uint64_t serial = existing->serial;
+        const bool mergedAuto = existing->isAuto;
+        if (!m_op.has_value() && canStartQuiet(mergedAuto)) {
+            tryStartQueuedRead();
+        } else {
+            m_commands.setWaitingReason(serial, 1, quietWaitReason(mergedAuto));
+        }
+        return refuse("already queued");
+    }
+
+    if (!m_op.has_value()) {
+        tryStartQueuedRead();
+    }
+
+    if (canStartQuiet(isAuto)) {
+        Operation op;
+        op.kind = KindEnum::QUIET;
+        op.state.id = refused.id;
+        op.state.action = text;
+        op.state.step = 1;
+        op.source = source;
+        op.commands << text;
+        op.serial = ++m_serial;
+        m_op.emplace(std::move(op));
+        m_commands.submit(stepRequest(1));
+        return;
+    }
+
+    if (m_queuedReads.size() >= MAX_QUEUED_READS) {
+        return refuse("queue full");
+    }
+
+    QueuedRead read;
+    read.id = refused.id;
+    read.text = text;
+    read.source = source;
+    read.serial = ++m_serial;
+    read.isAuto = isAuto;
+    read.hold = hold;
+    CommandRequest request;
+    request.id = read.id;
+    request.text = read.text;
+    request.sender = QStringLiteral("read");
+    request.source = read.source;
+    request.owner = read.serial;
+    request.step = 1;
+    m_queuedReads.push_back(read);
+    m_commands.hold(request, quietWaitReason(isAuto));
+}
+
+bool CommandRunner::canStartQuiet(const bool isAuto) const
+{
+    if (m_op.has_value()) {
+        return false;
+    }
+    return isAuto ? m_commands.isQuiet() : m_commands.settled();
+}
+
+QString CommandRunner::quietWaitReason(const bool isAuto) const
+{
+    if (isAuto && m_commands.fightInRoom()) {
+        return QStringLiteral("fight");
+    }
+    if (m_op.has_value()) {
+        return QStringLiteral("earlier command");
+    }
+    if (m_commands.pagerOpen()) {
+        return QStringLiteral("pager open");
+    }
+    if (m_commands.hasUnanswered()) {
+        return QStringLiteral("earlier command");
+    }
+    return QStringLiteral("not quiet");
+}
+
+void CommandRunner::tryStartQueuedRead()
+{
+    if (m_op.has_value() || !m_driving || !m_commands.echo()
+        || m_observer.getGameState() != GameStateEnum::PLAYING) {
+        return;
+    }
+    const auto it = std::find_if(m_queuedReads.begin(),
+                                 m_queuedReads.end(),
+                                 [this](const QueuedRead &read) {
+                                     return canStartQuiet(read.isAuto);
+                                 });
+    if (it == m_queuedReads.end()) {
+        updateQueuedReasons();
+        return;
+    }
+    const QueuedRead read = *it;
+    m_queuedReads.erase(it);
     Operation op;
     op.kind = KindEnum::QUIET;
-    op.state.id = refused.id;
-    op.state.action = text;
+    op.state.id = read.id;
+    op.state.action = read.text;
     op.state.step = 1;
-    op.commands << text;
-    op.serial = ++m_serial;
+    op.source = read.source;
+    op.commands << read.text;
+    op.serial = read.serial;
     m_op.emplace(std::move(op));
-    m_commands.submit(stepRequest(1));
+    updateQueuedReasons();
+    m_commands.release(read.serial, 1);
+}
+
+void CommandRunner::updateQueuedReasons()
+{
+    const std::deque<QueuedRead> snapshot = m_queuedReads;
+    for (const QueuedRead &read : snapshot) {
+        m_commands.setWaitingReason(read.serial, 1, quietWaitReason(read.isAuto));
+    }
 }
 
 void CommandRunner::start(Operation op)
@@ -388,6 +503,7 @@ void CommandRunner::start(Operation op)
     op.tally->steps = op.state.steps;
     const uint64_t serial = op.serial;
     m_op.emplace(std::move(op));
+    updateQueuedReasons();
     startStep();
     for (int step = 2; m_op.has_value() && m_op->serial == serial && step <= m_op->state.steps;
          ++step) {
@@ -406,6 +522,7 @@ CommandRequest CommandRunner::stepRequest(const int step) const
     if (op.kind == KindEnum::QUIET) {
         request.id = op.state.id;
         request.sender = QStringLiteral("read");
+        request.source = op.source;
         return request;
     }
     request.id = QStringLiteral("%1#%2").arg(op.state.id).arg(step);
@@ -420,6 +537,8 @@ void CommandRunner::startStep()
     Operation &op = *m_op;
     ++op.state.step;
     op.replying = false;
+    op.stepCounted = false;
+    op.waitingNextStep = false;
     op.stepText.clear();
     op.earlierText.clear();
     op.lastPercent = -1;
@@ -440,11 +559,18 @@ void CommandRunner::startStep()
 void CommandRunner::publishState()
 {
     if (m_op.has_value()) {
+        if (m_op->tally != nullptr) {
+            m_op->state.done = m_op->tally->done;
+            m_op->state.unclear = m_op->tally->unclear;
+        }
         m_publish(makeTradeOperation(m_op->state));
     }
 }
 
-void CommandRunner::finish(const TradeStatusEnum status, const QString &reason, const bool withText)
+void CommandRunner::finish(const TradeStatusEnum status,
+                           const QString &reason,
+                           const bool withText,
+                           const QString &dropReason)
 {
     if (!m_op.has_value()) {
         return;
@@ -470,9 +596,15 @@ void CommandRunner::finish(const TradeStatusEnum status, const QString &reason, 
             m_publish(makeQuietHidden(reply));
         }
         m_publish(makeQuietReply(reply));
+        updateQueuedReasons();
         return;
     }
-    m_commands.dropHeld(op.serial, QStringLiteral("cancelled"));
+    const int notSent = m_commands.dropHeld(op.serial, dropReason);
+    if (op.tally != nullptr) {
+        op.state.done = op.tally->done;
+        op.state.unclear = op.tally->unclear + (op.replying && !op.stepCounted ? 1 : 0);
+        op.state.notSent = notSent;
+    }
     if (op.replying) {
         const QStringList earlier = op.state.unanswered ? op.earlierText : QStringList{};
         op.stepText = (earlier + m_commands.block().allText(MAX_TEXT_LINES, MAX_TEXT_CHARS))
@@ -493,6 +625,7 @@ void CommandRunner::finish(const TradeStatusEnum status, const QString &reason, 
     op.state.reason = reason;
     op.state.text = (withText || reply) ? op.stepText : QStringList{};
     m_publish(makeTradeOperation(op.state));
+    updateQueuedReasons();
 }
 
 void CommandRunner::abort(const QString &reason)
@@ -520,9 +653,19 @@ void CommandRunner::quitPager()
     }
 }
 
-void CommandRunner::beforePlayerLine()
+void CommandRunner::beforePlayerLine(const QString &text)
 {
-    if (!m_op.has_value() || (quiet() && !m_commands.pagerOwned())) {
+    if (!m_op.has_value()) {
+        return;
+    }
+    if (quiet()) {
+        if (m_commands.pagerOwned()) {
+            quitPager();
+            abort(QStringLiteral("player input"));
+        }
+        return;
+    }
+    if (letsDialogContinue(text) && !m_commands.pagerOwned()) {
         return;
     }
     quitPager();
@@ -563,21 +706,24 @@ void CommandRunner::onCommandLeft(const ListedCommand &command)
         return;
     }
     noteSettings(command.request.text);
-    onForeignLine();
+    onForeignLine(command.request.text);
 }
 
 void CommandRunner::onEmptyLineLeft()
 {
-    onForeignLine();
+    onForeignLine(QString{});
 }
 
-void CommandRunner::onForeignLine()
+void CommandRunner::onForeignLine(const QString &text)
 {
     if (!m_op.has_value()) {
         return;
     }
     if (!quiet()) {
-        abort(QStringLiteral("overlapping command"));
+        if (!letsDialogContinue(text) || m_commands.pagerOwned()) {
+            quitPager();
+            abort(QStringLiteral("overlapping command"));
+        }
     } else if (m_op->replying) {
         m_observer.observeQuietCommand(QuietCommandEnum::FOREIGN);
     } else {
@@ -590,8 +736,29 @@ void CommandRunner::onCommandChanged(const ListedCommand &command)
     if (command.request.owner == 0 && command.reason == QStringLiteral("answered the pager")) {
         noteSettings(command.request.text);
     }
+    if (command.state == CommandStateEnum::DROPPED) {
+        const auto queued = std::find_if(m_queuedReads.begin(),
+                                         m_queuedReads.end(),
+                                         [&command](const QueuedRead &read) {
+                                             return read.serial == command.request.owner;
+                                         });
+        if (queued != m_queuedReads.end()) {
+            const QueuedRead dropped = *queued;
+            m_queuedReads.erase(queued);
+            QuietReplyState reply;
+            reply.id = dropped.id;
+            reply.text = dropped.text;
+            reply.status = TradeStatusEnum::STOPPED;
+            reply.reason = command.reason;
+            m_publish(makeQuietReply(reply));
+            return;
+        }
+    }
     if (!m_op.has_value() || command.request.owner != m_op->serial) {
         return;
+    }
+    if (isStep(command)) {
+        m_op->stepCounted = true;
     }
     if (command.state == CommandStateEnum::DROPPED) {
         if (isStep(command) && command.reason == QStringLiteral("never left")) {
@@ -681,6 +848,11 @@ void CommandRunner::nextStep()
 {
     const int steps = m_op->untilLimit ? MAX_PRACTISE : m_op->state.steps;
     if (m_op->state.step < steps) {
+        if (m_commands.hasUnanswered()) {
+            m_op->replying = false;
+            m_op->waitingNextStep = true;
+            return;
+        }
         startStep();
     } else {
         finish(TradeStatusEnum::DONE, QString{}, false);
@@ -766,7 +938,40 @@ void CommandRunner::onPrompt()
                                 .mid(0, MAX_TEXT_LINES);
         m_op->linesAtPager = 0;
     }
+    if (m_op.has_value() && !quiet() && m_op->waitingNextStep && !m_commands.hasUnanswered()) {
+        m_op->waitingNextStep = false;
+        startStep();
+    }
+    tryStartQueuedRead();
     maybeSetViewer();
+}
+
+void CommandRunner::onFightStarted()
+{
+    if (m_op.has_value() && !quiet()) {
+        m_op->state.unanswered = m_op->replying;
+        finish(TradeStatusEnum::STOPPED,
+               QStringLiteral("fight"),
+               true,
+               QStringLiteral("fight"));
+    }
+    const std::deque<QueuedRead> snapshot = m_queuedReads;
+    for (const QueuedRead &read : snapshot) {
+        if (read.isAuto && !read.hold) {
+            m_commands.dropHeld(read.serial, QStringLiteral("fight"));
+        } else if (read.isAuto && read.hold) {
+            m_commands.setWaitingReason(read.serial, 1, QStringLiteral("fight"));
+        }
+    }
+}
+
+void CommandRunner::onTick()
+{
+    if (m_op.has_value() && !quiet() && m_op->waitingNextStep && !m_commands.hasUnanswered()) {
+        m_op->waitingNextStep = false;
+        startStep();
+    }
+    tryStartQueuedRead();
 }
 
 void CommandRunner::maybeSetViewer()

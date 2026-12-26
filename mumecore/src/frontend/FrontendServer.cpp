@@ -337,7 +337,7 @@ void FrontendServer::handleInput(Client &client, const GmcpMessage &msg)
                                             "MMapper.Input.Command needs a 'text' string"));
         return;
     }
-    m_runner.beforePlayerLine();
+    m_runner.beforePlayerLine(optText.value());
     m_loginMemory.noteSent(m_publishers.loginPrompt().kind,
                            optText.value(),
                            m_publishers.loginPrompt().text);

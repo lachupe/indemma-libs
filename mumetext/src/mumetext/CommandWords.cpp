@@ -22,32 +22,49 @@ struct NODISCARD Verb final
     W words;
     bool costs = false;
     bool barePrompt = false;
+    bool dialogSafe = false;
 };
 
-constexpr std::array<Verb, 50> g_verbs{{
+constexpr std::array<Verb, 78> g_verbs{{
+    {"affects", 3, W::NONE, false, false, true},
+    {"ask", 3, W::NONE, false, false, true},
     {"bash", 3, W::NONE, false, true},
+    {"beep", 3, W::NONE, false, false, true},
     {"butcher", 3, W::ITEM},
     {"buy", 2, W::BUY, true},
     {"change", 3, W::NONE, false, true},
     {"close", 2, W::ITEM},
-    {"consider", 3, W::ITEM_REFUSAL},
+    {"consider", 3, W::ITEM_REFUSAL, false, false, true},
     {"cook", 3, W::ITEM_REFUSAL},
     {"dismount", 4, W::NONE, false, true},
     {"draw", 3, W::ITEM_REFUSAL},
     {"drink", 2, W::ITEM},
     {"drop", 3, W::ITEM, true},
     {"eat", 3, W::ITEM},
+    {"emote", 3, W::NONE, false, false, true},
     {"empty", 3, W::ITEM_REFUSAL},
+    {"equipment", 2, W::NONE, false, false, true},
+    {"examine", 3, W::NONE, false, false, true},
+    {"exits", 2, W::NONE, false, false, true},
     {"fill", 2, W::ITEM_REFUSAL},
     {"flee", 1, W::NONE, false, true},
     {"get", 1, W::ITEM},
     {"give", 3, W::ITEM, true},
+    {"group", 3, W::NONE, false, false, true},
+    {"gsay", 2, W::NONE, false, false, true},
+    {"gtell", 2, W::NONE, false, false, true},
+    {"help", 3, W::NONE, false, false, true},
     {"hold", 3, W::ITEM},
+    {"info", 3, W::NONE, false, false, true},
+    {"inventory", 1, W::NONE, false, false, true},
     {"kill", 1, W::NONE, false, true},
     {"light", 3, W::ITEM},
     {"list", 2, W::LIST},
     {"lock", 3, W::ITEM_REFUSAL},
+    {"look", 1, W::NONE, false, false, true},
     {"mend", 3, W::MEND, true},
+    {"narrate", 2, W::NONE, false, false, true},
+    {"news", 3, W::NONE, false, false, true},
     {"offer", 2, W::OFFER},
     {"open", 1, W::ITEM},
     {"pour", 2, W::ITEM_REFUSAL},
@@ -56,25 +73,37 @@ constexpr std::array<Verb, 50> g_verbs{{
     {"put", 1, W::ITEM},
     {"quaff", 3, W::ITEM_REFUSAL},
     {"quit", 4, W::QUIT, true},
-    {"read", 3, W::ITEM_REFUSAL},
+    {"read", 3, W::ITEM_REFUSAL, false, false, true},
     {"recite", 3, W::ITEM_REFUSAL},
     {"remove", 3, W::ITEM},
     {"rent", 3, W::RENT, true},
+    {"reply", 4, W::NONE, false, false, true},
     {"resize", 4, W::RESIZE, true},
     {"roll", 4, W::NONE, false, true},
+    {"say", 3, W::NONE, false, false, true},
     {"scalp", 3, W::ITEM_REFUSAL},
+    {"score", 2, W::NONE, false, false, true},
     {"sell", 2, W::SELL, true},
+    {"shout", 3, W::NONE, false, false, true},
     {"sip", 3, W::ITEM_REFUSAL},
     {"snuff", 4, W::ITEM_REFUSAL},
+    {"stat", 4, W::NONE, false, false, true},
     {"take", 3, W::ITEM},
     {"taste", 2, W::ITEM_REFUSAL},
+    {"tell", 2, W::NONE, false, false, true},
+    {"time", 2, W::NONE, false, false, true},
     {"trophy", 3, W::TROPHIES},
     {"unlock", 2, W::ITEM_REFUSAL},
     {"use", 2, W::ITEM_REFUSAL},
     {"value", 1, W::VALUE},
     {"wear", 3, W::ITEM},
+    {"weather", 4, W::NONE, false, false, true},
+    {"where", 3, W::NONE, false, false, true},
     {"whet", 4, W::ITEM_REFUSAL},
+    {"whisper", 3, W::NONE, false, false, true},
+    {"who", 2, W::NONE, false, false, true},
     {"wield", 2, W::ITEM},
+    {"yell", 2, W::NONE, false, false, true},
 }};
 
 NODISCARD const Verb *findVerb(const QString &verb)
@@ -261,7 +290,7 @@ CommandTraits commandTraitsOf(const QString &command)
         return traits;
     }
     const Verb *const verb = findVerb(sent.verb);
-    if (verb == nullptr) {
+    if (verb == nullptr || (verb->words == W::NONE && !verb->barePrompt)) {
         if (quietAnswerOf(command) != QuietAnswerEnum::TEXT) {
             traits.words = W::READ;
         }
@@ -285,6 +314,28 @@ CommandTraits commandTraitsOf(const QString &command)
         traits.words = W::READ;
     }
     return traits;
+}
+
+bool letsDialogContinue(const QString &command)
+{
+    bool anyLine = false;
+    for (const SentCommand &line : splitSentCommands(command, 0)) {
+        if (line.verb.isEmpty()) {
+            continue;
+        }
+        anyLine = true;
+        if (line.line.contains(QLatin1Char(';'))) {
+            return false;
+        }
+        if (line.verb.startsWith(QLatin1Char('\'')) || line.verb.startsWith(QLatin1Char(':'))) {
+            continue;
+        }
+        const Verb *const verb = findVerb(line.verb);
+        if (verb == nullptr || !verb->dialogSafe) {
+            return false;
+        }
+    }
+    return anyLine;
 }
 
 void AnswerBlock::add(const QString &text, const MudLineMarkEnum mark)

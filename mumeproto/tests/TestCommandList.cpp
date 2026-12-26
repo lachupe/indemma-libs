@@ -1100,4 +1100,310 @@ void TestCommandList::readerLookupTest()
     QVERIFY(commandTraitsOf(QStringLiteral("look North")).textOnly);
 }
 
+void TestCommandList::fightAndQuietClockTest()
+{
+    struct NODISCARD FightListener final : CommandListener
+    {
+        int fights = 0;
+        int ticks = 0;
+        void onCommandLeft(const ListedCommand &) final {}
+        void onEmptyLineLeft() final {}
+        void onCommandChanged(const ListedCommand &) final {}
+        void onClockRanOut(const ListedCommand &) final {}
+        void onEnding(const QString &) final {}
+        void onPrompt() final {}
+        void onFightStarted() final { ++fights; }
+        void onTick() final { ++ticks; }
+        NODISCARD bool onPager(const PagerLine &) final { return false; }
+    };
+
+    const auto gmcp = [](const char *const text) {
+        return GmcpMessage::fromRawBytes(QByteArray{text});
+    };
+
+    Channel mume;
+    FightListener listener;
+    mume.list->setListener(&listener);
+
+    QVERIFY(!mume.list->fightInRoom());
+    QVERIFY(mume.list->isQuiet());
+    QVERIFY(!mume.list->hasUnanswered());
+
+    mume.observer.observeSentToUserGmcp(gmcp(R"(Char.Vitals {"opponent":"an orc"})"));
+    QVERIFY(mume.list->fightInRoom());
+    QVERIFY(!mume.list->isQuiet());
+    QCOMPARE(listener.fights, 1);
+
+    mume.observer.observeSentToUserGmcp(gmcp(R"(Char.Vitals {"hp":90})"));
+    QVERIFY(mume.list->fightInRoom());
+    QCOMPARE(listener.fights, 1);
+
+    mume.observer.observeSentToUserGmcp(gmcp(R"(Char.Vitals {"opponent":"   "})"));
+    QVERIFY(!mume.list->fightInRoom());
+    QVERIFY(!mume.list->isQuiet());
+    mume.wait(CommandList::QUIET_MS - 1);
+    QCOMPARE(listener.ticks, 1);
+    QVERIFY(!mume.list->isQuiet());
+    mume.wait(1);
+    QVERIFY(mume.list->isQuiet());
+
+    mume.observer.observeSentToUserGmcp(gmcp(R"(Char.Vitals {"waiting":true})"));
+    QVERIFY(!mume.list->isQuiet());
+    mume.observer.observeSentToUserGmcp(gmcp(R"(Char.Vitals {"waiting":false})"));
+    mume.wait(CommandList::QUIET_MS - 1);
+    QVERIFY(!mume.list->isQuiet());
+    mume.wait(1);
+    QVERIFY(mume.list->isQuiet());
+
+    mume.observer.observeSentToUserGmcp(gmcp(R"(Char.Vitals {"waiting":2})"));
+    QVERIFY(!mume.list->isQuiet());
+    mume.observer.observeSentToUserGmcp(gmcp(R"(Char.Vitals {"waiting":0})"));
+    mume.wait(CommandList::QUIET_MS);
+    QVERIFY(mume.list->isQuiet());
+
+    mume.observer.observeSentToUserGmcp(gmcp(R"(Char.Vitals {"bashed":1})"));
+    QVERIFY(!mume.list->isQuiet());
+    mume.observer.observeSentToUserGmcp(gmcp(R"(Char.Vitals {"bashed":0})"));
+    mume.wait(CommandList::QUIET_MS - 1);
+    QVERIFY(!mume.list->isQuiet());
+    mume.wait(1);
+    QVERIFY(mume.list->isQuiet());
+
+    mume.observer.observeSentToUserGmcp(
+        gmcp(R"(Room.Chars.Set [{"id":1,"fighting":null},{"id":2,"fighting":false},)"
+             R"({"id":3,"fighting":""},{"id":4,"fighting":0}])"));
+    QVERIFY(!mume.list->fightInRoom());
+    QCOMPARE(listener.fights, 1);
+
+    mume.observer.observeSentToUserGmcp(gmcp(R"(Room.Chars.Add {"id":5,"fighting":7})"));
+    QVERIFY(mume.list->fightInRoom());
+    QCOMPARE(listener.fights, 2);
+    mume.observer.observeSentToUserGmcp(gmcp(R"(Room.Chars.Update {"id":5,"pos":"standing"})"));
+    QVERIFY(mume.list->fightInRoom());
+    mume.observer.observeSentToUserGmcp(gmcp(R"(Room.Chars.Update {"id":5,"fighting":false})"));
+    QVERIFY(!mume.list->fightInRoom());
+
+    mume.observer.observeSentToUserGmcp(gmcp(R"(Room.Chars.Add {"id":6,"fighting":"Bob"})"));
+    QVERIFY(mume.list->fightInRoom());
+    QCOMPARE(listener.fights, 3);
+    mume.observer.observeSentToUserGmcp(gmcp(R"(Room.Chars.Remove 6)"));
+    QVERIFY(!mume.list->fightInRoom());
+
+    mume.observer.observeSentToUserGmcp(gmcp(R"(Room.Chars.Set [{"id":9,"fighting":true}])"));
+    QVERIFY(mume.list->fightInRoom());
+    mume.observer.observeSentToUserGmcp(gmcp(R"(Room.Chars.Set [{"id":9,"fighting":null}])"));
+    QVERIFY(!mume.list->fightInRoom());
+    mume.wait(CommandList::QUIET_MS);
+    QVERIFY(mume.list->isQuiet());
+
+    mume.room(100, CommandEnum::NORTH);
+    QVERIFY(!mume.list->isQuiet());
+    mume.wait(CommandList::QUIET_MS - 1);
+    QVERIFY(!mume.list->isQuiet());
+    mume.wait(1);
+    QVERIFY(mume.list->isQuiet());
+
+    mume.submit("look", "l");
+    QVERIFY(mume.list->hasUnanswered());
+    QVERIFY(!mume.list->isQuiet());
+    mume.flush();
+    QVERIFY(mume.list->hasUnanswered());
+    QVERIFY(!mume.list->isQuiet());
+    mume.line("The Common Room", M::ROOM);
+    mume.prompt();
+    QVERIFY(!mume.list->hasUnanswered());
+    mume.wait(CommandList::QUIET_MS - 1);
+    QVERIFY(!mume.list->isQuiet());
+    mume.wait(1);
+    QVERIFY(mume.list->isQuiet());
+
+    mume.observer.observeSentToUserGmcp(gmcp(R"(Char.Vitals {"opponent":"wolf","bashed":true})"));
+    QVERIFY(mume.list->fightInRoom());
+    mume.observer.observeDisconnected();
+    QVERIFY(!mume.list->fightInRoom());
+    QVERIFY(mume.list->isQuiet());
+
+    mume.observer.observeConnected();
+    mume.observer.observeGameState(GameStateEnum::PLAYING);
+    mume.observer.observeSentToUserGmcp(gmcp(R"(Room.Chars.Add {"id":12,"fighting":3})"));
+    QVERIFY(mume.list->fightInRoom());
+    mume.observer.observeGameState(GameStateEnum::MENU);
+    QVERIFY(!mume.list->fightInRoom());
+    QVERIFY(mume.list->isQuiet());
+
+    mume.list->setListener(nullptr);
+}
+
+void TestCommandList::waitingReadReasonAndDropTest()
+{
+    Channel mume;
+    CommandRequest first;
+    first.text = QStringLiteral("prac");
+    first.id = QStringLiteral("r-1");
+    first.sender = QStringLiteral("read");
+    first.owner = 42;
+    first.step = 1;
+    mume.list->hold(first, QStringLiteral("not quiet"));
+    QCOMPARE(mume.state("r-1"), QStringLiteral("waiting: not quiet"));
+
+    mume.list->setWaitingReason(42, 1, QStringLiteral("fight"));
+    QCOMPARE(mume.state("r-1"), QStringLiteral("waiting: fight"));
+    const size_t published = mume.states.size();
+    mume.list->setWaitingReason(42, 1, QStringLiteral("fight"));
+    QCOMPARE(mume.states.size(), published);
+
+    QCOMPARE(mume.list->drop(QStringLiteral("r-1")), CommandList::DropEnum::TAKEN_BACK);
+    QCOMPARE(mume.state("r-1"), QStringLiteral("dropped: taken back"));
+
+    CommandRequest second;
+    second.text = QStringLiteral("sell helm");
+    second.id = QStringLiteral("s#2");
+    second.sender = QStringLiteral("dialog");
+    second.owner = 77;
+    second.step = 2;
+    mume.list->hold(second, QStringLiteral("earlier command"));
+    CommandRequest third = second;
+    third.text = QStringLiteral("sell sword");
+    third.id = QStringLiteral("s#3");
+    third.step = 3;
+    mume.list->hold(third, QStringLiteral("pager open"));
+    QCOMPARE(mume.list->dropHeld(77, QStringLiteral("fight")), 2);
+    QCOMPARE(mume.list->dropHeld(77, QStringLiteral("fight")), 0);
+    QCOMPARE(mume.state("s#2"), QStringLiteral("dropped: fight"));
+    QCOMPARE(mume.state("s#3"), QStringLiteral("dropped: fight"));
+}
+
+void TestCommandList::commandPendingNonOwedTest()
+{
+    Channel mume;
+    mume.send("give coin bob", "g");
+    mume.line("Ok.");
+    mume.prompt();
+    QCOMPARE(mume.state("g"), QStringLiteral("unclear: unknown answer"));
+    mume.wait(CommandList::STEP_TIMEOUT_MS);
+    QCOMPARE(mume.list->commandPending(QStringLiteral("g")), CommandPendingEnum::CLOSED);
+
+    Channel two;
+    two.send("buy 3", "b1");
+    two.wait(CommandList::STEP_TIMEOUT_MS);
+    two.send("buy 3", "b2");
+    two.line("You now have a helmet.");
+    two.deal(ShopDealKindEnum::BUY);
+    two.prompt();
+    QCOMPARE(two.state("b2"), QStringLiteral("unclear: fits two commands"));
+    QCOMPARE(two.list->commandPending(QStringLiteral("b1")), CommandPendingEnum::TIMED_OUT);
+    two.wait(CommandList::STEP_TIMEOUT_MS);
+    QCOMPARE(two.list->commandPending(QStringLiteral("b2")), CommandPendingEnum::CLOSED);
+}
+
+void TestCommandList::letsDialogContinueTest()
+{
+    for (const char *const ok : {"say hi",
+                                 "'hello",
+                                 "' hello",
+                                 "tell bob hi",
+                                 "te bob hi",
+                                 "narrate ok",
+                                 "na ok",
+                                 "shout help",
+                                 "sho help",
+                                 "yell hey",
+                                 "ye hey",
+                                 "gtell ready",
+                                 "gt ready",
+                                 "gsay ready",
+                                 "gs ready",
+                                 "whisper bob psst",
+                                 "whi bob psst",
+                                 "ask bob where",
+                                 "reply ok",
+                                 "beep bob",
+                                 "bee bob",
+                                 "emote waves",
+                                 "emo waves",
+                                 ":waves",
+                                 ": waves",
+                                 "look",
+                                 "l",
+                                 "l n",
+                                 "examine sword",
+                                 "exa sword",
+                                 "score",
+                                 "sc",
+                                 "stat",
+                                 "info",
+                                 "inf",
+                                 "time",
+                                 "ti",
+                                 "weather",
+                                 "weat",
+                                 "who",
+                                 "wh",
+                                 "where",
+                                 "whe",
+                                 "exits",
+                                 "ex",
+                                 "group",
+                                 "gro",
+                                 "help",
+                                 "hel",
+                                 "affect",
+                                 "affects",
+                                 "aff",
+                                 "equipment",
+                                 "eq",
+                                 "inventory",
+                                 "i",
+                                 "consider orc",
+                                 "con orc",
+                                 "read sign",
+                                 "rea sign",
+                                 "news",
+                                 "new",
+                                 "say hi\nscore\n"}) {
+        QVERIFY2(letsDialogContinue(QString::fromUtf8(ok)), ok);
+    }
+
+    for (const char *const stop : {"n",
+                                   "e",
+                                   "s",
+                                   "w",
+                                   "u",
+                                   "d",
+                                   "north",
+                                   "flee",
+                                   "kill orc",
+                                   "bash orc",
+                                   "cast 'heal'",
+                                   "get sword",
+                                   "drop helm",
+                                   "put coin bag",
+                                   "give coin bob",
+                                   "wear helm",
+                                   "remove helm",
+                                   "buy 3",
+                                   "sell helm",
+                                   "open door",
+                                   "close door",
+                                   "quit",
+                                   "rent",
+                                   "as bob",
+                                   "rep sword",
+                                   "repa sword",
+                                   "em flask",
+                                   "be",
+                                   "sh sword",
+                                   "gr sword",
+                                   "sa",
+                                   "wea helm",
+                                   "whet sword",
+                                   "say hi;flee",
+                                   "say hi\nnorth",
+                                   "",
+                                   "   ",
+                                   "xyzzy"}) {
+        QVERIFY2(!letsDialogContinue(QString::fromUtf8(stop)), stop);
+    }
+}
+
 QTEST_MAIN(TestCommandList)

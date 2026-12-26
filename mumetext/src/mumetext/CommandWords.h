@@ -54,6 +54,8 @@ struct NODISCARD CommandTraits final
 
 NODISCARD CommandTraits commandTraitsOf(const QString &command);
 
+NODISCARD bool letsDialogContinue(const QString &command);
+
 struct NODISCARD AnswerBlock final
 {
     static constexpr size_t MAX_LINES = 2000;
