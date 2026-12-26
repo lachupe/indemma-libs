@@ -33,6 +33,7 @@
 #include "mumetext/ItemLines.h"
 #include "mumetext/LoginLines.h"
 #include "mumetext/RoomContents.h"
+#include "mumetext/TrackLines.h"
 #include "mumetext/RoomDoors.h"
 #include "mumetext/RoomSocial.h"
 #include "mumetext/WeatherLines.h"
@@ -570,10 +571,11 @@ void TestFrontend::sessionStateTest()
     QVERIFY(packages.contains(QStringLiteral("Char.Needs")));
     QVERIFY(packages.contains(QStringLiteral("Char.Affects")));
     QVERIFY(packages.contains(QStringLiteral("Char.Consider")));
+    QVERIFY(packages.contains(QStringLiteral("Char.Track")));
     QVERIFY(packages.contains(QStringLiteral("Comm.Group")));
     QVERIFY(packages.contains(QStringLiteral("Account.Reply.prompt")));
     QVERIFY(packages.contains(QStringLiteral("Room.Social")));
-    QCOMPARE(packages.size(), 8);
+    QCOMPARE(packages.size(), 9);
     QCOMPARE(payloadOf(frontend_messages::makeSessionState(true,
                                                            std::nullopt,
                                                            true,
@@ -2775,6 +2777,47 @@ void TestFrontend::roomSocialTest()
     QVERIFY(!parseSocialLine(QStringLiteral("You agree.")).has_value());
     QVERIFY(!parseSocialLine(QStringLiteral("Bob says, 'Frodo agrees.'")).has_value());
     QVERIFY(!parseSocialLine(QString()).has_value());
+}
+
+void TestFrontend::charTrackTest()
+{
+    QCOMPARE(GmcpMessage::fromRawBytes(QByteArray{"MMapper.Char.Track"}).getType(),
+             GmcpMessageTypeEnum::MMAPPER_CHAR_TRACK);
+
+    TrackEvent room;
+    room.kind = TrackKindEnum::ROOM;
+    room.tracks.push_back(*parseTrackBullet(QStringLiteral(
+        "   - two apparent, bloody tracks of *an Orc* coming from the east done less than 2 hours ago")));
+    QCOMPARE(frontend_messages::makeCharTrack(room).toRawBytes(),
+             QByteArray(R"(MMapper.Char.Track {"kind":"room","tracks":[{"age":"less than 2 hours",)"
+                        R"("bloody":true,"count":2,"dir":"east","enemy":true,"from":true,)"
+                        R"("quality":"apparent","who":"*an Orc*"}]})"));
+
+    TrackEvent none;
+    none.kind = TrackKindEnum::NONE;
+    QCOMPARE(frontend_messages::makeCharTrack(none).toRawBytes(),
+             QByteArray(R"(MMapper.Char.Track {"kind":"none"})"));
+
+    const auto trail = *parseTrackTrail(QStringLiteral(
+        "You see some tracks of a trained horse leading west, done less than 1 hour ago."));
+    QCOMPARE(frontend_messages::makeCharTrack(trail).toRawBytes(),
+             QByteArray(R"(MMapper.Char.Track {"age":"less than 1 hour","bloody":false,)"
+                        R"("dir":"west","enemy":false,"from":false,"kind":"trail","quality":"",)"
+                        R"("who":"a trained horse"})"));
+
+    const auto follow = *parseTrackFollow(QStringLiteral("You FOLLOW the tracks north."));
+    QCOMPARE(frontend_messages::makeCharTrack(follow).toRawBytes(),
+             QByteArray(R"(MMapper.Char.Track {"dir":"north","kind":"follow","pursued":true})"));
+
+    const auto endPlain = *parseTrackEnd(QStringLiteral("Aha, you have found your victim!"));
+    QCOMPARE(frontend_messages::makeCharTrack(endPlain).toRawBytes(),
+             QByteArray(R"(MMapper.Char.Track {"kind":"end","why":"found"})"));
+
+    const auto endWho = *parseTrackEnd(
+        QStringLiteral("Aha, you have found *a Zaugurz Orc* hiding here!"));
+    QCOMPARE(frontend_messages::makeCharTrack(endWho).toRawBytes(),
+             QByteArray(R"(MMapper.Char.Track {"enemy":true,"kind":"end","who":"*a Zaugurz Orc*",)"
+                        R"("why":"found"})"));
 }
 
 void TestFrontend::charNeedsTest()

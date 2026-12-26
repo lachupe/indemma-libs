@@ -135,6 +135,7 @@ MumeXmlParser::MumeXmlParser(MumeClock &mc,
     m_readers.add(m_chunkFrame);
     m_readers.add(m_tradeLines);
     m_readers.add(m_considerReader);
+    m_readers.add(m_trackReader);
     m_readers.add(m_containerTracker);
     m_readers.add(m_doorTracker);
     m_readers.add(m_exitLooks);
@@ -561,6 +562,9 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                 if (const auto consider = m_considerReader.receiveLine(plain)) {
                     m_observer.observeCharConsider(*consider);
                 }
+                if (const auto track = m_trackReader.receiveLine(plain)) {
+                    m_observer.observeCharTrack(*track);
+                }
                 if (const auto need = parseNeedLine(plain)) {
                     m_observer.observeCharNeedLine(*need);
                 }
@@ -771,10 +775,16 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
             if (const auto consider = m_considerReader.receivePrompt()) {
                 m_observer.observeCharConsider(*consider);
             }
+            if (const auto track = m_trackReader.receivePrompt()) {
+                m_observer.observeCharTrack(*track);
+            }
             // The prompt coming back is the only sign the player's own spell went off.
             if (const auto done = m_ownCastTracker.receivePrompt()) {
                 m_observer.observeSentToUserCombat(*done);
             }
+        }
+        if (xml.tag == XmlTagEnum::ROOM) {
+            m_trackReader.receiveRoom();
         }
         const QString roomLines = (xml.tag == XmlTagEnum::ROOM
                                    && m_commonData.roomContents.has_value())

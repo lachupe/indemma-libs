@@ -46,6 +46,10 @@ const Fake g_said[] = {
     {"Goodbye, friend.. Come back soon!", "MMapper.Session.State", R"("game":"quit")"},
     {"You can buy:", "MMapper.Shop.List", ""},
     {"There is no such thing for sale.", "MMapper.Shop.Deal", ""},
+    {"You see some apparent, bloody tracks of *an Orc* leading east, done less than 1 hour ago.",
+     "MMapper.Char.Track",
+     R"("kind":"trail")"},
+    {"Aha, you have found your victim!", "MMapper.Char.Track", R"("kind":"end")"},
 };
 
 void factsTest()

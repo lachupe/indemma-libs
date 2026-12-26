@@ -27,6 +27,7 @@
 #include "mumetext/RoomDoors.h"
 #include "mumetext/RoomEvents.h"
 #include "mumetext/RoomSocial.h"
+#include "mumetext/TrackLines.h"
 #include "mumetext/WeatherLines.h"
 #include "mumetext/XmlElement.h"
 
@@ -235,6 +236,7 @@ NODISCARD GmcpMessage makeCharFollowers(const CharFollowers &followers);
 /// line) and, where the command was seen, `target` (what the player typed after `consider`). An
 /// event: not replayed. See CharConsider.
 NODISCARD GmcpMessage makeCharConsider(const CharConsider &consider);
+NODISCARD GmcpMessage makeCharTrack(const TrackEvent &track);
 
 /// MMapper.Char.Needs -- the character's hunger and thirst as MUME's lines last said them:
 /// `hungry` and `thirsty`, each a boolean, left out until a line spoke of it ("You begin to feel

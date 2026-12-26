@@ -237,6 +237,11 @@
    "replay": "whole"
   },
   {
+   "name": "MMapper.Char.Track",
+   "id": "MMAPPER_CHAR_TRACK",
+   "replay": "event"
+  },
+  {
    "name": "MMapper.Char.Trophies",
    "id": "MMAPPER_CHAR_TROPHIES",
    "replay": "event"

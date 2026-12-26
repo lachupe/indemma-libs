@@ -32,6 +32,7 @@
 #include "mumetext/RoomDoors.h"
 #include "mumetext/RoomEvents.h"
 #include "mumetext/RoomSocial.h"
+#include "mumetext/TrackLines.h"
 #include "mumetext/TradeLines.h"
 #include "mumetext/WatchRoom.h"
 #include "mumetext/WeatherLines.h"
@@ -109,6 +110,7 @@ private:
     ItemCommandTracker m_itemCommands;
     /// The reply to the last `consider` sent, until its verdict comes (MMapper.Char.Consider).
     ConsiderReader m_considerReader;
+    TrackReader m_trackReader;
     /// MUME's replies at shops, guilds and inns and to `trop`. See TradeLinesTracker.
     TradeLinesTracker m_tradeLines;
     /// What the chunk frame reports, passed on to the GameObserver.

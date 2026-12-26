@@ -381,6 +381,58 @@ GmcpMessage makeCharConsider(const CharConsider &consider)
     return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_CHAR_CONSIDER, toGmcpJson(obj)};
 }
 
+GmcpMessage makeCharTrack(const TrackEvent &track)
+{
+    QJsonObject obj;
+    switch (track.kind) {
+    case TrackKindEnum::ROOM: {
+        obj["kind"] = QStringLiteral("room");
+        QJsonArray rows;
+        for (const TrackEntry &entry : track.tracks) {
+            QJsonObject row;
+            row["who"] = entry.who;
+            row["enemy"] = entry.enemy;
+            row["count"] = entry.count;
+            row["quality"] = entry.quality;
+            row["bloody"] = entry.bloody;
+            row["dir"] = entry.dir;
+            row["from"] = entry.from;
+            row["age"] = entry.age;
+            rows.append(row);
+        }
+        obj["tracks"] = rows;
+        break;
+    }
+    case TrackKindEnum::NONE:
+        obj["kind"] = QStringLiteral("none");
+        break;
+    case TrackKindEnum::TRAIL:
+        obj["kind"] = QStringLiteral("trail");
+        obj["who"] = track.who;
+        obj["enemy"] = track.enemy;
+        obj["quality"] = track.quality;
+        obj["bloody"] = track.bloody;
+        obj["dir"] = track.dir;
+        obj["from"] = track.from;
+        obj["age"] = track.age;
+        break;
+    case TrackKindEnum::FOLLOW:
+        obj["kind"] = QStringLiteral("follow");
+        obj["dir"] = track.dir;
+        obj["pursued"] = track.pursued;
+        break;
+    case TrackKindEnum::END:
+        obj["kind"] = QStringLiteral("end");
+        obj["why"] = track.why;
+        if (!track.who.isEmpty()) {
+            obj["who"] = track.who;
+            obj["enemy"] = track.enemy;
+        }
+        break;
+    }
+    return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_CHAR_TRACK, toGmcpJson(obj)};
+}
+
 GmcpMessage makeCharNeeds(const CharNeedsTracker &needs)
 {
     QJsonObject obj;

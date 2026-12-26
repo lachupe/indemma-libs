@@ -773,6 +773,55 @@ void scriptLimitFlowTest()
           "shop.sell completes after held harmful script line is dropped");
 }
 
+void trackFlowTest()
+{
+    Game game;
+    game.enter();
+    std::ignore = game.input("trk-1", "track");
+    game.feed("You carefully examine the ground around you, looking for tracks...\r\n" + PROMPT);
+    check(game.lastPackage("MMapper.Char.Track").empty(),
+          "delayed prompt before You see does not emit or abort track scan");
+    game.feed("You see:\r\n"
+              "   - a clear track of a large earth troll leading north done less than 3 hours\r\n"
+              "     ago\r\n"
+              "You stop searching.\r\n"
+              + PROMPT);
+    check(game.lastPackage("MMapper.Char.Track").find(R"("kind":"room")") != std::string::npos
+              && game.lastPackage("MMapper.Char.Track").find("a large earth troll")
+                     != std::string::npos,
+          "bare track emits room tracks after delayed prompt and wrap: "
+              + game.lastPackage("MMapper.Char.Track"));
+
+    game.clearPackages();
+    game.feed("You see some tracks of *an Orc* leading east, done less than 1 hour ago.\r\n"
+              + PROMPT);
+    check(game.lastPackage("MMapper.Char.Track").find(R"("kind":"trail")") != std::string::npos
+              && game.lastPackage("MMapper.Char.Track").find(R"("enemy":true)")
+                     != std::string::npos,
+          "target track trail emits trail event: " + game.lastPackage("MMapper.Char.Track"));
+
+    game.clearPackages();
+    game.feed("You follow the tracks east.\r\n" + PROMPT);
+    check(game.lastPackage("MMapper.Char.Track").find(R"("dir":"east")") != std::string::npos
+              && game.lastPackage("MMapper.Char.Track").find(R"("pursued":false)")
+                     != std::string::npos,
+          "follow tracks emits non-pursued follow: " + game.lastPackage("MMapper.Char.Track"));
+
+    game.clearPackages();
+    game.feed("You FOLLOW the tracks west.\r\n" + PROMPT);
+    check(game.lastPackage("MMapper.Char.Track").find(R"("dir":"west")") != std::string::npos
+              && game.lastPackage("MMapper.Char.Track").find(R"("pursued":true)")
+                     != std::string::npos,
+          "FOLLOW tracks emits pursued follow: " + game.lastPackage("MMapper.Char.Track"));
+
+    game.clearPackages();
+    game.feed("Aha, you have found your victim!\r\n" + PROMPT);
+    check(game.lastPackage("MMapper.Char.Track").find(R"("kind":"end")") != std::string::npos
+              && game.lastPackage("MMapper.Char.Track").find(R"("why":"found")")
+                     != std::string::npos,
+          "found victim emits end event: " + game.lastPackage("MMapper.Char.Track"));
+}
+
 } // namespace
 
 int main()
@@ -789,6 +838,7 @@ int main()
     retireTest();
     refusedCommandsTest();
     considerKeepsTargetTest();
+    trackFlowTest();
     lookAcrossCombatPromptTest();
     itemOrderingAndExpiryTest();
     step4RulesTest();

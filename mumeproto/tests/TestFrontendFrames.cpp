@@ -20,6 +20,7 @@
 #include "mumetext/RoomContents.h"
 #include "mumetext/RoomEvents.h"
 #include "mumetext/RoomSocial.h"
+#include "mumetext/TrackLines.h"
 #include "mumetext/WeatherLines.h"
 #include "mumetext/XmlElement.h"
 
@@ -195,6 +196,11 @@ void TestFrontendFrames::goldenFramesTest()
     auto consider = *parseConsiderLine(QStringLiteral("You would need some luck!"));
     consider.target = considerTarget(QStringLiteral("con orc"));
     add(frames, frontend_messages::makeCharConsider(consider));
+    TrackEvent track;
+    track.kind = TrackKindEnum::ROOM;
+    track.tracks.push_back(*parseTrackBullet(QStringLiteral(
+        "   - two apparent, bloody tracks of *an Orc* coming from the east done less than 2 hours ago")));
+    add(frames, frontend_messages::makeCharTrack(track));
     CharNeedsTracker needs;
     QVERIFY(needs.receive(*parseNeedLine(QStringLiteral("You begin to feel hungry."))));
     QVERIFY(needs.receive(*parseNeedLine(QStringLiteral("You drink the water."))));
