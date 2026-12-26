@@ -662,6 +662,50 @@ void step4RulesTest()
           "Command.Drop takes back a waiting queued read");
 }
 
+void step5ChecksTest()
+{
+    Game game;
+    game.enter();
+    game.feed("Offensive Bonus: 60%, Dodging Bonus: 62%, Parrying Bonus: 60%.\r\n"
+              "You have 5 gold, 0 silver, and 0 copper coins.\r\n"
+              + PROMPT);
+    game.feed("You are carrying:\r\na brass lantern\r\n\r\n" + PROMPT);
+    game.clearPackages();
+    std::ignore = game.request("MMapper.Trade.Request",
+                               R"({"id":"b","action":"shop.buy","number":3})");
+    game.feed("You can't carry that many items.\r\n" + PROMPT);
+    check(game.is("b#1", "unclear") && game.says("b#1", R"("check":"due")"),
+          "unclear shop.buy schedules a check: " + game.last("b#1"));
+    std::this_thread::sleep_for(std::chrono::milliseconds(5100));
+    game.advance(250);
+    check(game.bytes() == "inventory\r\n", "check sends quiet inventory first");
+    check(game.says("b#1", R"("check":"running")"), "check marks running");
+    game.feed("You are carrying:\r\na brass lantern\r\na helmet\r\n\r\n" + PROMPT);
+    check(game.is("b#1", "done") && game.says("b#1", R"("ground":"state")")
+              && game.says("b#1", R"("check":"confirmed")")
+              && game.says("b#1", R"("done":1)") && game.says("b#1", R"("unclear":0)"),
+          "confirmed purchase settles by state: " + game.last("b#1"));
+    check(game.count("MMapper.Char.Inventory", "helmet") == 1,
+          "check inventory publishes MMapper.Char.Inventory");
+    std::this_thread::sleep_for(std::chrono::milliseconds(550));
+    game.advance(250);
+    check(game.bytes() == "info\r\n", "check also sends quiet info after inventory");
+    game.feed("Offensive Bonus: 60%, Dodging Bonus: 62%, Parrying Bonus: 60%.\r\n"
+              "You have 3 gold, 0 silver, and 0 copper coins.\r\n"
+              + PROMPT);
+    check(game.count("MMapper.Char.Score") == 1, "check info publishes MMapper.Char.Score");
+    check(game.count("MMapper.Input.Reply") == 0, "no spurious Input.Reply for check reads");
+    check(game.is("b#1", "done") && game.says("b#1", R"("check":"confirmed")"),
+          "confirmed state stays intact after info completes");
+
+    game.clearPackages();
+    std::ignore = game.request("MMapper.Input.Command",
+                               R"({"id":"tb","sender":"typed","text":"buy 3"})");
+    game.feed("You can't carry that many items.\r\n" + PROMPT);
+    check(game.is("tb", "unclear") && !game.says("tb", R"("check")"),
+          "typed buy triggers no automatic check: " + game.last("tb"));
+}
+
 } // namespace
 
 int main()
@@ -681,6 +725,7 @@ int main()
     lookAcrossCombatPromptTest();
     itemOrderingAndExpiryTest();
     step4RulesTest();
+    step5ChecksTest();
     std::printf("%d of %d checks failed\n", g_failures, g_checks);
     return g_failures == 0 ? 0 : 1;
 }

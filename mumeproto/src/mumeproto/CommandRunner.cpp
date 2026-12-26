@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 #include <QJsonArray>
@@ -55,6 +56,107 @@ NODISCARD std::optional<int64_t> integerOf(const QJsonValue &value,
         return std::nullopt;
     }
     return static_cast<int64_t>(d);
+}
+
+NODISCARD std::optional<int64_t> totalCopperOf(const CharScore &score)
+{
+    if (score.reply != QStringLiteral("info") || !score.complete
+        || (!score.gold.has_value() && !score.silver.has_value() && !score.copper.has_value())) {
+        return std::nullopt;
+    }
+    constexpr int64_t MAX_COINS = 1'000'000'000'000LL;
+    const int64_t gold = score.gold.value_or(0);
+    const int64_t silver = score.silver.value_or(0);
+    const int64_t copper = score.copper.value_or(0);
+    if (gold < 0 || silver < 0 || copper < 0 || gold > MAX_COINS || silver > MAX_COINS
+        || copper > MAX_COINS) {
+        return std::nullopt;
+    }
+    return gold * 2000 + silver * 100 + copper;
+}
+
+NODISCARD std::pair<int, std::map<QString, int>> inventorySnapshotOf(const ItemBlock &block)
+{
+    int total = 0;
+    std::map<QString, int> items;
+    for (const ListedItem &item : block.items) {
+        const int count = std::max(0, item.count);
+        if (total > std::numeric_limits<int>::max() - count) {
+            total = std::numeric_limits<int>::max();
+        } else {
+            total += count;
+        }
+        if (!item.name.isEmpty()) {
+            int &slot = items[item.name.toLower()];
+            if (slot > std::numeric_limits<int>::max() - count) {
+                slot = std::numeric_limits<int>::max();
+            } else {
+                slot += count;
+            }
+        }
+    }
+    return {total, std::move(items)};
+}
+
+NODISCARD bool inventoryGained(const std::map<QString, int> &before,
+                               const std::map<QString, int> &after)
+{
+    for (const auto &[name, count] : after) {
+        const auto it = before.find(name);
+        if (count > (it == before.end() ? 0 : it->second)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+NODISCARD bool isCheckableSender(const QString &sender)
+{
+    return sender == QStringLiteral("button") || sender == QStringLiteral("dialog");
+}
+
+NODISCARD bool isCheckableWords(const CommandTraits &traits)
+{
+    if (!traits.costs) {
+        return false;
+    }
+    switch (traits.words) {
+    case CommandWordsEnum::BUY:
+    case CommandWordsEnum::SELL:
+    case CommandWordsEnum::MEND:
+    case CommandWordsEnum::RESIZE:
+    case CommandWordsEnum::PRACTISE:
+        return true;
+    case CommandWordsEnum::ITEM:
+        return traits.itemAction == QStringLiteral("give")
+               || traits.itemAction == QStringLiteral("drop");
+    case CommandWordsEnum::NONE:
+    case CommandWordsEnum::LIST:
+    case CommandWordsEnum::VALUE:
+    case CommandWordsEnum::TEACHER:
+    case CommandWordsEnum::OFFER:
+    case CommandWordsEnum::RENT:
+    case CommandWordsEnum::RETIRE:
+    case CommandWordsEnum::QUIT:
+    case CommandWordsEnum::TROPHIES:
+    case CommandWordsEnum::READ:
+    case CommandWordsEnum::ITEM_REFUSAL:
+        break;
+    }
+    return false;
+}
+
+NODISCARD bool isActiveUnclearReason(const QString &reason)
+{
+    return reason == QStringLiteral("no answer") || reason == QStringLiteral("unknown answer")
+           || reason == QStringLiteral("passed over")
+           || reason == QStringLiteral("fits two commands");
+}
+
+NODISCARD bool isMutatingDeal(const ShopDealKindEnum kind)
+{
+    return kind == ShopDealKindEnum::BUY || kind == ShopDealKindEnum::SELL
+           || kind == ShopDealKindEnum::MEND || kind == ShopDealKindEnum::RESIZE;
 }
 
 } // namespace
@@ -139,18 +241,64 @@ CommandRunner::CommandRunner(GameObserver &observer, CommandList &commands, Publ
             m_op->ended = true;
         }
     });
+    m_observer.sig2_charScore.connect(m_lifetime, [this](const CharScore &score) {
+        if (const auto copper = totalCopperOf(score)) {
+            m_lastCopper = copper;
+            if (quiet() && m_op->internal && m_op->replying
+                && m_op->state.action == QStringLiteral("info")) {
+                m_op->checkCopper = copper;
+            }
+        }
+    });
+    m_observer.sig2_itemBlock.connect(m_lifetime, [this](const ItemBlock &block) {
+        if (block.kind == ItemBlockKindEnum::INVENTORY && !block.peek && block.complete) {
+            auto [total, items] = inventorySnapshotOf(block);
+            m_lastInventoryCount = total;
+            m_lastInventory = items;
+            if (quiet() && m_op->internal && m_op->replying
+                && m_op->state.action == QStringLiteral("inventory")) {
+                m_op->checkInventoryCount = total;
+                m_op->checkInventory = std::move(items);
+            }
+        }
+    });
     m_observer.sig2_guildTeacher.connect(m_lifetime, [this](const GuildTeacher &teacher) {
         if (teacher.sessionsLeft.has_value()) {
             m_lastSessionsLeft = teacher.sessionsLeft;
+            if (quiet() && m_op->internal && m_op->replying
+                && m_op->state.action == QStringLiteral("prac")) {
+                m_op->checkSessions = teacher.sessionsLeft;
+            }
         }
     });
     m_observer.sig2_charSkills.connect(m_lifetime, [this](const CharSkills &skills) {
         if (skills.sessionsLeft.has_value()) {
             m_lastSessionsLeft = skills.sessionsLeft;
+            if (quiet() && m_op->internal && m_op->replying
+                && m_op->state.action == QStringLiteral("prac")) {
+                m_op->checkSessions = skills.sessionsLeft;
+            }
+        }
+    });
+    m_observer.sig2_guildPractised.connect(m_lifetime, [this](const GuildPractised &practised) {
+        if (practised.refused.isEmpty()) {
+            m_lastSessionsLeft.reset();
+        }
+    });
+    m_observer.sig2_shopDeal.connect(m_lifetime, [this](const ShopDeal &deal) {
+        if (isMutatingDeal(deal.kind)) {
+            clearPurseAndPackBaselines();
+        }
+    });
+    m_observer.sig2_itemEvent.connect(m_lifetime, [this](const ItemEvent &event) {
+        if (event.action != ItemActionEnum::REFUSED) {
+            clearPurseAndPackBaselines();
         }
     });
     const auto resetConnection = [this]() {
-        m_lastSessionsLeft.reset();
+        clearBaselines();
+        m_capturedBaselines.clear();
+        m_pendingChecks.clear();
         m_viewerClaim.reset();
         m_pretypeSent = false;
         m_pretypeSetByPlayer = false;
@@ -159,7 +307,9 @@ CommandRunner::CommandRunner(GameObserver &observer, CommandList &commands, Publ
     m_observer.sig2_disconnected.connect(m_lifetime, resetConnection);
     m_observer.sig2_gameStateChanged.connect(m_lifetime, [this](const GameStateEnum state) {
         if (!isInGame(state)) {
-            m_lastSessionsLeft.reset();
+            clearBaselines();
+            m_capturedBaselines.clear();
+            m_pendingChecks.clear();
             m_viewerClaim.newLogin();
             m_pretypeSent = false;
         } else if (state != GameStateEnum::PLAYING) {
@@ -393,14 +543,14 @@ void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &cont
         return refuse("fight");
     }
 
-    if (quiet() && m_op->state.action == text) {
+    if (quiet() && !m_op->internal && m_op->state.action == text) {
         return refuse("already queued");
     }
 
     const auto existing = std::find_if(m_queuedReads.begin(),
                                        m_queuedReads.end(),
                                        [&text](const QueuedRead &read) {
-                                           return read.text == text;
+                                           return !read.internal && read.text == text;
                                        });
     if (existing != m_queuedReads.end()) {
         existing->isAuto = existing->isAuto && isAuto;
@@ -435,7 +585,11 @@ void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &cont
         return;
     }
 
-    if (m_queuedReads.size() >= MAX_QUEUED_READS) {
+    const auto userQueued = static_cast<size_t>(
+        std::count_if(m_queuedReads.begin(), m_queuedReads.end(), [](const QueuedRead &read) {
+            return !read.internal;
+        }));
+    if (userQueued >= MAX_QUEUED_READS) {
         return refuse("queue full");
     }
 
@@ -507,7 +661,17 @@ void CommandRunner::tryStartQueuedRead()
     op.source = read.source;
     op.commands << read.text;
     op.serial = read.serial;
+    op.internal = read.internal;
+    op.checkFor = read.checkFor;
     m_op.emplace(std::move(op));
+    if (read.internal) {
+        const auto pendingIt = m_pendingChecks.find(read.checkFor);
+        if (pendingIt != m_pendingChecks.end() && !pendingIt->second.confirmed
+            && !pendingIt->second.started) {
+            pendingIt->second.started = true;
+            m_commands.setCheck(read.checkFor, QStringLiteral("running"));
+        }
+    }
     updateQueuedReasons();
     m_commands.release(read.serial, 1);
 }
@@ -625,7 +789,11 @@ void CommandRunner::finish(const TradeStatusEnum status,
         if (!reply.lines.isEmpty()) {
             m_publish(makeQuietHidden(reply));
         }
-        m_publish(makeQuietReply(reply));
+        if (op.internal) {
+            evaluateCheckRead(op, status);
+        } else {
+            m_publish(makeQuietReply(reply));
+        }
         updateQueuedReasons();
         return;
     }
@@ -644,6 +812,9 @@ void CommandRunner::finish(const TradeStatusEnum status,
     const bool reply = op.kind == KindEnum::SHOP_VALUE || op.kind == KindEnum::SHOP_MEND
                        || op.kind == KindEnum::SHOP_RESIZE;
     if (reply && status == TradeStatusEnum::DONE) {
+        if (op.kind == KindEnum::SHOP_MEND || op.kind == KindEnum::SHOP_RESIZE) {
+            clearPurseAndPackBaselines();
+        }
         ShopDeal deal = readKeeperReply(op.kind == KindEnum::SHOP_VALUE  ? ShopDealKindEnum::VALUE
                                         : op.kind == KindEnum::SHOP_MEND ? ShopDealKindEnum::MEND
                                                                          : ShopDealKindEnum::RESIZE,
@@ -720,6 +891,7 @@ void CommandRunner::noteSettings(const QString &line)
 
 void CommandRunner::onCommandLeft(const ListedCommand &command)
 {
+    captureBaseline(command);
     if (isStep(command)) {
         m_op->replying = true;
         if (!quiet()) {
@@ -776,6 +948,10 @@ void CommandRunner::onCommandChanged(const ListedCommand &command)
         if (queued != m_queuedReads.end()) {
             const QueuedRead dropped = *queued;
             m_queuedReads.erase(queued);
+            if (dropped.internal) {
+                finishCheckRead(dropped.checkFor, false, true);
+                return;
+            }
             QuietReplyState reply;
             reply.id = dropped.id;
             reply.text = dropped.text;
@@ -784,6 +960,17 @@ void CommandRunner::onCommandChanged(const ListedCommand &command)
             m_publish(makeQuietReply(reply));
             return;
         }
+    }
+    if (command.state == CommandStateEnum::DONE || command.state == CommandStateEnum::REFUSED
+        || command.state == CommandStateEnum::DROPPED) {
+        m_capturedBaselines.erase(command.request.id);
+        const auto pendingIt = m_pendingChecks.find(command.request.id);
+        if (pendingIt != m_pendingChecks.end()
+            && !(pendingIt->second.confirmed && command.ground == CommandGroundEnum::STATE)) {
+            cancelPendingCheck(command.request.id);
+        }
+    } else if (command.state == CommandStateEnum::UNCLEAR) {
+        maybeScheduleCheck(command);
     }
     if (!m_op.has_value() || command.request.owner != m_op->serial) {
         return;
@@ -908,7 +1095,216 @@ void CommandRunner::onClockRanOut(const ListedCommand &command)
 
 void CommandRunner::onEnding(const QString &reason)
 {
+    m_pendingChecks.clear();
+    m_capturedBaselines.clear();
+    clearBaselines();
+    const std::deque<QueuedRead> snapshot = m_queuedReads;
+    for (const QueuedRead &read : snapshot) {
+        if (read.internal) {
+            m_commands.dropHeld(read.serial, reason);
+        }
+    }
     abort(reason);
+}
+
+void CommandRunner::clearBaselines()
+{
+    clearPurseAndPackBaselines();
+    m_lastSessionsLeft.reset();
+}
+
+void CommandRunner::clearPurseAndPackBaselines()
+{
+    m_lastCopper.reset();
+    m_lastInventoryCount.reset();
+    m_lastInventory.clear();
+}
+
+void CommandRunner::captureBaseline(const ListedCommand &command)
+{
+    if (!isCheckableWords(command.traits) || !isCheckableSender(command.request.sender)) {
+        return;
+    }
+    m_capturedBaselines[command.request.id] = CheckBaseline{m_lastCopper,
+                                                            m_lastInventoryCount,
+                                                            m_lastInventory,
+                                                            m_lastSessionsLeft};
+}
+
+void CommandRunner::maybeScheduleCheck(const ListedCommand &command)
+{
+    if (!isCheckableWords(command.traits) || !isCheckableSender(command.request.sender)
+        || command.ended || !isActiveUnclearReason(command.reason) || !command.check.isEmpty()
+        || m_pendingChecks.find(command.request.id) != m_pendingChecks.end()) {
+        return;
+    }
+    CheckBaseline baseline;
+    if (const auto it = m_capturedBaselines.find(command.request.id);
+        it != m_capturedBaselines.end()) {
+        baseline = std::move(it->second);
+        m_capturedBaselines.erase(it);
+    }
+    QStringList reads;
+    switch (command.traits.words) {
+    case CommandWordsEnum::BUY:
+    case CommandWordsEnum::SELL:
+        if (baseline.inventoryCount.has_value()) {
+            reads << QStringLiteral("inventory");
+        }
+        if (baseline.copper.has_value()) {
+            reads << QStringLiteral("info");
+        }
+        break;
+    case CommandWordsEnum::MEND:
+    case CommandWordsEnum::RESIZE:
+        if (baseline.copper.has_value()) {
+            reads << QStringLiteral("info");
+        }
+        break;
+    case CommandWordsEnum::PRACTISE:
+        if (baseline.sessionsLeft.has_value()) {
+            reads << QStringLiteral("prac");
+        }
+        break;
+    case CommandWordsEnum::ITEM:
+        if (baseline.inventoryCount.has_value()) {
+            reads << QStringLiteral("inventory");
+        }
+        break;
+    case CommandWordsEnum::NONE:
+    case CommandWordsEnum::LIST:
+    case CommandWordsEnum::VALUE:
+    case CommandWordsEnum::TEACHER:
+    case CommandWordsEnum::OFFER:
+    case CommandWordsEnum::RENT:
+    case CommandWordsEnum::RETIRE:
+    case CommandWordsEnum::QUIT:
+    case CommandWordsEnum::TROPHIES:
+    case CommandWordsEnum::READ:
+    case CommandWordsEnum::ITEM_REFUSAL:
+        break;
+    }
+    if (reads.isEmpty()) {
+        m_commands.setCheck(command.request.id, QStringLiteral("no baseline"));
+        return;
+    }
+    PendingCheck pending;
+    pending.words = command.traits.words;
+    pending.before = std::move(baseline);
+    pending.remaining = static_cast<int>(reads.size());
+    m_pendingChecks.emplace(command.request.id, std::move(pending));
+    m_commands.setCheck(command.request.id, QStringLiteral("due"));
+    for (const QString &read : reads) {
+        enqueueCheckRead(command.request.id, read);
+    }
+}
+
+void CommandRunner::enqueueCheckRead(const QString &commandId, const QString &text)
+{
+    QueuedRead read;
+    read.serial = ++m_serial;
+    read.id = QStringLiteral("check-%1").arg(read.serial);
+    read.text = text;
+    read.source = QStringLiteral("check");
+    read.isAuto = true;
+    read.hold = true;
+    read.internal = true;
+    read.checkFor = commandId;
+    CommandRequest request;
+    request.id = read.id;
+    request.text = read.text;
+    request.sender = QStringLiteral("read");
+    request.source = read.source;
+    request.owner = read.serial;
+    request.step = 1;
+    m_queuedReads.push_back(read);
+    m_commands.hold(request, quietWaitReason(true));
+}
+
+void CommandRunner::cancelPendingCheck(const QString &commandId)
+{
+    m_pendingChecks.erase(commandId);
+    std::vector<uint64_t> serials;
+    for (const QueuedRead &read : m_queuedReads) {
+        if (read.internal && read.checkFor == commandId) {
+            serials.push_back(read.serial);
+        }
+    }
+    for (const uint64_t serial : serials) {
+        m_commands.dropHeld(serial, QStringLiteral("cancelled"));
+    }
+}
+
+void CommandRunner::finishCheckRead(const QString &commandId,
+                                    const bool confirmed,
+                                    const bool inconclusive)
+{
+    const auto it = m_pendingChecks.find(commandId);
+    if (it == m_pendingChecks.end()) {
+        return;
+    }
+    PendingCheck &pending = it->second;
+    pending.remaining = std::max(0, pending.remaining - 1);
+    if (confirmed && !pending.confirmed) {
+        pending.confirmed = true;
+        std::ignore = m_commands.resolveByState(commandId, QStringLiteral("confirmed"));
+    } else if (inconclusive) {
+        pending.inconclusive = true;
+    }
+    if (pending.remaining == 0) {
+        const bool wasConfirmed = pending.confirmed;
+        const bool wasInconclusive = pending.inconclusive;
+        m_pendingChecks.erase(it);
+        if (!wasConfirmed) {
+            m_commands.setCheck(commandId,
+                                wasInconclusive ? QStringLiteral("inconclusive")
+                                                : QStringLiteral("unchanged"));
+        }
+    }
+}
+
+void CommandRunner::evaluateCheckRead(const Operation &op, const TradeStatusEnum status)
+{
+    const auto it = m_pendingChecks.find(op.checkFor);
+    if (it == m_pendingChecks.end()) {
+        return;
+    }
+    const PendingCheck &pending = it->second;
+    if (status != TradeStatusEnum::DONE || op.truncated) {
+        finishCheckRead(op.checkFor, false, true);
+        return;
+    }
+    const QString &text = op.commands.front();
+    bool confirmed = false;
+    bool inconclusive = false;
+    if (text == QStringLiteral("inventory")) {
+        if (!op.checkInventoryCount.has_value() || !pending.before.inventoryCount.has_value()) {
+            inconclusive = true;
+        } else if (pending.words == CommandWordsEnum::BUY) {
+            confirmed = *op.checkInventoryCount > *pending.before.inventoryCount
+                        || inventoryGained(pending.before.inventory, op.checkInventory);
+        } else if (pending.words == CommandWordsEnum::SELL
+                   || pending.words == CommandWordsEnum::ITEM) {
+            confirmed = *op.checkInventoryCount < *pending.before.inventoryCount;
+        }
+    } else if (text == QStringLiteral("info")) {
+        if (!op.checkCopper.has_value() || !pending.before.copper.has_value()) {
+            inconclusive = true;
+        } else if (pending.words == CommandWordsEnum::SELL) {
+            confirmed = *op.checkCopper > *pending.before.copper;
+        } else if (pending.words == CommandWordsEnum::BUY
+                   || pending.words == CommandWordsEnum::MEND
+                   || pending.words == CommandWordsEnum::RESIZE) {
+            confirmed = *op.checkCopper < *pending.before.copper;
+        }
+    } else if (text == QStringLiteral("prac")) {
+        if (!op.checkSessions.has_value() || !pending.before.sessionsLeft.has_value()) {
+            inconclusive = true;
+        } else if (pending.words == CommandWordsEnum::PRACTISE) {
+            confirmed = *op.checkSessions < *pending.before.sessionsLeft;
+        }
+    }
+    finishCheckRead(op.checkFor, confirmed, inconclusive);
 }
 
 void CommandRunner::onQuietLine(const QString &raw)

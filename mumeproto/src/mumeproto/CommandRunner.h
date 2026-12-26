@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 
@@ -135,6 +136,13 @@ private:
         int pages = 0;
         size_t linesAtPager = 0;
         size_t pageHeight = 0;
+
+        bool internal = false;
+        QString checkFor;
+        std::optional<int64_t> checkCopper;
+        std::optional<int> checkInventoryCount;
+        std::map<QString, int> checkInventory;
+        std::optional<int64_t> checkSessions;
     };
     struct NODISCARD QueuedRead final
     {
@@ -144,6 +152,24 @@ private:
         uint64_t serial = 0;
         bool isAuto = false;
         bool hold = false;
+        bool internal = false;
+        QString checkFor;
+    };
+    struct NODISCARD CheckBaseline final
+    {
+        std::optional<int64_t> copper;
+        std::optional<int> inventoryCount;
+        std::map<QString, int> inventory;
+        std::optional<int64_t> sessionsLeft;
+    };
+    struct NODISCARD PendingCheck final
+    {
+        CommandWordsEnum words = CommandWordsEnum::NONE;
+        CheckBaseline before;
+        int remaining = 0;
+        bool confirmed = false;
+        bool inconclusive = false;
+        bool started = false;
     };
 
 private:
@@ -156,7 +182,12 @@ private:
     std::deque<QueuedRead> m_queuedReads;
     uint64_t m_serial = 0;
     bool m_driving = false;
+    std::optional<int64_t> m_lastCopper;
+    std::optional<int> m_lastInventoryCount;
+    std::map<QString, int> m_lastInventory;
     std::optional<int64_t> m_lastSessionsLeft;
+    std::map<QString, CheckBaseline> m_capturedBaselines;
+    std::map<QString, PendingCheck> m_pendingChecks;
 
     ViewerClaim m_viewerClaim;
     bool m_pretypeSent = false;
@@ -215,6 +246,14 @@ private:
     void onPractised();
     void onQuietLine(const QString &line);
     void noteSettings(const QString &line);
+    void clearBaselines();
+    void clearPurseAndPackBaselines();
+    void captureBaseline(const ListedCommand &command);
+    void maybeScheduleCheck(const ListedCommand &command);
+    void enqueueCheckRead(const QString &commandId, const QString &text);
+    void cancelPendingCheck(const QString &commandId);
+    void evaluateCheckRead(const Operation &op, TradeStatusEnum status);
+    void finishCheckRead(const QString &commandId, bool confirmed, bool inconclusive);
     NODISCARD bool quiet() const { return m_op.has_value() && m_op->kind == KindEnum::QUIET; }
     void maybeSetViewer();
 };

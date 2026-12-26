@@ -73,4 +73,5 @@ private Q_SLOTS:
     static void dialogHarmlessAndHarmfulTest();
     static void fightStopsDialogTest();
     static void queuedReadsRulesTest();
+    static void unclearCostlyCheckTest();
 };

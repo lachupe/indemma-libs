@@ -88,7 +88,13 @@ void FrontendPublishers::registerPublishers()
     bindPublisher(o.sig2_roomSocial, makeRoomSocial);
     bindPublisher(o.sig2_exitLook, makeRoomLook);
     bindPublisher(o.sig2_shopList, makeShopList);
-    bindPublisher(o.sig2_shopDeal, makeShopDeal);
+    o.sig2_shopDeal.connect(m_lifetime, [this](const ShopDeal &deal) {
+        if (deal.kind == ShopDealKindEnum::BUY || deal.kind == ShopDealKindEnum::SELL
+            || deal.kind == ShopDealKindEnum::MEND || deal.kind == ShopDealKindEnum::RESIZE) {
+            m_replay.clear(ReplayScopeEnum::ITEMS);
+        }
+        m_target.publish(makeShopDeal(deal));
+    });
     bindPublisher(o.sig2_guildTeacher, makeGuildTeacher);
     bindPublisher(o.sig2_guildPractised, makeGuildPractised);
     bindPublisher(o.sig2_innOffer, makeInnOffer);

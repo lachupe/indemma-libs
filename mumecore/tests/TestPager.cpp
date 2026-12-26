@@ -156,6 +156,49 @@ void replayTest()
     check(cut.has("MMapper.Char.Score", "depression")
               && !cut.has("MMapper.Char.Score", R"("complete")"),
           "until a whole one comes");
+
+    Game shop;
+    shop.type("inventory");
+    shop.feed("You are carrying:\r\na brass lantern\r\n\r\n" + PROMPT);
+    shop.attach();
+    check(shop.count("MMapper.Char.Inventory", "brass lantern") == 1,
+          "a late client gets inventory before any deal");
+    std::ignore = shop.request("MMapper.Trade.Request",
+                               R"({"id":"v","action":"shop.value","item":"lantern"})");
+    shop.feed("<tell>An armourer tells you 'I'd give you two silver for that.'</tell>\r\n"
+              + PROMPT);
+    shop.attach();
+    check(shop.count("MMapper.Char.Inventory", "brass lantern") == 1,
+          "a value quote does not clear inventory replay");
+    shop.type("buy 999");
+    shop.feed("There is no such thing for sale.\r\n" + PROMPT);
+    shop.attach();
+    check(shop.count("MMapper.Char.Inventory", "brass lantern") == 1,
+          "a refused miss does not clear inventory replay");
+    shop.type("buy 1");
+    shop.feed("<tell>An armourer tells you 'Sorry, we are closed.'</tell>\r\n" + PROMPT);
+    shop.attach();
+    check(shop.count("MMapper.Char.Inventory", "brass lantern") == 1,
+          "a refused closed deal does not clear inventory replay");
+    shop.type("buy 1");
+    shop.feed("<tell>An armourer tells you 'That will be 2 gold.'</tell>\r\n"
+              "You now have a helmet.\r\n"
+              + PROMPT);
+    shop.attach();
+    check(shop.count("MMapper.Char.Inventory") == 0,
+          "a buy deal clears inventory replay for a late client");
+    shop.type("inventory");
+    shop.feed("You are carrying:\r\na brass lantern\r\na helmet\r\n\r\n" + PROMPT);
+    shop.attach();
+    check(shop.count("MMapper.Char.Inventory", "helmet") == 1,
+          "a fresh inventory after buy is replayed again");
+    shop.type("sell helmet");
+    shop.feed("<tell>An armourer tells you 'Here you have 1 gold for that.'</tell>\r\n"
+              "You sell a helmet.\r\n"
+              + PROMPT);
+    shop.attach();
+    check(shop.count("MMapper.Char.Inventory") == 0,
+          "a sell deal clears inventory replay for a late client");
 }
 
 void statTest()
@@ -478,6 +521,23 @@ void quietItemsTest()
     check(!stat.has("MMapper.Terminal.Output", "shield")
               && stat.has("MMapper.Input.Reply", "strength"),
           "and so does a hidden stat");
+
+    const std::string invHead = "You are carrying:\r\na brass lantern\r\na loaf of bread\r\n";
+    const std::string invRest = "a small pouch\r\n";
+    Game inv;
+    check(!inv.request("MMapper.Input.Quiet", R"({"id":"i","text":"inventory"})").empty(),
+          "the game may read inventory on its own");
+    inv.clear();
+    inv.feed(invHead + "\r\n" + PAGER);
+    inv.feed("\r\n" + invRest + "\r\n" + PROMPT);
+    check(!inv.has("MMapper.Terminal.Output", "small pouch")
+              && !inv.has("MMapper.Terminal.Output", "Return: continue"),
+          "a hidden inventory over a pager stays hidden");
+    check(inv.has("MMapper.Input.Reply", "small pouch")
+              && inv.count("MMapper.Char.Inventory") == 1
+              && inv.has("MMapper.Char.Inventory", "brass lantern")
+              && inv.has("MMapper.Char.Inventory", "small pouch"),
+          "and is answered and published whole");
 }
 
 void peekShownAgainTest()

@@ -61,4 +61,5 @@ private Q_SLOTS:
     static void waitingReadReasonAndDropTest();
     static void commandPendingNonOwedTest();
     static void letsDialogContinueTest();
+    static void checkStateAndResolveTest();
 };

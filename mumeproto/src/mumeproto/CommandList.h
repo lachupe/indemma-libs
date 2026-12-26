@@ -65,6 +65,7 @@ struct NODISCARD ListedCommand final
     int64_t clockFrom = 0;
     bool clockOver = false;
     bool ended = false;
+    QString check;
 
     NODISCARD bool isOpen() const { return state == CommandStateEnum::SENT || isListening(); }
     NODISCARD bool isListening() const { return state == CommandStateEnum::UNCLEAR && !ended; }
@@ -173,6 +174,8 @@ public:
     void setWaitingReason(uint64_t owner, int step, const QString &reason);
     void answerPager(const QString &text);
     void restartClock(uint64_t owner, int step);
+    void setCheck(const QString &id, const QString &check);
+    NODISCARD bool resolveByState(const QString &id, const QString &check);
     NODISCARD DropEnum drop(const QString &id);
     void end(const QString &reason);
     void expire();

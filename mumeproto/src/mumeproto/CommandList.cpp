@@ -31,6 +31,8 @@ const QString g_neverLeft = QStringLiteral("never left");
 const QString g_unknownAnswer = QStringLiteral("unknown answer");
 const QString g_fitsTwo = QStringLiteral("fits two commands");
 const QString g_listFull = QStringLiteral("list full");
+const QString g_checkDue = QStringLiteral("due");
+const QString g_checkRunning = QStringLiteral("running");
 
 NODISCARD int64_t steadyNowMs()
 {
@@ -154,6 +156,9 @@ GmcpMessage makeCommandState(const ListedCommand &command, const int64_t nowMs)
     }
     if (command.answeredAt.has_value()) {
         obj["answeredMs"] = static_cast<qint64>(*command.answeredAt - command.askedAt);
+    }
+    if (!command.check.isEmpty()) {
+        obj["check"] = command.check;
     }
     if (request.operation != nullptr) {
         QJsonObject operation;
@@ -458,6 +463,33 @@ void CommandList::restartClock(const uint64_t owner, const int step)
             entry->clockFrom = now();
         }
     }
+}
+
+void CommandList::setCheck(const QString &id, const QString &check)
+{
+    const Entry entry = find(id);
+    if (entry == nullptr || entry->check == check) {
+        return;
+    }
+    const int64_t at = now();
+    const bool wasActive = entry->check == g_checkDue || entry->check == g_checkRunning;
+    const bool isActive = check == g_checkDue || check == g_checkRunning;
+    entry->check = check;
+    if (wasActive && !isActive) {
+        entry->changedAt = at;
+    }
+    m_publish(makeCommandState(*entry, at));
+}
+
+bool CommandList::resolveByState(const QString &id, const QString &check)
+{
+    const Entry entry = find(id);
+    if (entry == nullptr || entry->state != S::UNCLEAR || entry->ended) {
+        return false;
+    }
+    entry->check = check;
+    change(entry, S::DONE, {}, G::STATE);
+    return true;
 }
 
 CommandList::DropEnum CommandList::drop(const QString &id)
@@ -1150,7 +1182,10 @@ void CommandList::expire()
         }
     }
     std::erase_if(m_commands, [at](const Entry &entry) {
-        return entry->state != S::WAITING && entry->state != S::SENT
+        const bool checkActive = !entry->ended && entry->state == S::UNCLEAR
+                                 && (entry->check == g_checkDue
+                                     || entry->check == g_checkRunning);
+        return !checkActive && entry->state != S::WAITING && entry->state != S::SENT
                && at - entry->changedAt >= STEP_TIMEOUT_MS && (entry->clockOver || entry->ended);
     });
     syncQuiet();

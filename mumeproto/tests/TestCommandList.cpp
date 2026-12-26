@@ -1432,4 +1432,85 @@ void TestCommandList::letsDialogContinueTest()
     }
 }
 
+void TestCommandList::checkStateAndResolveTest()
+{
+    Channel mume;
+    CommandRequest step;
+    step.text = QStringLiteral("buy 3");
+    step.id = QStringLiteral("b#1");
+    step.sender = QStringLiteral("dialog");
+    step.source = QStringLiteral("shop");
+    step.operation = std::make_shared<CommandOperation>();
+    step.operation->id = QStringLiteral("b");
+    step.operation->action = QStringLiteral("shop.buy");
+    step.operation->steps = 1;
+    step.owner = 5;
+    step.step = 1;
+    mume.list->hold(step);
+    mume.list->release(5, 1);
+    mume.flush();
+    QVERIFY(!mume.last("b#1").contains("check"));
+    mume.wait(CommandList::STEP_TIMEOUT_MS);
+    QCOMPARE(mume.state("b#1"), QStringLiteral("unclear: no answer"));
+    QCOMPARE(mume.list->commandPending(QStringLiteral("b#1")), CommandPendingEnum::TIMED_OUT);
+
+    mume.list->setCheck(QStringLiteral("b#1"), QStringLiteral("due"));
+    QCOMPARE(mume.last("b#1")["check"].toString(), QStringLiteral("due"));
+    QCOMPARE(mume.list->commandPending(QStringLiteral("b#1")), CommandPendingEnum::TIMED_OUT);
+    const size_t published = mume.states.size();
+    mume.list->setCheck(QStringLiteral("b#1"), QStringLiteral("due"));
+    QCOMPARE(mume.states.size(), published);
+
+    mume.wait(CommandList::STEP_TIMEOUT_MS * 2);
+    QVERIFY(mume.list->stateOf(QStringLiteral("b#1")).has_value());
+    mume.list->setCheck(QStringLiteral("b#1"), QStringLiteral("running"));
+    QCOMPARE(mume.last("b#1")["check"].toString(), QStringLiteral("running"));
+    QCOMPARE(mume.list->commandPending(QStringLiteral("b#1")), CommandPendingEnum::TIMED_OUT);
+    mume.wait(CommandList::STEP_TIMEOUT_MS * 2);
+    QVERIFY(mume.list->stateOf(QStringLiteral("b#1")).has_value());
+
+    QVERIFY(mume.list->resolveByState(QStringLiteral("b#1"), QStringLiteral("confirmed")));
+    QCOMPARE(mume.state("b#1"), QStringLiteral("done: state"));
+    QCOMPARE(mume.last("b#1")["check"].toString(), QStringLiteral("confirmed"));
+    QCOMPARE(mume.last("b#1")["operation"].toObject()["done"].toInt(), 1);
+    QCOMPARE(mume.last("b#1")["operation"].toObject()["unclear"].toInt(), 0);
+    QVERIFY(!mume.list->resolveByState(QStringLiteral("b#1"), QStringLiteral("confirmed")));
+    mume.wait(CommandList::STEP_TIMEOUT_MS - 1);
+    QVERIFY(mume.list->stateOf(QStringLiteral("b#1")).has_value());
+    mume.wait(1);
+    QVERIFY(!mume.list->stateOf(QStringLiteral("b#1")).has_value());
+
+    Channel unchanged;
+    unchanged.send("buy 3", "u");
+    unchanged.wait(CommandList::STEP_TIMEOUT_MS);
+    unchanged.list->setCheck(QStringLiteral("u"), QStringLiteral("due"));
+    unchanged.wait(CommandList::STEP_TIMEOUT_MS * 2);
+    unchanged.list->setCheck(QStringLiteral("u"), QStringLiteral("unchanged"));
+    unchanged.wait(CommandList::STEP_TIMEOUT_MS - 1);
+    QVERIFY(unchanged.list->stateOf(QStringLiteral("u")).has_value());
+    unchanged.wait(1);
+    QVERIFY(!unchanged.list->stateOf(QStringLiteral("u")).has_value());
+
+    Channel lateWords;
+    lateWords.send("buy 3", "w");
+    lateWords.wait(CommandList::STEP_TIMEOUT_MS);
+    lateWords.list->setCheck(QStringLiteral("w"), QStringLiteral("due"));
+    lateWords.wait(CommandList::STEP_TIMEOUT_MS * 2);
+    lateWords.line("You now have a helmet.");
+    lateWords.deal(ShopDealKindEnum::BUY);
+    lateWords.prompt();
+    QCOMPARE(lateWords.state("w"), QStringLiteral("done: words"));
+    lateWords.wait(CommandList::STEP_TIMEOUT_MS);
+    QVERIFY(!lateWords.list->stateOf(QStringLiteral("w")).has_value());
+
+    Channel ended;
+    ended.send("buy 3", "e");
+    ended.wait(CommandList::STEP_TIMEOUT_MS);
+    ended.list->setCheck(QStringLiteral("e"), QStringLiteral("due"));
+    ended.observer.observeDisconnected();
+    QVERIFY(!ended.list->resolveByState(QStringLiteral("e"), QStringLiteral("confirmed")));
+    ended.wait(CommandList::STEP_TIMEOUT_MS);
+    QVERIFY(!ended.list->stateOf(QStringLiteral("e")).has_value());
+}
+
 QTEST_MAIN(TestCommandList)
