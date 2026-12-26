@@ -80,7 +80,7 @@ enum class How : uint8_t {
     Confirmed,
     /// One room fits the evidence since MUME last named a room.
     Tracked,
-    /// Several fit, or the one followed has a contradiction; `room` matched the most evidence.
+    /// Several fit, or the one that does is in doubt; `room` matched the most evidence.
     Guess,
     /// None, or too many to tell: waiting for evidence.
     Searching
@@ -128,7 +128,7 @@ private:
     /// For each room and direction, the rooms whose exit that way leads into it.
     std::vector<std::array<std::vector<RoomIndex>, NUM_DIRS>> m_incoming;
     std::vector<Candidate> m_possible;
-    /// The room was followed over a contradiction, and no name, description or exit id agreed since.
+    /// The room was followed over a contradiction or found far off, and nothing has settled it since.
     bool m_doubtful = false;
     Result m_result;
 
@@ -153,6 +153,8 @@ private:
         int against = 0;
         /// The name, the description or an exit's id agrees.
         bool proof = false;
+        bool description = false;
+        bool exitId = false;
     };
 
     /// Stops comparing once more than `allowed` kinds of evidence contradict.
@@ -160,6 +162,8 @@ private:
     bool sameTerrain(RoomIndex room, const Observation &seen) const;
     std::vector<Candidate> next(const Observation &seen, bool doubtful) const;
     std::vector<Candidate> search(const Observation &seen) const;
+    /// Whether `seen` ends the doubt: evidence that tells `room` from the room `before` it.
+    bool settles(RoomIndex room, RoomIndex before, const Observation &seen) const;
     std::vector<Candidate> unnumbered(std::vector<Candidate> found, const Observation &seen) const;
     void decide(std::vector<Candidate> found, const Observation &seen);
 };

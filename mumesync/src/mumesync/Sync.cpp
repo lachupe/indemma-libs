@@ -147,6 +147,7 @@ Sync::Fit Sync::fit(const RoomIndex room, const Observation &seen, const int all
                 differ = differ || (allNumbered && !same);
                 out.score += same ? 2 : 0;
                 out.proof = out.proof || same;
+                out.exitId = out.exitId || same;
             }
         }
         against(differ);
@@ -155,7 +156,9 @@ Sync::Fit Sync::fit(const RoomIndex room, const Observation &seen, const int all
     // Last, as the dearest to compare.
     if (out.against <= allowed && seen.description && !m_descriptions[room].empty()) {
         if (const std::string d = text::normalize(*seen.description); !d.empty()) {
+            const int before = out.against;
             texts(d, m_descriptions[room], m_params.descriptionPercent);
+            out.description = out.against == before;
         }
     }
     return out;
@@ -278,6 +281,16 @@ void Sync::decide(std::vector<Candidate> found, const Observation &seen)
     m_result.candidates = m_possible;
 }
 
+bool Sync::settles(const RoomIndex room, const RoomIndex before, const Observation &seen) const
+{
+    const Fit f = fit(room, seen, 0);
+    if (seen.move == Move::None || before == NO_ROOM) {
+        return f.proof;
+    }
+    return f.exitId || (f.description && m_descriptions[room] != m_descriptions[before])
+           || (visibleName(seen) && m_names[room] != m_names[before]);
+}
+
 std::vector<Candidate> Sync::unnumbered(std::vector<Candidate> found, const Observation &seen) const
 {
     found.erase(std::remove_if(found.begin(),
@@ -306,10 +319,19 @@ const Result &Sync::onRoom(const Observation &seen)
         if (seen.move != Move::Unknown) {
             found = unnumbered(next(seen, false), seen);
         }
-        if (found.empty() && seen.description) {
+        if (!found.empty()) {
+            m_doubtful = m_doubtful && !settles(found.front().room, m_possible.front().room, seen);
+        } else {
+            // Far off, its description must agree, and it stays a guess.
             found = unnumbered(search(seen), seen);
+            found.erase(std::remove_if(found.begin(),
+                                       found.end(),
+                                       [&](const Candidate &c) {
+                                           return !fit(c.room, seen, 0).description;
+                                       }),
+                        found.end());
+            m_doubtful = !found.empty();
         }
-        m_doubtful = false;
         decide(std::move(found), seen);
         return m_result;
     }
@@ -322,7 +344,7 @@ const Result &Sync::onRoom(const Observation &seen)
         found = next(seen, false);
     }
     if (!found.empty()) {
-        m_doubtful = m_doubtful && !fit(found.front().room, seen, 0).proof;
+        m_doubtful = m_doubtful && !settles(found.front().room, m_possible.front().room, seen);
         decide(std::move(found), seen);
         return m_result;
     }
@@ -333,6 +355,15 @@ const Result &Sync::onRoom(const Observation &seen)
         std::vector<Candidate> followed = next(seen, true);
         if (!followed.empty()) {
             m_doubtful = true;
+            if (followed.size() + found.size() <= m_params.maxCandidates) {
+                for (const Candidate &c : found) {
+                    if (std::none_of(followed.begin(), followed.end(), [&c](const Candidate &f) {
+                            return f.room == c.room;
+                        })) {
+                        followed.push_back(c);
+                    }
+                }
+            }
             found = std::move(followed);
         }
     }

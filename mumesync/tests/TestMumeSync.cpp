@@ -228,6 +228,51 @@ void testExitIdsFindTheRoom()
           "the id behind an exit finds the room without a name");
 }
 
+void testDoubtInAMaze()
+{
+    VectorMap map;
+    const RoomIndex a = addRoom(map, "Square", "city", 1);
+    const RoomIndex m1 = addRoom(map, "Maze", "forest", 2);
+    const RoomIndex m2 = addRoom(map, "Maze", "forest", 3);
+    const RoomIndex end = addRoom(map, "Glade", "forest", 4);
+    link(map, a, Dir::North, m1, false);
+    link(map, m1, Dir::East, m2, false);
+    link(map, m2, Dir::East, end, false);
+    const RoomIndex t1 = addRoom(map, "Maze", "forest", 5);
+    const RoomIndex t2 = addRoom(map, "Maze", "forest", 6);
+    const RoomIndex other = addRoom(map, "Maze", "forest", 7);
+    for (const RoomIndex t : {t1, other}) {
+        link(map, t, Dir::East, t2, false);
+        map.rooms[t].exits[ix(Dir::Up)].exists = true;
+    }
+    Sync sync{map};
+    sync.onRoom(lit(map, a, Move::None));
+    const Result &r = sync.onRoom(dim(map, t1, Move::North));
+    check(r.how == How::Guess && r.room == m1 && r.candidates.size() == 3,
+          "led elsewhere than mapped: a guess that keeps the rooms that fit");
+    check(sync.onRoom(dim(map, m2, Move::East)).how == How::Guess, "the same name again settles nothing");
+    check(sync.onRoom(dim(map, end, Move::East)).how == How::Tracked && sync.result().room == end,
+          "another name does");
+}
+
+void testNewIdFarOff()
+{
+    VectorMap map;
+    const RoomIndex a = addRoom(map, "Gate", "city", 1, "A gate.");
+    const RoomIndex bare = addRoom(map, "Tunnel", "cavern", std::nullopt);
+    const RoomIndex told = addRoom(map, "Shaft", "cavern", std::nullopt, "A deep shaft.");
+    Sync sync{map};
+    sync.onRoom(lit(map, a, Move::None));
+    Observation seen = lit(map, bare, Move::North);
+    seen.serverId = 900;
+    seen.description = "A new tunnel.";
+    check(sync.onRoom(seen).how == How::Searching, "a new id far off: the name alone is not enough");
+    seen = lit(map, told, Move::North);
+    seen.serverId = 901;
+    check(sync.onRoom(seen).how == How::Guess && sync.result().room == told,
+          "with its description: a guess");
+}
+
 void testChangedDescription()
 {
     VectorMap map;
@@ -534,6 +579,8 @@ int main()
     testIdTheMapLacks();
     testExitIdsFindTheRoom();
     testChangedDescription();
+    testDoubtInAMaze();
+    testNewIdFarOff();
     testDarkWalk();
     testBranchingExit();
     testTwinsAndIdConsistency();
