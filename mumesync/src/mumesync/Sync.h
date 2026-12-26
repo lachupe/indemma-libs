@@ -8,9 +8,13 @@
 // From Pandora: a set of candidate rooms; each room display is evidence that filters it (present
 // evidence filters, missing evidence does not); a move advances every candidate through its exit
 // the way MUME moved; an empty set starts a new round from the index (approximate name and
-// description). From MMapper: a server id decides alone; terrain must agree; empty name or
-// description is not compared; exits compared with the explained differences (hidden exits,
-// doors); reverse exits as a second offer.
+// description, exact description, MUME's ids of the rooms behind the exits). From MMapper: a server
+// id decides alone; empty name or description is not compared; exits compared with the explained
+// differences (hidden exits, doors); reverse exits as a second offer.
+//
+// Terrain ranks rooms and never takes one of a few out (the user, 2026-12-26); it filters only when
+// more than Params::maxCandidates are left. A followed room with one contradiction is a guess when
+// no single room fits better. An id the map lacks may be a room the map has without a number.
 //
 // Showing it (the user, 2026-11-29): one candidate is tracked; several are a guess, the one that
 // matched the most evidence shown first; more than Params::maxCandidates is searching.
@@ -74,9 +78,9 @@ struct Observation final
 enum class How : uint8_t {
     /// MUME named the room (its id).
     Confirmed,
-    /// One room fits the evidence since the last id.
+    /// One room fits the evidence since MUME last named a room.
     Tracked,
-    /// Several fit; `room` is the one that matched the most evidence.
+    /// Several fit, or the one followed has a contradiction; `room` matched the most evidence.
     Guess,
     /// None, or too many to tell: waiting for evidence.
     Searching
@@ -117,12 +121,15 @@ private:
     Params m_params;
     std::unordered_map<ServerId, RoomIndex> m_byServerId;
     std::unordered_map<std::string, std::vector<RoomIndex>> m_byName;
+    std::unordered_map<std::string, std::vector<RoomIndex>> m_byDescription;
     std::vector<std::string> m_names;
     std::vector<std::string> m_descriptions;
     text::TrigramIndex m_nameTrigrams;
     /// For each room and direction, the rooms whose exit that way leads into it.
     std::vector<std::array<std::vector<RoomIndex>, NUM_DIRS>> m_incoming;
     std::vector<Candidate> m_possible;
+    /// The room was followed over a contradiction, and no name, description or exit id agreed since.
+    bool m_doubtful = false;
     Result m_result;
 
 public:
@@ -138,11 +145,23 @@ public:
     const Result &result() const { return m_result; }
 
 private:
-    /// The evidence `room` matches in `seen`, or nullopt where it contradicts it.
-    std::optional<int> fit(RoomIndex room, const Observation &seen) const;
-    std::vector<Candidate> next(const Observation &seen) const;
+    struct Fit final
+    {
+        /// Evidence matched.
+        int score = 0;
+        /// Kinds of evidence contradicted; terrain is never one.
+        int against = 0;
+        /// The name, the description or an exit's id agrees.
+        bool proof = false;
+    };
+
+    /// Stops comparing once more than `allowed` kinds of evidence contradict.
+    Fit fit(RoomIndex room, const Observation &seen, int allowed) const;
+    bool sameTerrain(RoomIndex room, const Observation &seen) const;
+    std::vector<Candidate> next(const Observation &seen, bool doubtful) const;
     std::vector<Candidate> search(const Observation &seen) const;
-    void decide(std::vector<Candidate> found);
+    std::vector<Candidate> unnumbered(std::vector<Candidate> found, const Observation &seen) const;
+    void decide(std::vector<Candidate> found, const Observation &seen);
 };
 
 } // namespace mumesync

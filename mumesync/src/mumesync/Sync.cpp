@@ -4,12 +4,15 @@
 #include "Sync.h"
 
 #include <algorithm>
+#include <unordered_set>
 
 namespace mumesync {
 
 namespace {
 
 constexpr int CONFIRMED_SCORE = 100;
+/// What one contradiction costs a followed room kept for want of a better one.
+constexpr int DOUBT_SCORE = 4;
 
 /// The name line MUME shows when the player cannot see the room: not a name.
 bool isBlindLine(const std::string &normalized)
@@ -75,6 +78,9 @@ Sync::Sync(const MapView &map, const Params params)
             m_byName[m_names[r]].push_back(r);
             m_nameTrigrams.add(r, m_names[r]);
         }
+        if (!m_descriptions[r].empty()) {
+            m_byDescription[m_descriptions[r]].push_back(r);
+        }
         for (const Dir d : ALL_DIRS) {
             for (const RoomIndex to : m_map.exit(r, d).to) {
                 if (to < n) {
@@ -88,84 +94,74 @@ Sync::Sync(const MapView &map, const Params params)
 void Sync::reset()
 {
     m_possible.clear();
+    m_doubtful = false;
     m_result = Result{};
 }
 
-std::optional<int> Sync::fit(const RoomIndex room, const Observation &seen) const
+bool Sync::sameTerrain(const RoomIndex room, const Observation &seen) const
 {
-    int score = 0;
-    const auto id = m_map.serverId(room);
-    if (!seen.serverId && seen.description && id) {
-        return std::nullopt;
-    }
-    if (seen.terrain && !seen.terrain->empty()) {
-        const std::string_view mapped = m_map.terrain(room);
-        if (!mapped.empty()) {
-            if (text::normalize(mapped) != text::normalize(*seen.terrain)) {
-                return std::nullopt;
-            }
-            score += 1;
-        }
-    }
-    if (const auto name = visibleName(seen)) {
-        switch (text::compare(*name, m_names[room], m_params.namePercent)) {
+    return seen.terrain && !seen.terrain->empty()
+           && text::normalize(m_map.terrain(room)) == text::normalize(*seen.terrain);
+}
+
+Sync::Fit Sync::fit(const RoomIndex room, const Observation &seen, const int allowed) const
+{
+    Fit out;
+    const auto against = [&out](const bool contradicts) { out.against += contradicts ? 1 : 0; };
+    const auto texts = [&](const std::string &shown, const std::string &mapped, const int percent) {
+        switch (text::compare(shown, mapped, percent)) {
         case text::Closeness::Equal:
-            score += 3;
+            out.score += 3;
+            out.proof = true;
             break;
         case text::Closeness::Near:
-            score += 2;
+            out.score += 2;
+            out.proof = true;
             break;
         case text::Closeness::Different:
-            return std::nullopt;
+            against(true);
+            break;
         }
-    }
-    if (seen.description && !m_descriptions[room].empty()) {
-        const std::string d = text::normalize(*seen.description);
-        if (!d.empty()) {
-            switch (text::compare(d, m_descriptions[room], m_params.descriptionPercent)) {
-            case text::Closeness::Equal:
-                score += 3;
-                break;
-            case text::Closeness::Near:
-                score += 2;
-                break;
-            case text::Closeness::Different:
-                return std::nullopt;
-            }
-        }
+    };
+    against(!seen.serverId && seen.description && m_map.serverId(room));
+    out.score += sameTerrain(room, seen) ? 1 : 0;
+    if (const auto name = visibleName(seen)) {
+        texts(*name, m_names[room], m_params.namePercent);
     }
     if (seen.exitsKnown) {
+        bool differ = false;
         for (const Dir d : ALL_DIRS) {
             const SeenExit &shown = seen.exits[static_cast<size_t>(d)];
             const ExitInfo mapped = m_map.exit(room, d);
-            if (shown.shown && !exists(mapped)) {
-                return std::nullopt;
-            }
-            // Explained: a hidden exit or secret door not on the list, a closed door hiding it.
-            if (!shown.shown && exists(mapped) && !mapped.hidden && !mapped.door) {
-                return std::nullopt;
-            }
+            // A hidden exit or a door may be missing from the list.
+            differ = differ || (shown.shown && !exists(mapped))
+                     || (!shown.shown && exists(mapped) && !mapped.hidden && !mapped.door);
             if (shown.shown && shown.to && !mapped.to.empty()) {
-                bool anyNumbered = false;
+                bool allNumbered = true;
                 bool same = false;
                 for (const RoomIndex to : mapped.to) {
-                    if (const auto toId = m_map.serverId(to)) {
-                        anyNumbered = true;
-                        same = same || *toId == *shown.to;
-                    }
+                    const auto toId = m_map.serverId(to);
+                    allNumbered = allNumbered && toId;
+                    same = same || (toId && *toId == *shown.to);
                 }
-                if (anyNumbered && !same) {
-                    return std::nullopt;
-                }
-                score += same ? 1 : 0;
+                differ = differ || (allNumbered && !same);
+                out.score += same ? 2 : 0;
+                out.proof = out.proof || same;
             }
         }
-        score += 2;
+        against(differ);
+        out.score += differ ? 0 : 2;
     }
-    return score;
+    // Last, as the dearest to compare.
+    if (out.against <= allowed && seen.description && !m_descriptions[room].empty()) {
+        if (const std::string d = text::normalize(*seen.description); !d.empty()) {
+            texts(d, m_descriptions[room], m_params.descriptionPercent);
+        }
+    }
+    return out;
 }
 
-std::vector<Candidate> Sync::next(const Observation &seen) const
+std::vector<Candidate> Sync::next(const Observation &seen, const bool doubtful) const
 {
     std::vector<Candidate> out;
     std::unordered_map<RoomIndex, size_t> at;
@@ -173,11 +169,12 @@ std::vector<Candidate> Sync::next(const Observation &seen) const
         if (room >= m_map.roomCount()) {
             return;
         }
-        const auto f = fit(room, seen);
-        if (!f) {
+        const int allowed = doubtful ? 1 : 0;
+        const Fit f = fit(room, seen, allowed);
+        if (f.against > allowed || (doubtful && !f.proof)) {
             return;
         }
-        const int score = carried + *f;
+        const int score = carried + f.score - f.against * DOUBT_SCORE;
         const auto it = at.find(room);
         if (it == at.end()) {
             at.emplace(room, out.size());
@@ -212,28 +209,60 @@ std::vector<Candidate> Sync::next(const Observation &seen) const
 
 std::vector<Candidate> Sync::search(const Observation &seen) const
 {
+    std::vector<Candidate> out;
+    std::unordered_set<RoomIndex> tried;
+    const auto offer = [&](const std::vector<RoomIndex> &rooms) {
+        for (const RoomIndex r : rooms) {
+            if (!tried.insert(r).second) {
+                continue;
+            }
+            const Fit f = fit(r, seen, 0);
+            if (f.against == 0 && f.proof) {
+                out.push_back(Candidate{r, f.score});
+            }
+        }
+    };
+    if (seen.exitsKnown) {
+        for (const Dir d : ALL_DIRS) {
+            const auto i = static_cast<size_t>(d);
+            if (!seen.exits[i].shown || !seen.exits[i].to) {
+                continue;
+            }
+            if (const auto it = m_byServerId.find(*seen.exits[i].to); it != m_byServerId.end()) {
+                offer(m_incoming[it->second][i]);
+            }
+        }
+    }
+    if (seen.description) {
+        if (const auto it = m_byDescription.find(text::normalize(*seen.description));
+            it != m_byDescription.end()) {
+            offer(it->second);
+        }
+    }
     const auto name = visibleName(seen);
     if (!name) {
-        // Nothing to look up in the dark: only an id or a lit room starts a round.
-        return {};
+        return out;
     }
-    std::vector<RoomIndex> rooms;
     if (const auto it = m_byName.find(*name); it != m_byName.end()) {
-        rooms = it->second;
-    } else {
-        rooms = m_nameTrigrams.candidates(*name);
+        offer(it->second);
     }
-    std::vector<Candidate> out;
-    for (const RoomIndex r : rooms) {
-        if (const auto f = fit(r, seen)) {
-            out.push_back(Candidate{r, *f});
-        }
+    if (out.empty()) {
+        offer(m_nameTrigrams.candidates(*name));
     }
     return out;
 }
 
-void Sync::decide(std::vector<Candidate> found)
+void Sync::decide(std::vector<Candidate> found, const Observation &seen)
 {
+    if (found.size() > m_params.maxCandidates) {
+        // Too many to tell apart: only here may the terrain take rooms out.
+        const auto other = std::stable_partition(found.begin(), found.end(), [&](const Candidate &c) {
+            return sameTerrain(c.room, seen);
+        });
+        if (other != found.begin()) {
+            found.erase(other, found.end());
+        }
+    }
     std::stable_sort(found.begin(), found.end(), [](const Candidate &a, const Candidate &b) {
         return a.score > b.score;
     });
@@ -245,42 +274,69 @@ void Sync::decide(std::vector<Candidate> found)
         return;
     }
     m_result.room = m_possible.front().room;
-    m_result.how = m_possible.size() == 1 ? How::Tracked : How::Guess;
+    m_result.how = m_possible.size() == 1 && !m_doubtful ? How::Tracked : How::Guess;
     m_result.candidates = m_possible;
+}
+
+std::vector<Candidate> Sync::unnumbered(std::vector<Candidate> found, const Observation &seen) const
+{
+    found.erase(std::remove_if(found.begin(),
+                               found.end(),
+                               [&](const Candidate &c) {
+                                   return m_map.serverId(c.room) || !fit(c.room, seen, 0).proof;
+                               }),
+                found.end());
+    return found;
 }
 
 const Result &Sync::onRoom(const Observation &seen)
 {
     if (seen.serverId) {
-        m_possible.clear();
-        m_result.candidates.clear();
         m_result.stepsSinceConfirmed = 0;
         if (const auto it = m_byServerId.find(*seen.serverId); it != m_byServerId.end()) {
+            m_doubtful = false;
             m_result.room = it->second;
             m_result.how = How::Confirmed;
-            m_possible.push_back(Candidate{it->second, CONFIRMED_SCORE});
+            m_possible.assign(1, Candidate{it->second, CONFIRMED_SCORE});
             m_result.candidates = m_possible;
-        } else {
-            // A room MUME numbers but the map lacks: never a guess near by.
-            m_result.room = NO_ROOM;
-            m_result.how = How::Searching;
+            return m_result;
         }
+        // An id the map lacks: only a room the map has without a number may be it.
+        std::vector<Candidate> found;
+        if (seen.move != Move::Unknown) {
+            found = unnumbered(next(seen, false), seen);
+        }
+        if (found.empty() && seen.description) {
+            found = unnumbered(search(seen), seen);
+        }
+        m_doubtful = false;
+        decide(std::move(found), seen);
         return m_result;
     }
 
     ++m_result.stepsSinceConfirmed;
-    if (seen.move == Move::Unknown) {
-        // A move with no direction (teleport, summon, portal) may end anywhere: nothing follows
-        // from where we were. Seeing, a new round from the index; in the dark, nothing to go on.
-        decide(search(seen));
+    std::vector<Candidate> found;
+    // A move with no direction (teleport, summon, portal) may end anywhere: nothing follows from
+    // where we were.
+    if (seen.move != Move::Unknown) {
+        found = next(seen, false);
+    }
+    if (!found.empty()) {
+        m_doubtful = m_doubtful && !fit(found.front().room, seen, 0).proof;
+        decide(std::move(found), seen);
         return m_result;
     }
-    std::vector<Candidate> found = m_possible.empty() ? search(seen) : next(seen);
-    if (found.empty() && !m_possible.empty()) {
-        // Nothing followed from what we had (portal, summon, an unknown move): a new round.
-        found = search(seen);
+    found = search(seen);
+    m_doubtful = false;
+    if (found.size() != 1 && seen.move != Move::Unknown) {
+        // No room fits alone: the step itself outweighs one contradiction.
+        std::vector<Candidate> followed = next(seen, true);
+        if (!followed.empty()) {
+            m_doubtful = true;
+            found = std::move(followed);
+        }
     }
-    decide(std::move(found));
+    decide(std::move(found), seen);
     return m_result;
 }
 
