@@ -295,13 +295,18 @@ void TestCombatLines::ownCastTest()
     // Other ways MUME says the player started: one of them is how it reads for a character the
     // sun troubles, and an older one names the spell and how fast it is cast.
     for (const char *line : {"You muster all of your concentration...",
-                             "Struggling against the Yellow Face, you try to concentrate...",
                              "-You muster all of your concentration..."}) {
         const CombatEvent e = parsed(line);
         QCOMPARE(e.kind, CombatKindEnum::CAST);
         QCOMPARE(e.phase, CombatPhaseEnum::STARTED);
         QCOMPARE(e.actor, QString("you"));
+        QVERIFY(e.quality.isEmpty());
     }
+    const CombatEvent sunStart = parsed("Struggling against the Yellow Face, you try to concentrate...");
+    QCOMPARE(sunStart.kind, CombatKindEnum::CAST);
+    QCOMPARE(sunStart.phase, CombatPhaseEnum::STARTED);
+    QCOMPARE(sunStart.actor, QString("you"));
+    QCOMPARE(sunStart.quality, QString("sun"));
     const CombatEvent named = parsed("You start casting burning hands [quickly].");
     QCOMPARE(named.phase, CombatPhaseEnum::STARTED);
     QCOMPARE(named.detail, QString("burning hands"));
@@ -314,12 +319,20 @@ void TestCombatLines::ownCastTest()
     for (const char *line : {"You lost your concentration.",
                              "You lost your concentration!",
                              "Ack! You can't concentrate anymore...",
-                             "Ack! You cannot concentrate anymore.",
+                             "Ack! You cannot concentrate anymore."}) {
+        const CombatEvent e = parsed(line);
+        QCOMPARE(e.kind, CombatKindEnum::CAST);
+        QCOMPARE(e.phase, CombatPhaseEnum::BROKEN);
+        QCOMPARE(e.actor, QString("you"));
+        QVERIFY(e.quality.isEmpty());
+    }
+    for (const char *line : {"The cruel light of the sun made you lose your concentration!",
                              "-The cruel light of the sun made you lose your concentration!"}) {
         const CombatEvent e = parsed(line);
         QCOMPARE(e.kind, CombatKindEnum::CAST);
         QCOMPARE(e.phase, CombatPhaseEnum::BROKEN);
         QCOMPARE(e.actor, QString("you"));
+        QCOMPARE(e.quality, QString("sun"));
     }
 
     // Refused before it began, with the reason when MUME gives one.

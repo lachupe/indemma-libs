@@ -757,14 +757,14 @@ const QRegularExpression g_condition{QStringLiteral(
 // "You muster all of your concentration..." is the same start, and "Struggling against the
 // Yellow Face" is how it reads for a character the sun troubles.
 const QRegularExpression g_concentrate{QStringLiteral(
-    R"(^(?:You start to concentrate|You muster all of your concentration|Struggling against the Yellow Face, you try to concentrate)\.\.\.$)")};
+    R"(^(?:You start to concentrate|You muster all of your concentration|(?<sun>Struggling against the Yellow Face, you try to concentrate))\.\.\.$)")};
 // An older form that names the spell: "You start casting burning hands [quickly]."
 const QRegularExpression g_startCasting{
     QStringLiteral(R"(^You start casting (?<s>[a-z' ]+?) ?(?:\[(?<q>[a-z]+)\])?\.$)")};
 // A stored spell cast: quick, since it was prepared beforehand.
 const QRegularExpression g_recall{QStringLiteral(R"(^You quickly recall your stored spell\.\.\.$)")};
 const QRegularExpression g_concentrationBroken{QStringLiteral(
-    R"(^(?:Aye! You cannot concentrate any more\.\.\.|Argh! You cannot concentrate any more\.\.\.|You were not able to keep your concentration while moving\.|You lost your concentration[.!]|Ack! You can(?:'t|not) concentrate any ?more(?:\.\.\.|\.)|The cruel light of the sun made you lose your concentration!)$)")};
+    R"(^(?:Aye! You cannot concentrate any more\.\.\.|Argh! You cannot concentrate any more\.\.\.|You were not able to keep your concentration while moving\.|You lost your concentration[.!]|Ack! You can(?:'t|not) concentrate any ?more(?:\.\.\.|\.)|(?<sun>The cruel light of the sun made you lose your concentration!))$)")};
 // Before any concentration began: "resting" when MUME says why, otherwise no detail.
 const QRegularExpression g_castRefused{QStringLiteral(
     R"(^(?:You can't concentrate enough while (?<why>resting)\.|Impossible! You can't concentrate enough!?\.|You can't concentrate enough\.|Alas, not enough (?<mana>mana) flows through you\.\.\.)$)")};
@@ -2030,10 +2030,13 @@ std::optional<CombatEvent> parseCombatLine(const QString &raw)
         event.detail = m.captured(u"c");
         return event;
     }
-    if (g_concentrate.match(line).hasMatch()) {
+    if ((m = g_concentrate.match(line)).hasMatch()) {
         CombatEvent event = make(CombatKindEnum::CAST, line);
         event.phase = CombatPhaseEnum::STARTED;
         event.actor = QStringLiteral("you");
+        if (!m.captured(u"sun").isEmpty()) {
+            event.quality = QStringLiteral("sun");
+        }
         return event;
     }
     if ((m = g_startCasting.match(line)).hasMatch()) {
@@ -2052,10 +2055,13 @@ std::optional<CombatEvent> parseCombatLine(const QString &raw)
         event.detail = QStringLiteral("stored");
         return event;
     }
-    if (g_concentrationBroken.match(line).hasMatch()) {
+    if ((m = g_concentrationBroken.match(line)).hasMatch()) {
         CombatEvent event = make(CombatKindEnum::CAST, line);
         event.phase = CombatPhaseEnum::BROKEN;
         event.actor = QStringLiteral("you");
+        if (!m.captured(u"sun").isEmpty()) {
+            event.quality = QStringLiteral("sun");
+        }
         return event;
     }
     if (g_backfire.match(line).hasMatch()) {

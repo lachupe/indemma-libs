@@ -73,8 +73,9 @@ NODISCARD GmcpMessage makeXmlElement(const XmlElement &element);
 /// condition, death, cast or self. People are named as MUME wrote
 /// them, "you" for the player, with group labels removed. Only the fields a kind uses are
 /// sent: a blow has `outcome` (hit, parry, dodge, miss), `verb`, and for a hit `part`,
-/// `quality`, `severity` and `effect`; flee, cast and self have a `phase`; flee's direction,
-/// a condition, and a spell's uttered words are in `detail`. `text` is the line itself.
+/// `quality`, `severity` and `effect`; flee, cast and self have a `phase`; cast also carries
+/// `quality` ("sun" when casting or breaking under the sun, or a speed word like "quick");
+/// flee's direction, a condition, and a spell's uttered words are in `detail`. `text` is the line itself.
 NODISCARD GmcpMessage makeCombatEvent(const CombatEvent &event);
 
 /// MMapper.Char.Equipment -- what someone wears and wields, from "You are using:" or
