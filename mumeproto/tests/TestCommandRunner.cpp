@@ -3622,6 +3622,31 @@ void TestCommandRunner::scriptLimitInteractionTest()
         GmcpMessage::fromRawBytes(QByteArray{R"(Char.Vitals {"opponent":"an orc"})"}));
     QCOMPARE(stateOf(fight, "qa"), QStringLiteral("dropped: fight"));
     QCOMPARE(stateOf(fight, "sc3"), QStringLiteral("waiting: script limit"));
+
+    Mume emptyPager;
+    emptyPager.request(R"({"id":"t","action":"char.trophies"})");
+    emptyPager.flush();
+    emptyPager.pager(50);
+    QVERIFY(emptyPager.commands->pagerOwned());
+    submitScript(emptyPager, "script", "e1", "");
+    QVERIFY(emptyPager.sent.size() >= 2);
+    QCOMPARE(emptyPager.sent.mid(emptyPager.sent.size() - 2), (QStringList{"q", ""}));
+    QCOMPARE(findOp(emptyPager, "stopped")["reason"].toString(), QStringLiteral("player input"));
+
+    Mume emptyDialog;
+    emptyDialog.request(R"({"id":"d","action":"shop.sell","items":["helm","sword"]})");
+    emptyDialog.flush();
+    submitScript(emptyDialog, "script", "e2", "");
+    QCOMPARE(findOp(emptyDialog, "stopped")["reason"].toString(), QStringLiteral("player input"));
+    QCOMPARE(emptyDialog.sent.back(), QStringLiteral(""));
+
+    Mume emptyThrottled;
+    submitScript(emptyThrottled, "script", "sc1", "say one");
+    submitScript(emptyThrottled, "action", "sc2", "say two");
+    emptyThrottled.flush();
+    const qsizetype beforeEmpty = emptyThrottled.sent.size();
+    submitScript(emptyThrottled, "script", "e3", "");
+    QCOMPARE(emptyThrottled.sent.size(), beforeEmpty);
 }
 
 QTEST_MAIN(TestCommandRunner)

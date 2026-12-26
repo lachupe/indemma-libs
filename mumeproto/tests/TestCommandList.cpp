@@ -1751,6 +1751,27 @@ void TestCommandList::scriptAndActionLimitTest()
     QVERIFY(stalled.list->hasUnanswered());
     QVERIFY(!stalled.list->settled());
     QVERIFY(!stalled.list->isQuiet());
+
+    Channel evictScript;
+    submitAs(evictScript, "script", "sc1", "say 1");
+    submitAs(evictScript, "action", "sc2", "say 2");
+    submitAs(evictScript, "script", "sc3", "say 3");
+    QCOMPARE(evictScript.state("sc1"), QStringLiteral("waiting: leaving"));
+    QCOMPARE(evictScript.state("sc2"), QStringLiteral("waiting: leaving"));
+    QCOMPARE(evictScript.state("sc3"), QStringLiteral("waiting: script limit"));
+    for (size_t i = 0; i + 3 < CommandList::MAX_COMMANDS; ++i) {
+        CommandRequest held;
+        held.id = QStringLiteral("h%1").arg(i);
+        held.text = QStringLiteral("buy 3");
+        held.sender = QStringLiteral("dialog");
+        held.owner = 100;
+        held.step = static_cast<int>(i + 1);
+        evictScript.list->hold(held);
+    }
+    submitAs(evictScript, "typed", "t", "look");
+    QCOMPARE(evictScript.state("sc3"), QStringLiteral("dropped: list full"));
+    QVERIFY(!evictScript.list->stateOf(QStringLiteral("sc3")).has_value());
+    QCOMPARE(evictScript.state("t"), QStringLiteral("waiting: leaving"));
 }
 
 QTEST_MAIN(TestCommandList)

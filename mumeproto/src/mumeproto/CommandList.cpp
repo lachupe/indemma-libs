@@ -455,14 +455,16 @@ void CommandList::submitScript(const CommandRequest &request)
                 turnAway(one, S::DROPPED, m_endReason.isEmpty() ? g_neverLeft : m_endReason);
                 return;
             }
-            if (!makeRoom()) {
-                turnAway(one, S::DROPPED, g_listFull);
+            if (waitingScriptCount() == 0 && inFlightScriptCount() < MAX_SCRIPT_UNANSWERED) {
+                if (!makeRoom()) {
+                    turnAway(one, S::DROPPED, g_listFull);
+                    continue;
+                }
+                const Entry entry = add(one, g_leaving);
+                m_leaving.push_back(Leaving{asItLeaves(line.line), entry, now()});
+                m_send(line.line);
                 continue;
             }
-            const Entry entry = add(one, g_leaving);
-            m_leaving.push_back(Leaving{asItLeaves(line.line), entry, now()});
-            m_send(line.line);
-            continue;
         }
         if (waitingScriptCount() >= MAX_SCRIPT_WAITING) {
             turnAway(one, S::DROPPED, g_scriptLimit);
@@ -474,9 +476,15 @@ void CommandList::submitScript(const CommandRequest &request)
         }
         std::ignore = add(one, g_scriptLimit);
     }
-    if (number == 0 && listing() && waitingScriptCount() == 0
+    if (number == 0 && listing() && m_endReason.isEmpty() && waitingScriptCount() == 0
         && inFlightScriptCount() < MAX_SCRIPT_UNANSWERED) {
-        m_send(request.text);
+        if (m_listener != nullptr) {
+            m_listener->onBeforeSend(request.text);
+        }
+        if (listing() && m_endReason.isEmpty() && waitingScriptCount() == 0
+            && inFlightScriptCount() < MAX_SCRIPT_UNANSWERED) {
+            m_send(request.text);
+        }
     }
 }
 
