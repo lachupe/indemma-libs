@@ -19,6 +19,7 @@ std::optional<CharNeedLine> parseNeedLine(const QString &line)
     }
     if (text.startsWith(QStringLiteral("You drink "))
         || text.startsWith(QStringLiteral("You do not feel thirsty"))
+        || text == QStringLiteral("You are not thirsty.")
         || text == QStringLiteral("You are not thirsty anymore.")
         || text == QStringLiteral("You feel less thirsty.")) {
         return CharNeedLine{QStringLiteral("thirsty"), false};

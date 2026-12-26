@@ -1535,6 +1535,39 @@
    ]
   },
   {
+   "id": "d.ok.gate_call",
+   "text": "You call for the <O> to be opened.",
+   "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
+  },
+  {
+   "id": "d.ok.gate_eyes",
+   "text": "You have the uneasy impression that a pair of unseen eyes are scrutinising you from the closed <O>.",
+   "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
+  },
+  {
+   "id": "d.ok.city_sky",
+   "regex": "^(?:The sun (?:slowly rises|sets) (?:over|beyond) the rooftops|The moon (?:rises, and starts its journey across the sky|disappears beyond the western horizon))",
+   "priority": 0,
+   "source": "plain reply",
+   "notTags": [
+    "comm",
+    "prompt",
+    "pager"
+   ]
+  },
+  {
    "id": "d.t.g0005",
    "text": "<O> is aiming <O> at you.",
    "notTags": [
@@ -8471,7 +8504,7 @@
   },
   {
    "id": "d.s.flee_failed",
-   "regex": "PANIC!|couldn't escape|can't quit the fight|try to flee, but cannot|You are too (afraid|exhausted)|failed to escape",
+   "regex": "PANIC!|couldn't escape|can't quit the fight|try to flee, but cannot|You are too afraid|You are too exhausted to (?:flee|escape)|failed to escape",
    "notTags": [
     "comm",
     "room",

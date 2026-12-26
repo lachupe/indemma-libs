@@ -97,6 +97,7 @@ bool isLoginBannerLine(const QString &line)
         || t.startsWith(u"MUME has a community Discord")
         || t == u"Free rent."
         || t.startsWith(u"Last login ")
+        || (t.startsWith(u"You are on a ") && t.endsWith(u" day streak!"))
         || t.startsWith(u"You shake off your daze")) {
         return true;
     }

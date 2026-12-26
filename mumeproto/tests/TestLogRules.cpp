@@ -10,10 +10,12 @@
 #include "mumeproto/LogRules.h"
 #include "mumeproto/gameobserver.h"
 #include "mumetext/CharLines.h"
+#include "mumetext/CharNeeds.h"
 #include "mumetext/ChunkFrame.h"
 #include "mumetext/CombatLines.h"
 #include "mumetext/ItemLines.h"
 #include "mumetext/LineTags.h"
+#include "mumetext/LoginLines.h"
 #include "mumetext/TradeLines.h"
 #include "mumetext/XmlElement.h"
 
@@ -149,6 +151,17 @@ struct NODISCARD Tagging final
         }
         if (!goAhead && parseItemEvent(c.plain)) {
             facts.tags.insert(LineTagEnum::ITEM);
+        }
+        if (!goAhead && parseNeedLine(c.plain)) {
+            if (facts.kind.isEmpty()) {
+                facts.kind = QStringLiteral("affect.need");
+            }
+        }
+        if (!goAhead && isLoginBannerLine(c.plain)) {
+            facts.tags.insert(LineTagEnum::LOGIN);
+            if (facts.kind.isEmpty()) {
+                facts.kind = QStringLiteral("login.banner");
+            }
         }
         if (wants) {
             std::vector<XmlElement> made = elements;
@@ -936,6 +949,17 @@ void TestLogRules::unifiedKindsAndNoLeaksTest()
     const LogResult fled = rankParsed(QStringLiteral("You flee head over heels."));
     QCOMPARE(fled.priority, 4);
     QCOMPARE(fled.route, LogRouteEnum::LOG);
+
+    const LogResult tiredRide = rankParsed(QStringLiteral("You are too exhausted to ride."));
+    QVERIFY(tiredRide.rule == nullptr || tiredRide.rule->id != QStringLiteral("d.s.flee_failed"));
+    QCOMPARE(rankParsed(QStringLiteral("You are on a 3 day streak!")).priority, 0);
+    QCOMPARE(rankParsed(QStringLiteral("You are not thirsty.")).priority, 0);
+    QCOMPARE(rankParsed(QStringLiteral("You call for the irongate to be opened.")).priority, 0);
+    QCOMPARE(rankParsed(QStringLiteral(
+                            "You have the uneasy impression that a pair of unseen eyes are scrutinising you from the closed gate."))
+                 .priority,
+             0);
+    QCOMPARE(rankParsed(QStringLiteral("The sun sets beyond the rooftops of Fornost.")).priority, 0);
 
     QCOMPARE(eventLineKindOf(QStringLiteral("You feel a hidden presence.")),
              QStringLiteral("room.ambush"));
