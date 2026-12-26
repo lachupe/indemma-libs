@@ -29,7 +29,7 @@ public:
             return m_observer.findCommand(accepts, match);
         });
         m_tracker.setCommandPending(
-            [this](const QString &id) { return m_observer.isCommandPending(id); });
+            [this](const QString &id) { return m_observer.commandPending(id); });
     }
 
     /// False when the line is the answer to a pager, which is no command for any tracker.

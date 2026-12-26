@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <deque>
 #include <optional>
+#include <set>
 #include <utility>
 
 #include <QString>
@@ -15,6 +16,7 @@ class NODISCARD FakeCommandList final
 {
 private:
     std::deque<SentCommand> m_commands;
+    std::set<QString> m_timedOut;
     int m_nextId = 1;
     bool m_unasked = false;
 
@@ -52,9 +54,20 @@ public:
     void remove(const QString &id)
     {
         std::erase_if(m_commands, [&id](const SentCommand &cmd) { return cmd.id == id; });
+        m_timedOut.erase(id);
     }
 
-    void clear() { m_commands.clear(); }
+    void timeout(const QString &id)
+    {
+        std::erase_if(m_commands, [&id](const SentCommand &cmd) { return cmd.id == id; });
+        m_timedOut.insert(id);
+    }
+
+    void clear()
+    {
+        m_commands.clear();
+        m_timedOut.clear();
+    }
 
     void setUnasked(const bool unasked) { m_unasked = unasked; }
 
@@ -84,9 +97,13 @@ public:
     NODISCARD CommandOpenFn pending()
     {
         return [this](const QString &id) {
-            return std::any_of(m_commands.begin(), m_commands.end(), [&id](const SentCommand &cmd) {
-                return cmd.id == id;
-            });
+            if (std::any_of(m_commands.begin(), m_commands.end(), [&id](const SentCommand &cmd) {
+                    return cmd.id == id;
+                })) {
+                return CommandPendingEnum::PENDING;
+            }
+            return m_timedOut.contains(id) ? CommandPendingEnum::TIMED_OUT
+                                           : CommandPendingEnum::CLOSED;
         };
     }
 

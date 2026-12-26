@@ -152,8 +152,7 @@ MumeXmlParser::MumeXmlParser(MumeClock &mc,
     m_readers.setCommandQuery([this](const CommandMatchFn &accepts, const CommandMatchEnum match) {
         return m_observer.findCommand(accepts, match);
     });
-    m_readers.setCommandPending(
-        [this](const QString &id) { return m_observer.isCommandPending(id); });
+    m_readers.setCommandPending([this](const QString &id) { return m_observer.commandPending(id); });
 }
 
 void MumeXmlParser::receiveSent(const QString &text)
@@ -529,7 +528,9 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         // Replies to the player's container commands: "Ok.", "*click*", a listing. A prompt
         // is not one, and ends the reply being gathered instead (below).
         if (!isGoAhead) {
-            m_itemCommands.receiveLine(plain);
+            if (traffic != QuietTrafficEnum::OTHER) {
+                m_itemCommands.receiveLine(plain);
+            }
             {
                 const std::vector<ContainerEvent> events = m_containerTracker.receiveLine(plain,
                                                                                           nowSecs);

@@ -47,7 +47,9 @@ QTEST_MAIN(TestExitLooks)
 void TestExitLooks::directionTest()
 {
     QCOMPARE(lookedDirection("l n"), QStringLiteral("north"));
+    QCOMPARE(lookedDirection("L N"), QStringLiteral("north"));
     QCOMPARE(lookedDirection("look north"), QStringLiteral("north"));
+    QCOMPARE(lookedDirection("look North"), QStringLiteral("north"));
     QCOMPARE(lookedDirection("lo e"), QStringLiteral("east"));
     QCOMPARE(lookedDirection("LOOK Down"), QStringLiteral("down"));
     QCOMPARE(lookedDirection("l u\n"), QStringLiteral("up"));

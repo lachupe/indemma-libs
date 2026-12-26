@@ -170,7 +170,7 @@ public:
     NODISCARD const ListedCommand *oldestSent() const;
     NODISCARD std::optional<SentCommand> findCommand(const CommandMatchFn &accepts,
                                                      CommandMatchEnum match) const;
-    NODISCARD bool isCommandPending(const QString &id) const;
+    NODISCARD CommandPendingEnum commandPending(const QString &id) const;
     NODISCARD std::vector<GmcpMessage> states() const;
     NODISCARD std::optional<GmcpMessage> stateOf(const QString &id) const;
     NODISCARD bool settled() const;
@@ -201,6 +201,7 @@ private:
     void onPager(const PagerLine &pager);
     void onPrompt();
     void judge();
+    NODISCARD bool hasWordsMatch() const;
     NODISCARD bool judgeWords(const std::vector<Entry> &open);
     void judgeInTurn(const std::vector<Entry> &open);
     void passOver(const Entry &answered, const std::vector<Entry> &heard);

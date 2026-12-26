@@ -966,11 +966,21 @@ void TestItemLines::queryAndTimeoutTest()
     const SentCommand inv = list.add(identified(SentCommand{QStringLiteral("inventory"), 1000}));
     std::ignore = commands.accept(inv);
     QVERIFY(commands.expire(15999).empty());
-    list.remove(inv.id);
+    list.timeout(inv.id);
     const auto expired = commands.expire(16000);
     QCOMPARE(expired.size(), size_t{1});
     QCOMPARE(expired.front().status, QStringLiteral("unknown"));
-    QVERIFY(!expired.front().text.empty());
+    QCOMPARE(expired.front().text.size(), 1);
+    QVERIFY(expired.front().text.front().contains(QStringLiteral("timed out")));
+    const SentCommand closedInv = list.add(
+        identified(SentCommand{QStringLiteral("inventory"), 2000}));
+    std::ignore = commands.accept(closedInv);
+    QVERIFY(commands.expire(2500).empty());
+    list.remove(closedInv.id);
+    const auto closed = commands.expire(2600);
+    QCOMPARE(closed.size(), size_t{1});
+    QCOMPARE(closed.front().status, QStringLiteral("unknown"));
+    QVERIFY(closed.front().text.empty());
     std::ignore = commands.accept(list.add(identified(QStringLiteral("look"))));
     commands.receiveRoom(false);
     QCOMPARE(commands.finish(true).front().status, QStringLiteral("observed"));

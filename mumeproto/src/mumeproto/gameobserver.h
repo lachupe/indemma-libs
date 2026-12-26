@@ -345,9 +345,9 @@ public:
     {
         return m_commandQuery ? m_commandQuery(accepts, match) : std::nullopt;
     }
-    NODISCARD bool isCommandPending(const QString &id) const
+    NODISCARD CommandPendingEnum commandPending(const QString &id) const
     {
-        return m_commandPending && m_commandPending(id);
+        return m_commandPending ? m_commandPending(id) : CommandPendingEnum::CLOSED;
     }
     void observeQuietEnded() { sig2_quietEnded.invoke(); }
     void observeTerminalHidden(const TerminalHidden &hidden) { sig2_terminalHidden.invoke(hidden); }

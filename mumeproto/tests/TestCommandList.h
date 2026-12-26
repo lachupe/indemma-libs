@@ -56,4 +56,5 @@ private Q_SLOTS:
     static void fullOfWaitingLinesTest();
     static void settledAfterPagerAnswerTest();
     static void lineOnItsWayTest();
+    static void readerLookupTest();
 };

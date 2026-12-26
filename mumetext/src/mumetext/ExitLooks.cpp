@@ -93,8 +93,9 @@ void ExitLookTracker::pruneMeta()
     if (!hasCommandPending()) {
         return;
     }
-    std::erase_if(m_meta,
-                  [this](const auto &entry) { return !isCommandPending(entry.first); });
+    std::erase_if(m_meta, [this](const auto &entry) {
+        return commandPending(entry.first) != CommandPendingEnum::PENDING;
+    });
 }
 
 void ExitLookTracker::receiveRoom(const std::optional<int64_t> room)

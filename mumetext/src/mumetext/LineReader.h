@@ -88,10 +88,16 @@ enum class NODISCARD CommandMatchEnum : uint8_t {
     ANSWERED,
 };
 
+enum class NODISCARD CommandPendingEnum : uint8_t {
+    PENDING,
+    TIMED_OUT,
+    CLOSED,
+};
+
 using CommandMatchFn = std::function<bool(const SentCommand &)>;
 using CommandQueryFn = std::function<std::optional<SentCommand>(const CommandMatchFn &,
                                                                 CommandMatchEnum)>;
-using CommandOpenFn = std::function<bool(const QString &id)>;
+using CommandOpenFn = std::function<CommandPendingEnum(const QString &id)>;
 
 /// What every line reader of MumeXmlParser shares: it forgets on the reasons it declares, and
 /// takes the player's commands as typed SentCommands. What a reader makes of MUME's lines and
@@ -126,7 +132,7 @@ public:
 protected:
     NODISCARD std::optional<SentCommand> queryCommand(const CommandMatchFn &accepts,
                                                       CommandMatchEnum match) const;
-    NODISCARD bool isCommandPending(const QString &id) const;
+    NODISCARD CommandPendingEnum commandPending(const QString &id) const;
 };
 
 /// The readers of MumeXmlParser in one ordered list, so that a reason resets all that declare

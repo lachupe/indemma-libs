@@ -3,6 +3,7 @@
 
 #include "CommandWords.h"
 
+#include "CombatLines.h"
 #include "LineReader.h"
 #include "LineText.h"
 #include "QuietCapture.h"
@@ -94,9 +95,10 @@ NODISCARD bool isDirection(const QString &word)
                                                         "west",
                                                         "up",
                                                         "down"};
-    return !word.isEmpty()
-           && std::any_of(directions.begin(), directions.end(), [&word](const char *const one) {
-                  return QLatin1String{one}.startsWith(word);
+    const QString lower = word.toLower();
+    return !lower.isEmpty()
+           && std::any_of(directions.begin(), directions.end(), [&lower](const char *const one) {
+                  return QLatin1String{one}.startsWith(lower);
               });
 }
 
@@ -234,7 +236,7 @@ NODISCARD AnswerFit fitItem(const CommandTraits &traits,
 NODISCARD bool isAnswerLine(const CommandTraits &traits, const AnswerBlock::Line &line)
 {
     if (traits.textOnly) {
-        return line.mark == MudLineMarkEnum::PLAIN;
+        return line.mark == MudLineMarkEnum::PLAIN && !parseCombatLine(line.text).has_value();
     }
     switch (line.mark) {
     case MudLineMarkEnum::PLAIN:

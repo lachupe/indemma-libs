@@ -410,7 +410,7 @@ void TestCommandList::barePromptTest()
     Channel mume;
     int number = 0;
     for (const char *const answered :
-         {"look north", "l n", "flee", "change mood normal", "kill orc"}) {
+         {"look north", "look North", "l n", "L N", "flee", "change mood normal", "kill orc"}) {
         const QByteArray id = QByteArray::number(++number);
         mume.send(answered, id.constData());
         mume.prompt();
@@ -1009,6 +1009,95 @@ void TestCommandList::lineOnItsWayTest()
     rewritten.observer.observeSentToMud(QStringLiteral("buy ?dd\n"));
     rewritten.wait(CommandList::STEP_TIMEOUT_MS);
     QCOMPARE(rewritten.state("b"), QStringLiteral("unclear: no answer"));
+}
+
+void TestCommandList::readerLookupTest()
+{
+    Channel mume;
+    ItemCommandTracker items;
+    items.setCommandQuery([&mume](const CommandMatchFn &accepts, const CommandMatchEnum match) {
+        return mume.observer.findCommand(accepts, match);
+    });
+    items.setCommandPending(
+        [&mume](const QString &id) { return mume.observer.commandPending(id); });
+
+    mume.send("get sword", "g");
+    SentCommand getCmd{QStringLiteral("get sword"), mume.clock};
+    getCmd.id = QStringLiteral("g");
+    QVERIFY(items.accept(getCmd).has_value());
+
+    mume.send("wear ring", "w");
+    SentCommand wearCmd{QStringLiteral("wear ring"), mume.clock};
+    wearCmd.id = QStringLiteral("w");
+    QVERIFY(items.accept(wearCmd).has_value());
+
+    const QString worn = QStringLiteral("You put a ruby ring on your right finger.");
+    mume.observer.observeMudLine(MudLine{worn, MudLineMarkEnum::PLAIN});
+    items.receiveLine(worn);
+    const auto wearEvent = parseItemEvent(worn);
+    QVERIFY(wearEvent.has_value());
+    mume.observer.observeItemEvent(*wearEvent);
+    items.receiveEvent(*wearEvent);
+    QVERIFY(!mume.list->findCommand({}, CommandMatchEnum::ANSWERED).has_value());
+    const auto done = items.finish(true);
+    QCOMPARE(done.size(), size_t{1});
+    QCOMPARE(done.front().id, QStringLiteral("w"));
+    QCOMPARE(done.front().status, QStringLiteral("observed"));
+    mume.prompt();
+    QCOMPARE(mume.state("g"), QStringLiteral("unclear: passed over"));
+    QCOMPARE(mume.list->commandPending(QStringLiteral("g")), CommandPendingEnum::PENDING);
+    QVERIFY(items.expire(mume.clock).empty());
+
+    mume.wait(CommandList::STEP_TIMEOUT_MS - 1);
+    QCOMPARE(mume.list->commandPending(QStringLiteral("g")), CommandPendingEnum::PENDING);
+    QVERIFY(items.expire(mume.clock).empty());
+
+    mume.wait(1);
+    QCOMPARE(mume.list->commandPending(QStringLiteral("g")), CommandPendingEnum::TIMED_OUT);
+    const auto timedOut = items.expire(mume.clock);
+    QCOMPARE(timedOut.size(), size_t{1});
+    QCOMPARE(timedOut.front().id, QStringLiteral("g"));
+    QCOMPARE(timedOut.front().status, QStringLiteral("unknown"));
+    QCOMPARE(timedOut.front().text.size(), 1);
+    QVERIFY(timedOut.front().text.front().contains(QStringLiteral("timed out")));
+
+    mume.send("get dagger", "d");
+    SentCommand daggerCmd{QStringLiteral("get dagger"), mume.clock};
+    daggerCmd.id = QStringLiteral("d");
+    QVERIFY(items.accept(daggerCmd).has_value());
+    mume.list->end(QStringLiteral("manual"));
+    QCOMPARE(mume.list->commandPending(QStringLiteral("d")), CommandPendingEnum::CLOSED);
+    const auto closed = items.expire(mume.clock);
+    QCOMPARE(closed.size(), size_t{1});
+    QCOMPARE(closed.front().id, QStringLiteral("d"));
+    QCOMPARE(closed.front().status, QStringLiteral("unknown"));
+    QVERIFY(closed.front().text.empty());
+
+    Channel dropping;
+    ItemCommandTracker dropItems;
+    dropItems.setCommandPending(
+        [&dropping](const QString &id) { return dropping.observer.commandPending(id); });
+    dropping.submit("drop helm", "dh");
+    CommandRequest held;
+    held.text = QStringLiteral("drop boots");
+    held.id = QStringLiteral("db");
+    held.sender = QStringLiteral("typed");
+    held.owner = 1;
+    held.step = 2;
+    dropping.list->hold(held);
+    SentCommand bootsCmd{QStringLiteral("drop boots"), dropping.clock};
+    bootsCmd.id = QStringLiteral("db");
+    QVERIFY(dropItems.accept(bootsCmd).has_value());
+    QCOMPARE(dropping.list->drop(QStringLiteral("db")), CommandList::DropEnum::TAKEN_BACK);
+    QCOMPARE(dropping.list->commandPending(QStringLiteral("db")), CommandPendingEnum::CLOSED);
+    const auto dropped = dropItems.expire(dropping.clock);
+    QCOMPARE(dropped.size(), size_t{1});
+    QCOMPARE(dropped.front().id, QStringLiteral("db"));
+    QCOMPARE(dropped.front().status, QStringLiteral("unknown"));
+    QVERIFY(dropped.front().text.empty());
+
+    QVERIFY(commandTraitsOf(QStringLiteral("L N")).textOnly);
+    QVERIFY(commandTraitsOf(QStringLiteral("look North")).textOnly);
 }
 
 QTEST_MAIN(TestCommandList)

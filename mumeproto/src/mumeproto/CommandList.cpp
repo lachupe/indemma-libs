@@ -204,7 +204,7 @@ CommandList::CommandList(GameObserver &observer,
         [this](const CommandMatchFn &accepts, const CommandMatchEnum match) {
             return findCommand(accepts, match);
         },
-        [this](const QString &id) { return isCommandPending(id); });
+        [this](const QString &id) { return commandPending(id); });
 }
 
 CommandList::~CommandList()
@@ -444,14 +444,19 @@ std::optional<SentCommand> CommandList::findCommand(const CommandMatchFn &accept
         if (entry == nullptr) {
             return std::nullopt;
         }
-        if (match == CommandMatchEnum::ANSWERED && !takesInTurn(entry->traits, m_block)) {
+        if (match == CommandMatchEnum::ANSWERED
+            && (hasWordsMatch() || !takesInTurn(entry->traits, m_block))) {
             return std::nullopt;
         }
         return matched(entry);
     }
     const auto sent = [](const Entry &entry) { return entry->state == S::SENT; };
-    const auto owed = [](const Entry &entry) { return entry->isOwedAnAnswer(); };
-    const auto listening = [](const Entry &entry) { return entry->isListening(); };
+    const auto owed = [](const Entry &entry) {
+        return entry->state != S::SENT && entry->isOwedAnAnswer();
+    };
+    const auto listening = [](const Entry &entry) {
+        return entry->isListening() && !entry->isOwedAnAnswer();
+    };
     for (const auto pred : {+sent, +owed, +listening}) {
         for (const Entry &entry : m_commands) {
             if (!pred(entry)) {
@@ -465,10 +470,20 @@ std::optional<SentCommand> CommandList::findCommand(const CommandMatchFn &accept
     return std::nullopt;
 }
 
-bool CommandList::isCommandPending(const QString &id) const
+CommandPendingEnum CommandList::commandPending(const QString &id) const
 {
     const Entry entry = find(id);
-    return entry != nullptr && (entry->state == S::WAITING || entry->state == S::SENT);
+    if (entry == nullptr) {
+        return CommandPendingEnum::CLOSED;
+    }
+    if (entry->state == S::WAITING || entry->state == S::SENT) {
+        return CommandPendingEnum::PENDING;
+    }
+    if (entry->isOwedAnAnswer()) {
+        return entry->clockOver ? CommandPendingEnum::TIMED_OUT : CommandPendingEnum::PENDING;
+    }
+    return entry->clockOver && entry->isListening() ? CommandPendingEnum::TIMED_OUT
+                                                    : CommandPendingEnum::CLOSED;
 }
 
 std::vector<GmcpMessage> CommandList::states() const
@@ -712,6 +727,25 @@ void CommandList::judge()
     }
 }
 
+bool CommandList::hasWordsMatch() const
+{
+    const ListedCommand *const oldest = oldestSent();
+    const auto waitsAndCosts = [](const Entry &entry) {
+        return entry->isListening() && entry->traits.costs;
+    };
+    return std::any_of(m_commands.begin(),
+                       m_commands.end(),
+                       [this, oldest, &waitsAndCosts](const Entry &entry) {
+                           return entry->isOpen()
+                                  && answerFit(entry->request.text,
+                                               entry->traits,
+                                               m_block,
+                                               entry.get() == oldest || waitsAndCosts(entry))
+                                             .fit
+                                         != AnswerFitEnum::NONE;
+                       });
+}
+
 bool CommandList::judgeWords(const std::vector<Entry> &open)
 {
     struct NODISCARD Fitting final
@@ -918,6 +952,8 @@ void CommandList::expire()
         entry->clockOver = true;
         if (entry->state == S::SENT) {
             change(entry, S::UNCLEAR, g_noAnswer);
+        } else if (entry->isOwedAnAnswer()) {
+            entry->changedAt = at;
         }
         if (m_listener != nullptr) {
             m_listener->onClockRanOut(*entry);

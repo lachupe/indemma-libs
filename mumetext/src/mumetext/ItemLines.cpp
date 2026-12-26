@@ -921,16 +921,29 @@ void ItemCommandTracker::receiveLine(const QString &line)
             obs.text.push_back(text.left(1024));
         }
     };
-    const auto inTurn = queryCommand({}, CommandMatchEnum::IN_TURN);
-    Pending *const turnPending = inTurn.has_value() ? findPending(inTurn->id) : nullptr;
-    if (turnPending != nullptr) {
-        appendText(turnPending->observation);
-    }
-    if (parseItemEvent(text).has_value()) {
+    if (const auto event = parseItemEvent(text); event.has_value()) {
+        const auto matched = queryCommand(
+            [this, &event](const SentCommand &sent) {
+                const Pending *const entry = findPending(sent.id);
+                if (entry == nullptr) {
+                    return false;
+                }
+                return event->action == ItemActionEnum::REFUSED
+                       || itemEventReply(entry->observation.action, *event).has_value();
+            },
+            CommandMatchEnum::BY_WORDS);
+        if (matched.has_value()) {
+            if (Pending *const pending = findPending(matched->id)) {
+                appendText(pending->observation);
+            }
+        }
         return;
     }
+    const auto inTurn = queryCommand({}, CommandMatchEnum::IN_TURN);
+    Pending *const turnPending = inTurn.has_value() ? findPending(inTurn->id) : nullptr;
     if (text == QStringLiteral("Ok.")) {
         if (turnPending != nullptr) {
+            appendText(turnPending->observation);
             if (const std::optional<bool> landed = itemLineReply(turnPending->observation.action,
                                                                  text)) {
                 ++(landed.value() ? turnPending->observation.successes
@@ -945,18 +958,19 @@ void ItemCommandTracker::receiveLine(const QString &line)
             return entry != nullptr && itemLineReply(entry->observation.action, text).has_value();
         },
         CommandMatchEnum::BY_WORDS);
-    if (!matched.has_value()) {
+    if (matched.has_value()) {
+        if (Pending *const pending = findPending(matched->id)) {
+            appendText(pending->observation);
+            if (const std::optional<bool> landed = itemLineReply(pending->observation.action,
+                                                                 text)) {
+                ++(landed.value() ? pending->observation.successes
+                                  : pending->observation.refusals);
+            }
+        }
         return;
     }
-    Pending *const pending = findPending(matched->id);
-    if (pending == nullptr) {
-        return;
-    }
-    if (pending != turnPending) {
-        appendText(pending->observation);
-    }
-    if (const std::optional<bool> landed = itemLineReply(pending->observation.action, text)) {
-        ++(landed.value() ? pending->observation.successes : pending->observation.refusals);
+    if (turnPending != nullptr) {
+        appendText(turnPending->observation);
     }
 }
 
@@ -1007,12 +1021,15 @@ std::vector<ItemCommandObservation> ItemCommandTracker::expire(const int64_t)
         return result;
     }
     std::erase_if(m_pending, [this, &result](Pending &entry) {
-        if (isCommandPending(entry.observation.id)) {
+        const CommandPendingEnum state = commandPending(entry.observation.id);
+        if (state == CommandPendingEnum::PENDING) {
             return false;
         }
         entry.observation.status = QStringLiteral("unknown");
-        entry.observation.text.push_back(
-            QStringLiteral("MMapper: command observation timed out; refresh before retrying."));
+        if (state == CommandPendingEnum::TIMED_OUT) {
+            entry.observation.text.push_back(
+                QStringLiteral("MMapper: command observation timed out; refresh before retrying."));
+        }
         result.push_back(std::move(entry.observation));
         return true;
     });

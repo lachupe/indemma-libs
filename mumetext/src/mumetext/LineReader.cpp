@@ -55,9 +55,9 @@ std::optional<SentCommand> LineReader::queryCommand(const CommandMatchFn &accept
     return m_commandQuery(accepts, match);
 }
 
-bool LineReader::isCommandPending(const QString &id) const
+CommandPendingEnum LineReader::commandPending(const QString &id) const
 {
-    return m_commandPending && m_commandPending(id);
+    return m_commandPending ? m_commandPending(id) : CommandPendingEnum::CLOSED;
 }
 
 void LineReaders::setCommandQuery(const CommandQueryFn &query)

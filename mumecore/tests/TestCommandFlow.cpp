@@ -34,17 +34,30 @@ const std::string ECHO_OFF = "\xff\xfb\x01";
 const std::string ECHO_ON = "\xff\xfc\x01";
 const std::string STATE = "MMapper.Command.State";
 
+int64_t g_nextNow = 50000;
+
 class Game final
 {
 private:
     mmapper::MumeCore m_core;
     std::vector<mmapper::MumeCore::Package> m_packages;
-    int64_t m_now = 50000;
+    int64_t m_now = 0;
+
+    void tickNow()
+    {
+        if (m_now > g_nextNow) {
+            g_nextNow = m_now;
+        } else {
+            m_now = g_nextNow;
+        }
+        m_core.tick(m_now);
+    }
 
 public:
     explicit Game(const std::string &command = R"("MMapper.Command 1",)")
+        : m_now{g_nextNow}
     {
-        m_core.tick(m_now);
+        tickNow();
         m_core.sendFromFrontend("Core.Hello", R"({"client":"TestCommandFlow","version":"1"})");
         m_core.sendFromFrontend("Core.Supports.Set",
                                 "[" + command
@@ -72,8 +85,16 @@ public:
     {
         m_core.feedFromMud(bytes);
         m_now += 100;
-        m_core.tick(m_now);
+        tickNow();
         std::ignore = m_core.takeToMud();
+        take();
+    }
+    void advance(const int64_t ms)
+    {
+        for (int64_t passed = 0; passed < ms; passed += 250) {
+            m_now += 250;
+            tickNow();
+        }
         take();
     }
     std::string request(const std::string &name, const std::string &json)
@@ -89,7 +110,7 @@ public:
                                 R"({"id":")" + id + R"(","text":")" + text + R"("})");
         for (int64_t passed = 0; passed < ms; passed += 250) {
             m_now += 250;
-            m_core.tick(m_now);
+            tickNow();
         }
         take();
     }
@@ -130,6 +151,16 @@ public:
     {
         for (auto it = m_packages.rbegin(); it != m_packages.rend(); ++it) {
             if (it->name == name) {
+                return it->json;
+            }
+        }
+        return {};
+    }
+    [[nodiscard]] std::string lastPackageContaining(const std::string_view name,
+                                                    const std::string_view needle) const
+    {
+        for (auto it = m_packages.rbegin(); it != m_packages.rend(); ++it) {
+            if (it->name == name && it->json.find(needle) != std::string::npos) {
                 return it->json;
             }
         }
@@ -483,6 +514,93 @@ void lookAcrossCombatPromptTest()
               && game.lastPackage("MMapper.Room.Look").find("fight") != std::string::npos,
           "look north preserves fight reason across combat prompt: "
               + game.lastPackage("MMapper.Room.Look"));
+
+    game.clearPackages();
+    std::ignore = game.input("lk-2", "l n");
+    game.feed("You evade *a Dreadful Orc*'s bash, causing him to fall flat on his face.\r\n"
+              + PROMPT);
+    check(game.is("lk-2", "sent"), "untagged combat line does not close look north");
+    game.feed("The giant, strong wooden is closed.\r\n" + PROMPT);
+    check(game.is("lk-2", "done"), "look north closes after untagged combat prompt");
+    const std::string untagged = game.lastPackage("MMapper.Room.Look");
+    check(untagged.find(R"("dir":"north")") != std::string::npos
+              && untagged.find("fight") != std::string::npos
+              && untagged.find("extra-prompt") != std::string::npos,
+          "untagged combat prompt keeps look north with fight and extra-prompt: " + untagged);
+
+    game.clearPackages();
+    std::ignore = game.input("lk-3", "L N");
+    game.feed("<hit>You evade *a Dreadful Orc*'s bash, causing him to fall flat on his face.</hit>\r\n"
+              + PROMPT);
+    check(game.is("lk-3", "sent"), "uppercase L N stays open across tagged combat prompt");
+    game.feed("The giant, strong wooden is closed.\r\n" + PROMPT);
+    check(game.is("lk-3", "done")
+              && game.lastPackage("MMapper.Room.Look").find(R"("dir":"north")") != std::string::npos,
+          "uppercase L N publishes Room.Look after tagged combat prompt: "
+              + game.lastPackage("MMapper.Room.Look"));
+
+    game.clearPackages();
+    std::ignore = game.input("lk-4", "L N");
+    game.feed("You evade *a Dreadful Orc*'s bash, causing him to fall flat on his face.\r\n"
+              + PROMPT);
+    check(game.is("lk-4", "sent"), "uppercase L N stays open across untagged combat prompt");
+    game.feed("The giant, strong wooden is closed.\r\n" + PROMPT);
+    check(game.is("lk-4", "done")
+              && game.lastPackage("MMapper.Room.Look").find(R"("dir":"north")") != std::string::npos,
+          "uppercase L N publishes Room.Look after untagged combat prompt: "
+              + game.lastPackage("MMapper.Room.Look"));
+}
+
+void itemOrderingAndExpiryTest()
+{
+    Game game;
+    game.enter();
+    std::ignore = game.input("it-1", "get sword");
+    std::ignore = game.input("it-2", "wear ring");
+    game.feed("<movement>A hungry wolf arrives from the east.</movement>\r\n" + PROMPT);
+    check(game.is("it-1", "sent") && game.is("it-2", "sent"),
+          "movement line leaves both item commands open");
+    game.feed("You put a ruby ring on your right finger.\r\n" + PROMPT);
+    check(game.is("it-2", "done") && game.is("it-1", "unclear"),
+          "wear settles while get sword is passed over");
+    const std::string wearObs = game.lastPackageContaining("MMapper.Char.Command",
+                                                           R"("id":"it-2")");
+    check(wearObs.find(R"("status":"observed")") != std::string::npos
+              && wearObs.find("You put a ruby ring on your right finger.") != std::string::npos,
+          "wear ring observed with its own line text: " + wearObs);
+    check(game.lastPackageContaining("MMapper.Char.Command", R"("id":"it-1")")
+                  .find(R"("status":"unknown")")
+              == std::string::npos,
+          "passed-over get sword stays pending after wear prompt");
+    game.feed("You get a sword.\r\n" + PROMPT);
+    const std::string getObs = game.lastPackageContaining("MMapper.Char.Command", R"("id":"it-1")");
+    check(game.is("it-1", "done") && getObs.find(R"("status":"observed")") != std::string::npos
+              && getObs.find("You get a sword.") != std::string::npos
+              && getObs.find("You put a ruby ring on your right finger.") == std::string::npos
+              && getObs.find("hungry wolf") == std::string::npos,
+          "get sword observed with only its own text: " + getObs);
+
+    Game expiring;
+    expiring.enter();
+    std::ignore = expiring.input("ex-1", "get sword");
+    std::ignore = expiring.input("ex-2", "wear ring");
+    expiring.feed("You put a ruby ring on your right finger.\r\n" + PROMPT);
+    check(expiring.is("ex-1", "unclear") && expiring.says("ex-1", "passed over"),
+          "ex-1 is passed over before expiry");
+    expiring.advance(2000);
+    check(expiring.lastPackageContaining("MMapper.Char.Command", R"("id":"ex-1")")
+                  .find(R"("status":"unknown")")
+              == std::string::npos,
+          "passed-over ex-1 stays pending before 5 s timeout");
+
+    Game closed;
+    closed.enter();
+    std::ignore = closed.input("cl-1", "get sword");
+    closed.lose();
+    const std::string lost = closed.lastPackageContaining("MMapper.Char.Command", R"("id":"cl-1")");
+    check(lost.find(R"("status":"unknown")") != std::string::npos
+              && lost.find("timed out") == std::string::npos,
+          "non-timeout disconnect closes cl-1 without timed out text: " + lost);
 }
 
 } // namespace
@@ -502,6 +620,7 @@ int main()
     refusedCommandsTest();
     considerKeepsTargetTest();
     lookAcrossCombatPromptTest();
+    itemOrderingAndExpiryTest();
     std::printf("%d of %d checks failed\n", g_failures, g_checks);
     return g_failures == 0 ? 0 : 1;
 }
