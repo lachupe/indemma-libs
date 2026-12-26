@@ -167,6 +167,8 @@ void replayTest()
                                R"({"id":"v","action":"shop.value","item":"lantern"})");
     shop.feed("<tell>An armourer tells you 'I'd give you two silver for that.'</tell>\r\n"
               + PROMPT);
+    check(shop.count("MMapper.Shop.Deal", R"("kind":"value")") == 1,
+          "shop.value publishes one Shop.Deal");
     shop.attach();
     check(shop.count("MMapper.Char.Inventory", "brass lantern") == 1,
           "a value quote does not clear inventory replay");
@@ -199,6 +201,37 @@ void replayTest()
     shop.attach();
     check(shop.count("MMapper.Char.Inventory") == 0,
           "a sell deal clears inventory replay for a late client");
+    shop.type("inventory");
+    shop.feed("You are carrying:\r\na brass lantern\r\na helmet\r\n\r\n" + PROMPT);
+    shop.attach();
+    check(shop.count("MMapper.Char.Inventory", "helmet") == 1,
+          "a fresh inventory before mend is replayed again");
+    shop.clear();
+    std::ignore = shop.request("MMapper.Trade.Request",
+                               R"({"id":"m","action":"shop.mend","item":"helmet"})");
+    shop.feed("<tell>An armourer tells you 'That will be two silver, please.'</tell>\r\n"
+              + PROMPT);
+    check(shop.count("MMapper.Shop.Deal", R"("kind":"mend")") == 1,
+          "shop.mend publishes one Shop.Deal");
+    shop.attach();
+    check(shop.count("MMapper.Char.Inventory") == 0,
+          "shop.mend clears inventory replay for a late client");
+    shop.type("inventory");
+    shop.feed("You are carrying:\r\na brass lantern\r\na helmet\r\n\r\n" + PROMPT);
+    shop.attach();
+    check(shop.count("MMapper.Char.Inventory", "helmet") == 1,
+          "a fresh inventory before resize is replayed again");
+    shop.clear();
+    std::ignore = shop.request("MMapper.Trade.Request",
+                               R"({"id":"r","action":"shop.resize","item":"helmet"})");
+    shop.feed("An armourer resizes a helmet to fit you.\r\n"
+              "<tell>An armourer tells you 'The total comes to two silver.'</tell>\r\n"
+              + PROMPT);
+    check(shop.count("MMapper.Shop.Deal", R"("kind":"resize")") == 1,
+          "shop.resize publishes one Shop.Deal");
+    shop.attach();
+    check(shop.count("MMapper.Char.Inventory") == 0,
+          "shop.resize clears inventory replay for a late client");
 }
 
 void statTest()

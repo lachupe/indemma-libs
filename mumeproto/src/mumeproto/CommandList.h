@@ -86,6 +86,7 @@ public:
     virtual void onPrompt() = 0;
     virtual void onFightStarted() {}
     virtual void onTick() {}
+    virtual void onCommandEvicted(const ListedCommand &) {}
     NODISCARD virtual bool onPager(const PagerLine &pager) = 0;
 };
 

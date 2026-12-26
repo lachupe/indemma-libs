@@ -1511,6 +1511,38 @@ void TestCommandList::checkStateAndResolveTest()
     QVERIFY(!ended.list->resolveByState(QStringLiteral("e"), QStringLiteral("confirmed")));
     ended.wait(CommandList::STEP_TIMEOUT_MS);
     QVERIFY(!ended.list->stateOf(QStringLiteral("e")).has_value());
+
+    struct NODISCARD EvictSpy final : CommandListener
+    {
+        QStringList evicted;
+        void onCommandLeft(const ListedCommand &) final {}
+        void onEmptyLineLeft() final {}
+        void onCommandChanged(const ListedCommand &) final {}
+        void onClockRanOut(const ListedCommand &) final {}
+        void onEnding(const QString &) final {}
+        void onPrompt() final {}
+        void onCommandEvicted(const ListedCommand &command) final { evicted << command.request.id; }
+        NODISCARD bool onPager(const PagerLine &) final { return false; }
+    };
+    Channel fullChecks;
+    EvictSpy spy;
+    fullChecks.list->setListener(&spy);
+    for (size_t i = 0; i < CommandList::MAX_COMMANDS; ++i) {
+        const QByteArray id = QByteArrayLiteral("c") + QByteArray::number(static_cast<qulonglong>(i));
+        fullChecks.send("buy 3", id.constData());
+    }
+    fullChecks.wait(CommandList::STEP_TIMEOUT_MS);
+    for (size_t i = 0; i < CommandList::MAX_COMMANDS; ++i) {
+        fullChecks.list->setCheck(QStringLiteral("c%1").arg(i), QStringLiteral("due"));
+    }
+    fullChecks.send("buy 3", "c-extra");
+    QCOMPARE(spy.evicted, QStringList{"c0"});
+    QVERIFY(!fullChecks.list->stateOf(QStringLiteral("c0")).has_value());
+    QVERIFY(fullChecks.list->stateOf(QStringLiteral("c-extra")).has_value());
+    fullChecks.send("buy 3", "c0");
+    QCOMPARE(fullChecks.state("c0"), QStringLiteral("sent"));
+    QCOMPARE(spy.evicted, (QStringList{"c0", "c-extra"}));
+    fullChecks.list->setListener(nullptr);
 }
 
 QTEST_MAIN(TestCommandList)

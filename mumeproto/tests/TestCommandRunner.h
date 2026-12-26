@@ -74,4 +74,5 @@ private Q_SLOTS:
     static void fightStopsDialogTest();
     static void queuedReadsRulesTest();
     static void unclearCostlyCheckTest();
+    static void checkEvictionTest();
 };

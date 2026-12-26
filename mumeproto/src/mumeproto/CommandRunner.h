@@ -221,6 +221,7 @@ private:
     void onPrompt() final;
     void onFightStarted() final;
     void onTick() final;
+    void onCommandEvicted(const ListedCommand &command) final;
     NODISCARD bool onPager(const PagerLine &pager) final;
 
 private:

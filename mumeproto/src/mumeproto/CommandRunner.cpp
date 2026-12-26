@@ -812,16 +812,13 @@ void CommandRunner::finish(const TradeStatusEnum status,
     const bool reply = op.kind == KindEnum::SHOP_VALUE || op.kind == KindEnum::SHOP_MEND
                        || op.kind == KindEnum::SHOP_RESIZE;
     if (reply && status == TradeStatusEnum::DONE) {
-        if (op.kind == KindEnum::SHOP_MEND || op.kind == KindEnum::SHOP_RESIZE) {
-            clearPurseAndPackBaselines();
-        }
         ShopDeal deal = readKeeperReply(op.kind == KindEnum::SHOP_VALUE  ? ShopDealKindEnum::VALUE
                                         : op.kind == KindEnum::SHOP_MEND ? ShopDealKindEnum::MEND
                                                                          : ShopDealKindEnum::RESIZE,
                                         m_commands.block().withoutSpeech());
         deal.item = op.item;
         deal.request = op.state.id;
-        m_publish(frontend_messages::makeShopDeal(deal));
+        m_observer.observeShopDeal(deal);
     }
     op.state.status = status;
     op.state.reason = reason;
@@ -971,6 +968,7 @@ void CommandRunner::onCommandChanged(const ListedCommand &command)
         }
     } else if (command.state == CommandStateEnum::UNCLEAR) {
         maybeScheduleCheck(command);
+        m_capturedBaselines.erase(command.request.id);
     }
     if (!m_op.has_value() || command.request.owner != m_op->serial) {
         return;
@@ -1091,6 +1089,12 @@ void CommandRunner::onClockRanOut(const ListedCommand &command)
     } else {
         finishUnclear(command);
     }
+}
+
+void CommandRunner::onCommandEvicted(const ListedCommand &command)
+{
+    m_capturedBaselines.erase(command.request.id);
+    cancelPendingCheck(command.request.id);
 }
 
 void CommandRunner::onEnding(const QString &reason)
@@ -1243,23 +1247,26 @@ void CommandRunner::finishCheckRead(const QString &commandId,
     if (it == m_pendingChecks.end()) {
         return;
     }
-    PendingCheck &pending = it->second;
-    pending.remaining = std::max(0, pending.remaining - 1);
-    if (confirmed && !pending.confirmed) {
-        pending.confirmed = true;
-        std::ignore = m_commands.resolveByState(commandId, QStringLiteral("confirmed"));
+    it->second.remaining = std::max(0, it->second.remaining - 1);
+    const bool resolveNow = confirmed && !it->second.confirmed;
+    if (resolveNow) {
+        it->second.confirmed = true;
     } else if (inconclusive) {
-        pending.inconclusive = true;
+        it->second.inconclusive = true;
     }
-    if (pending.remaining == 0) {
-        const bool wasConfirmed = pending.confirmed;
-        const bool wasInconclusive = pending.inconclusive;
+    const int remaining = it->second.remaining;
+    const bool wasConfirmed = it->second.confirmed;
+    const bool wasInconclusive = it->second.inconclusive;
+    if (remaining == 0) {
         m_pendingChecks.erase(it);
-        if (!wasConfirmed) {
-            m_commands.setCheck(commandId,
-                                wasInconclusive ? QStringLiteral("inconclusive")
-                                                : QStringLiteral("unchanged"));
-        }
+    }
+    if (resolveNow) {
+        std::ignore = m_commands.resolveByState(commandId, QStringLiteral("confirmed"));
+    }
+    if (remaining == 0 && !wasConfirmed) {
+        m_commands.setCheck(commandId,
+                            wasInconclusive ? QStringLiteral("inconclusive")
+                                            : QStringLiteral("unchanged"));
     }
 }
 

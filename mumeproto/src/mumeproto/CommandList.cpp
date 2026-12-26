@@ -130,6 +130,12 @@ NODISCARD bool isHeldEntry(const std::shared_ptr<ListedCommand> &entry)
     return entry->state == S::WAITING && entry->reason != g_leaving;
 }
 
+NODISCARD bool isCheckActive(const std::shared_ptr<ListedCommand> &entry)
+{
+    return !entry->ended && entry->state == S::UNCLEAR
+           && (entry->check == g_checkDue || entry->check == g_checkRunning);
+}
+
 } // namespace
 
 GmcpMessage makeCommandState(const ListedCommand &command, const int64_t nowMs)
@@ -338,7 +344,7 @@ bool CommandList::makeRoom()
         return true;
     }
     auto it = std::find_if(m_commands.begin(), m_commands.end(), [](const Entry &entry) {
-        return entry->state != S::WAITING && entry->state != S::SENT;
+        return entry->state != S::WAITING && entry->state != S::SENT && !isCheckActive(entry);
     });
     if (it == m_commands.end()) {
         it = std::find_if(m_commands.begin(), m_commands.end(), [](const Entry &entry) {
@@ -351,10 +357,18 @@ bool CommandList::makeRoom()
         });
     }
     if (it == m_commands.end()) {
+        it = std::find_if(m_commands.begin(), m_commands.end(), [](const Entry &entry) {
+            return entry->state != S::WAITING && entry->state != S::SENT;
+        });
+    }
+    if (it == m_commands.end()) {
         return false;
     }
     const Entry entry = *it;
     m_commands.erase(it);
+    if (m_listener != nullptr) {
+        m_listener->onCommandEvicted(*entry);
+    }
     if (entry->state == S::WAITING) {
         change(entry, S::DROPPED, g_listFull);
         return true;
@@ -1182,10 +1196,7 @@ void CommandList::expire()
         }
     }
     std::erase_if(m_commands, [at](const Entry &entry) {
-        const bool checkActive = !entry->ended && entry->state == S::UNCLEAR
-                                 && (entry->check == g_checkDue
-                                     || entry->check == g_checkRunning);
-        return !checkActive && entry->state != S::WAITING && entry->state != S::SENT
+        return !isCheckActive(entry) && entry->state != S::WAITING && entry->state != S::SENT
                && at - entry->changedAt >= STEP_TIMEOUT_MS && (entry->clockOver || entry->ended);
     });
     syncQuiet();
