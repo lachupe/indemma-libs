@@ -30,6 +30,7 @@ private Q_SLOTS:
     static void gagIsLevelZeroTest();
     static void ownLinesAreNeverGaggedTest();
     static void levelByKindIdTest();
+    static void classIdTest();
     static void markPartTest();
     static void markLaterRuleWinsTest();
     static void actionsFanOutTest();

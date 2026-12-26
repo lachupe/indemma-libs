@@ -55,6 +55,18 @@ QString LineEngine::kindIdOfRuleId(const QString &ruleId)
     return trimmedPrefix(trimmedPrefix(ruleId, QStringLiteral("d.tag.")), QStringLiteral("d."));
 }
 
+QString LineEngine::classIdOf(const LineInput &input) const
+{
+    LogLine tagsAlone;
+    tagsAlone.tags = input.tags;
+    tagsAlone.about = input.about;
+    const LogResult ranked = m_shipped.classify(tagsAlone, input.context);
+    if (ranked.rule == nullptr || !ranked.rule->id.startsWith(QStringLiteral("d.tag."))) {
+        return QString{};
+    }
+    return kindIdOf(*ranked.rule);
+}
+
 bool LineEngine::loadShipped(const QByteArray &json, QString *const error)
 {
     LogRuleSet fresh;
@@ -172,6 +184,9 @@ LineFate LineEngine::run(const LineInput &input, const bool count) const
         }
     }
     fate.decisions.push_back(shippedDecision);
+    if (const QString classId = classIdOf(input); classId != fate.kindId) {
+        fate.classId = classId;
+    }
 
     const auto setDecision = [&fate](const QString &field, const Compiled &rule) {
         FateDecision decision;
@@ -201,7 +216,7 @@ LineFate LineEngine::run(const LineInput &input, const bool count) const
         for (size_t i = 0; i < m_rules.size(); ++i) {
             const FateRuleSpec &candidate = m_rules[i].spec;
             if (candidate.kind == FateRuleKindEnum::REACTION && candidate.off && candidate.enabled
-                && !candidate.kindId.isEmpty() && candidate.kindId == fate.kindId
+                && fate.isOfKind(candidate.kindId)
                 && m_rules[i].error.isEmpty()
                 && (candidate.pattern.isEmpty()
                     || m_rules[i].pattern.captures(fate.cleaned, &spans).has_value())) {
@@ -223,7 +238,7 @@ LineFate LineEngine::run(const LineInput &input, const bool count) const
         const bool byKind = !spec.kindId.isEmpty() && spec.pattern.isEmpty();
         std::optional<PowwowCaptures> found;
         if (byKind) {
-            if (fate.kindId != spec.kindId) {
+            if (!fate.isOfKind(spec.kindId)) {
                 continue;
             }
         } else {
@@ -286,7 +301,7 @@ LineFate LineEngine::run(const LineInput &input, const bool count) const
             break;
         }
         case FateRuleKindEnum::REACTION: {
-            if (spec.kindId.isEmpty() || fate.kindId != spec.kindId || index < reactionsFrom) {
+            if (!fate.isOfKind(spec.kindId) || index < reactionsFrom) {
                 continue;
             }
             fate.matched.push_back(matchedRow);

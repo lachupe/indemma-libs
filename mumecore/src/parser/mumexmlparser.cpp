@@ -502,11 +502,11 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                 m_observer.observeLoginPrompt(*loginPrompt);
                 facts.tags.insert(LineTagEnum::LOGIN);
             }
-        }
-        if (isLoginBannerLine(plain)) {
-            facts.tags.insert(LineTagEnum::LOGIN);
-            if (facts.kind.isEmpty()) {
-                facts.kind = QStringLiteral("login.banner");
+            if (isLoginBannerLine(plain)) {
+                facts.tags.insert(LineTagEnum::LOGIN);
+                if (facts.kind.isEmpty()) {
+                    facts.kind = QStringLiteral("login.banner");
+                }
             }
         }
         // A rent, camp rent or quit, or MUME's menu: the character has left the game with the

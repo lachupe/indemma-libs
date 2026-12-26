@@ -91,6 +91,7 @@ struct NODISCARD LineFate final
 {
     QString cleaned;
     QString kindId;
+    QString classId;
     int level = LogRuleSet::UNKNOWN_PRIORITY;
     LogRouteEnum route = LogRouteEnum::LOG;
     QString zone;
@@ -102,6 +103,10 @@ struct NODISCARD LineFate final
 
     NODISCARD bool gagged() const { return level == 0; }
     NODISCARD const FateDecision *decisionOf(const QString &field) const;
+    NODISCARD bool isOfKind(const QString &id) const
+    {
+        return !id.isEmpty() && (id == kindId || id == classId);
+    }
 };
 
 class NODISCARD LineEngine final
@@ -148,6 +153,7 @@ public:
 
 private:
     NODISCARD LineFate run(const LineInput &input, bool count) const;
+    NODISCARD QString classIdOf(const LineInput &input) const;
 };
 
 } // namespace mumeproto

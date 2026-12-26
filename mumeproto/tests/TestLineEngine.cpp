@@ -19,6 +19,7 @@ const QByteArray SHIPPED = R"({"version":1,"rules":[
  {"id":"d.tag.comm.tell","tags":["comm.tell"],"priority":10},
  {"id":"d.tag.comm.gtell","tags":["comm.gtell"],"priority":10,"route":"screen"},
  {"id":"d.tag.combat.blow","tags":["combat.blow"],"priority":6},
+ {"id":"d.tag.combat.flee.you","tags":["combat.flee"],"when":{"who":["you"]},"priority":4},
  {"id":"d.t.g1","text":"The sun slowly disappears in the west.","priority":3},
  {"id":"d.t.g2","text":"You feel hungry.","priority":7}
 ]})";
@@ -375,6 +376,43 @@ void TestLineEngine::levelByKindIdTest()
     QVERIFY(engine.setRules({spec})[0].error.isEmpty());
     QVERIFY(engine.evaluate(plainLine("You feel hungry.")).gagged());
     QVERIFY(!engine.evaluate(plainLine("The sun slowly disappears in the west.")).gagged());
+}
+
+void TestLineEngine::classIdTest()
+{
+    LineEngine engine = shipped();
+    FateRuleSpec rank;
+    rank.kind = FateRuleKindEnum::LEVEL;
+    rank.id = "saved";
+    rank.kindId = QStringLiteral("combat.flee.you");
+    rank.level = 9;
+    auto row = reaction("r", "combat.flee.you");
+    row.zone = QStringLiteral("card");
+    const auto errors = engine.setRules({rank, row});
+    QVERIFY(errors[0].error.isEmpty() && errors[1].error.isEmpty());
+
+    LineInput input = plainLine("You flee head over heels.");
+    input.tags = tags({"combat.flee"});
+    input.about = QStringLiteral("you");
+    input.kind = QStringLiteral("combat.flee.escaped");
+    LineFate fate = engine.evaluate(input);
+    QCOMPARE(fate.kindId, QStringLiteral("combat.flee.escaped"));
+    QCOMPARE(fate.classId, QStringLiteral("combat.flee.you"));
+    QCOMPARE(fate.level, 9);
+    QCOMPARE(fate.zone, QStringLiteral("card"));
+
+    input.about = QStringLiteral("group");
+    fate = engine.evaluate(input);
+    QVERIFY(fate.level != 9);
+    QVERIFY(fate.zone != QStringLiteral("card"));
+
+    row.off = true;
+    row.layer = FateLayerEnum::CORE;
+    auto system = reaction("s", "combat.flee.you");
+    system.zone = QStringLiteral("toast");
+    QVERIFY(engine.setRules({system, row})[0].error.isEmpty());
+    input.about = QStringLiteral("you");
+    QVERIFY(engine.evaluate(input).zone != QStringLiteral("toast"));
 }
 
 void TestLineEngine::markPartTest()

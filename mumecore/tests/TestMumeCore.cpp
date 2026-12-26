@@ -306,6 +306,21 @@ void logTest()
           "40 hit points after another's 400 are no loss");
 }
 
+void loginBannerTest()
+{
+    const std::string banner = "Welcome to the land of Middle-earth.\r\n";
+    Session game;
+    game.feed(banner + PROMPT);
+    check(game.seen.has("MMapper.Terminal.Output", "Welcome to the land")
+              && !game.seen.has("MMapper.Log.Line", "Welcome to the land"),
+          "the banner before play stays out of the log");
+    game.enter("Tester", LIT);
+    game.seen.clear();
+    game.feed(banner);
+    check(game.seen.has("MMapper.Log.Line", "Welcome to the land"),
+          "the same words in play are a line like any other");
+}
+
 void markupTest()
 {
     Session link;
@@ -776,6 +791,7 @@ int main()
     positionTest();
     logTest();
     markupTest();
+    loginBannerTest();
     rentOfferTest();
     originTest();
 
