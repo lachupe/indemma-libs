@@ -401,6 +401,10 @@ void TestLineEngine::classIdTest()
     QCOMPARE(fate.level, 9);
     QCOMPARE(fate.zone, QStringLiteral("card"));
 
+    LineInput keeper = tell("The innkeeper tells you 'Welcome.'");
+    keeper.kind = QStringLiteral("inn.keeper_tell");
+    QVERIFY(engine.evaluate(keeper).classId.isEmpty());
+
     input.about = QStringLiteral("group");
     fate = engine.evaluate(input);
     QVERIFY(fate.level != 9);

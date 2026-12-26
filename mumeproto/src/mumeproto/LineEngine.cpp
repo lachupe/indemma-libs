@@ -184,7 +184,9 @@ LineFate LineEngine::run(const LineInput &input, const bool count) const
         }
     }
     fate.decisions.push_back(shippedDecision);
-    if (const QString classId = classIdOf(input); classId != fate.kindId) {
+    const bool refined = fate.kindId.startsWith(QStringLiteral("combat."))
+                         || fate.kindId.startsWith(QStringLiteral("affect."));
+    if (const QString classId = refined ? classIdOf(input) : QString{}; classId != fate.kindId) {
         fate.classId = classId;
     }
 
