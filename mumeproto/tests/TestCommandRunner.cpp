@@ -7,6 +7,7 @@
 #include "mumeproto/CommandRunner.h"
 #include "mumeproto/FrontendSubscriptions.h"
 #include "mumeproto/GmcpMessage.h"
+#include "mumeproto/TradeMessages.h"
 #include "mumeproto/gameobserver.h"
 #include "mumetext/CharLines.h"
 #include "mumetext/ChunkFrame.h"
@@ -74,6 +75,12 @@ struct NODISCARD Mume final
                                                    break;
                                                }
                                            });
+        observer.sig2_shopDeal.connect(lifetime, [this](const ShopDeal &deal) {
+            if (!deal.request.isEmpty()) {
+                names.push_back(QStringLiteral("MMapper.Shop.Deal"));
+                ops.push_back(payloadOf(frontend_messages::makeShopDeal(deal)));
+            }
+        });
         commands = std::make_unique<CommandList>(
             observer,
             [this](const QString &line) {
@@ -118,7 +125,7 @@ struct NODISCARD Mume final
     /// The player types `line` in the driving frontend: FrontendServer::handleInput's order.
     void player(const QString &line)
     {
-        trade->beforePlayerLine();
+        trade->beforePlayerLine(line);
         CommandRequest request;
         request.text = line;
         request.sender = QStringLiteral("typed");
@@ -173,6 +180,18 @@ struct NODISCARD Mume final
     NODISCARD QString status() const { return last()["status"].toString(); }
     NODISCARD QString reason() const { return last()["reason"].toString(); }
 };
+
+NODISCARD QString stateOf(const Mume &mume, const char *const id)
+{
+    for (auto it = mume.states.rbegin(); it != mume.states.rend(); ++it) {
+        if ((*it)["id"].toString() == QString::fromUtf8(id)) {
+            const QString reason = (*it)["reason"].toString();
+            return (*it)["state"].toString()
+                   + (reason.isEmpty() ? QString{} : QStringLiteral(": ") + reason);
+        }
+    }
+    return {};
+}
 
 NODISCARD ShopDeal deal(const ShopDealKindEnum kind)
 {
@@ -252,7 +271,7 @@ struct NODISCARD Whole final
     }
     void player(const QString &line)
     {
-        trade->beforePlayerLine();
+        trade->beforePlayerLine(line);
         CommandRequest request;
         request.text = line;
         request.sender = QStringLiteral("typed");
@@ -1114,31 +1133,26 @@ void TestCommandRunner::quietAllowedTest()
 
 void TestCommandRunner::quietIdleTest()
 {
-    // It is sent only when no reply of the player's is still to come, and it never waits for
-    // that: asked while MUME is not idle, it is refused at once and nothing is sent. Here the
-    // player's `look` has gone out and its prompt has not come.
     Mume mume;
     mume.player(QStringLiteral("look"));
     mume.flush();
     mume.requestQuiet(R"({"id":"k","text":"prac"})");
     QCOMPARE(mume.sent, QStringList{"look"});
     QVERIFY(!mume.trade->busy());
-    QCOMPARE(mume.status(), QStringLiteral("refused"));
-    QCOMPARE(mume.reason(), QStringLiteral("not idle"));
-    QCOMPARE(mume.last()["text"].toString(), QStringLiteral("prac"));
-    QVERIFY(mume.quiet.isEmpty());
-    // Nothing is sent later either: the request is over.
+    QVERIFY(mume.ops.empty());
+    QCOMPARE(stateOf(mume, "k"), QStringLiteral("waiting: earlier command"));
     mume.line(QStringLiteral("A dark cave"));
     mume.prompt();
-    mume.clock += CommandList::SETTLE_MS;
+    QCOMPARE(mume.sent, QStringList{"look"});
+    QCOMPARE(stateOf(mume, "k"), QStringLiteral("waiting: not quiet"));
+    mume.clock += CommandList::SETTLE_MS - 1;
     mume.commands->expire();
     QCOMPARE(mume.sent, QStringList{"look"});
-    // Asked again once the prompt is in and half a second has gone: it goes at once.
-    mume.requestQuiet(R"({"id":"k2","text":"prac"})");
+    mume.clock += 1;
+    mume.commands->expire();
     QCOMPARE(mume.sent, (QStringList{"look", "prac"}));
     QVERIFY(mume.trade->busy());
 
-    // Two lines out and one prompt back: still one to come, so it is refused.
     Mume two;
     two.player(QStringLiteral("north"));
     two.player(QStringLiteral("look"));
@@ -1148,15 +1162,13 @@ void TestCommandRunner::quietIdleTest()
     two.clock += CommandList::SETTLE_MS;
     two.requestQuiet(R"({"id":"l","text":"prac"})");
     QCOMPARE(two.sent.size(), 2);
-    QCOMPARE(two.reason(), QStringLiteral("not idle"));
+    QCOMPARE(stateOf(two, "l"), QStringLiteral("waiting: earlier command"));
     two.line(QStringLiteral("A dark cave"));
     two.prompt();
     two.clock += CommandList::SETTLE_MS;
-    two.requestQuiet(R"({"id":"l2","text":"prac"})");
+    two.commands->expire();
     QCOMPARE(two.sent.back(), QStringLiteral("prac"));
 
-    // MUME is in the middle of saying something (a fight, no prompt since): refused at once,
-    // nothing sent, and nothing follows.
     Mume fight;
     fight.player(QStringLiteral("look"));
     fight.flush();
@@ -1166,14 +1178,11 @@ void TestCommandRunner::quietIdleTest()
     }
     fight.requestQuiet(R"({"id":"m","text":"prac"})");
     QCOMPARE(fight.sent, QStringList{"look"});
-    QCOMPARE(fight.status(), QStringLiteral("refused"));
-    QCOMPARE(fight.reason(), QStringLiteral("not idle"));
-    QCOMPARE(fight.last()["text"].toString(), QStringLiteral("prac"));
-    QVERIFY(fight.quiet.isEmpty());
-    QVERIFY(!fight.trade->busy());
+    QVERIFY(fight.ops.empty());
+    QCOMPARE(stateOf(fight, "m"), QStringLiteral("waiting: earlier command"));
     fight.clock += CommandList::STEP_TIMEOUT_MS;
     fight.commands->expire();
-    QCOMPARE(fight.sent, QStringList{"look"});
+    QCOMPARE(fight.sent, (QStringList{"look", "prac"}));
 
     Mume silent;
     silent.player(QStringLiteral("look"));
@@ -1181,9 +1190,9 @@ void TestCommandRunner::quietIdleTest()
     silent.clock += CommandList::STEP_TIMEOUT_MS - 1;
     silent.requestQuiet(R"({"id":"n","text":"prac"})");
     QCOMPARE(silent.sent, QStringList{"look"});
-    QCOMPARE(silent.reason(), QStringLiteral("not idle"));
+    QCOMPARE(stateOf(silent, "n"), QStringLiteral("waiting: earlier command"));
     silent.clock += 1;
-    silent.requestQuiet(R"({"id":"n2","text":"prac"})");
+    silent.commands->expire();
     QCOMPARE(silent.sent, (QStringList{"look", "prac"}));
 }
 
@@ -1325,26 +1334,26 @@ void TestCommandRunner::quietOverlapTest()
     QCOMPARE(busy.status(), QStringLiteral("refused"));
     QCOMPARE(busy.reason(), QStringLiteral("busy"));
     busy.requestQuiet(R"({"id":"q","text":"stat"})");
-    QCOMPARE(busy.names.back(), QStringLiteral("MMapper.Input.Reply"));
-    QCOMPARE(busy.reason(), QStringLiteral("busy"));
-    QCOMPARE(busy.last()["id"].toString(), QStringLiteral("q"));
+    QCOMPARE(stateOf(busy, "q"), QStringLiteral("waiting: earlier command"));
     QCOMPARE(busy.sent, QStringList{"prac"});
     Mume shop;
     shop.request(R"({"id":"r","action":"shop.list"})");
     shop.requestQuiet(R"({"id":"s","text":"prac"})");
-    QCOMPARE(shop.reason(), QStringLiteral("busy"));
-    QCOMPARE(shop.last()["id"].toString(), QStringLiteral("s"));
+    QCOMPARE(stateOf(shop, "s"), QStringLiteral("waiting: earlier command"));
     QCOMPARE(shop.sent, QStringList{"list"});
 
-    // The player's reply is at the pager: the command would answer it.
     Mume paging;
     paging.player(QStringLiteral("trop"));
     paging.flush();
     paging.pager(20);
     paging.requestQuiet(R"({"id":"t","text":"prac"})");
-    QCOMPARE(paging.status(), QStringLiteral("refused"));
-    QCOMPARE(paging.reason(), QStringLiteral("pager open"));
+    QCOMPARE(stateOf(paging, "t"), QStringLiteral("waiting: pager open"));
     QCOMPARE(paging.sent, QStringList{"trop"});
+    paging.line(QStringLiteral("done"));
+    paging.prompt();
+    paging.clock += CommandList::SETTLE_MS;
+    paging.commands->expire();
+    QCOMPARE(paging.sent, (QStringList{"trop", "prac"}));
 }
 
 void TestCommandRunner::quietFailuresTest()
@@ -1828,12 +1837,13 @@ void TestCommandRunner::playerPreemptionTest()
     QCOMPARE(mume.ops.size(), published);
     QVERIFY(!mume.trade->busy());
 
-    // Without a pager held, the player's line goes alone, and still stops the operation.
     Mume plain;
     plain.request(R"({"id":"u","action":"shop.list"})");
     plain.flush();
     plain.player(QStringLiteral("look"));
     QCOMPARE(plain.pending, QStringList{"look"});
+    QCOMPARE(plain.status(), QStringLiteral("running"));
+    plain.player(QStringLiteral("north"));
     QCOMPARE(plain.status(), QStringLiteral("stopped"));
     QCOMPARE(plain.reason(), QStringLiteral("player input"));
 }
@@ -1843,8 +1853,9 @@ void TestCommandRunner::foreignLineTest()
     Mume mume;
     mume.request(R"({"id":"s","action":"shop.sell","items":["sword","helm"]})");
     mume.flush();
-    // Something the runner did not send goes to MUME: an alias, a quiet refresh.
     mume.observer.observeSentToMud(QStringLiteral("inventory\n"));
+    QCOMPARE(mume.status(), QStringLiteral("running"));
+    mume.observer.observeSentToMud(QStringLiteral("drop torch\n"));
     QCOMPARE(mume.status(), QStringLiteral("stopped"));
     QCOMPARE(mume.reason(), QStringLiteral("overlapping command"));
     QVERIFY(!mume.trade->busy());
@@ -2111,7 +2122,7 @@ void TestCommandRunner::unansweredTest()
     typed.request(request);
     QCOMPARE(unanswered(typed), QJsonValue(false));
     typed.flush();
-    typed.player(QStringLiteral("look"));
+    typed.player(QStringLiteral("north"));
     QCOMPARE(typed.reason(), QStringLiteral("player input"));
     QCOMPARE(unanswered(typed), QJsonValue(true));
 
@@ -2436,18 +2447,6 @@ namespace {
 
 const char *const g_sellThree = R"({"id":"s","action":"shop.sell","items":["helm","sword","coif"]})";
 
-NODISCARD QString stateOf(const Mume &mume, const char *const id)
-{
-    for (auto it = mume.states.rbegin(); it != mume.states.rend(); ++it) {
-        if ((*it)["id"].toString() == QString::fromUtf8(id)) {
-            const QString reason = (*it)["reason"].toString();
-            return (*it)["state"].toString()
-                   + (reason.isEmpty() ? QString{} : QStringLiteral(": ") + reason);
-        }
-    }
-    return {};
-}
-
 void sellOne(Mume &mume)
 {
     mume.flush();
@@ -2688,6 +2687,966 @@ void TestCommandRunner::emptyLineInAHiddenReadTest()
     mume.player(QString{});
     mume.flush();
     QCOMPARE(mume.quiet, (QStringList{"begin", "foreign"}));
+}
+
+void TestCommandRunner::dialogHarmlessAndHarmfulTest()
+{
+    constexpr const char *sellFive =
+        R"({"id":"s","action":"shop.sell","items":["a","b","c","d","e"]})";
+
+    for (const char *const harmless : {"say hi", "tell bob hi", "look", "score", "examine helm"}) {
+        Mume mume;
+        mume.request(sellFive);
+        sellOne(mume);
+        mume.flush();
+        mume.player(QString::fromUtf8(harmless));
+        mume.flush();
+        QCOMPARE(mume.status(), QStringLiteral("running"));
+        mume.line(QStringLiteral("You sell b."));
+        mume.observer.observeShopDeal(deal(ShopDealKindEnum::SELL));
+        mume.prompt();
+        QCOMPARE(mume.sent, (QStringList{"sell a", "sell b", QString::fromUtf8(harmless)}));
+        QCOMPARE(stateOf(mume, "s#3"), QStringLiteral("waiting: earlier command"));
+        mume.line(QLatin1String{harmless} == QLatin1String{"score"}
+                      ? QStringLiteral("100/100 hits, 50/50 mana, and 90/90 moves.")
+                      : QStringLiteral("Ok."));
+        mume.prompt();
+        QCOMPARE(mume.sent.back(), QStringLiteral("sell c"));
+        sellOne(mume);
+        sellOne(mume);
+        sellOne(mume);
+        QCOMPARE(mume.status(), QStringLiteral("done"));
+        QCOMPARE(mume.last()["done"].toInt(), 5);
+        QCOMPARE(mume.last()["unclear"].toInt(), 0);
+        QCOMPARE(mume.last()["notSent"].toInt(), 0);
+    }
+
+    for (const char *const harmful : {"north", "flee", "get sword", "kill orc", "drop helm"}) {
+        Mume mume;
+        mume.request(sellFive);
+        sellOne(mume);
+        sellOne(mume);
+        mume.flush();
+        mume.player(QString::fromUtf8(harmful));
+        QCOMPARE(mume.status(), QStringLiteral("stopped"));
+        QCOMPARE(mume.reason(), QStringLiteral("player input"));
+        QCOMPARE(mume.last()["done"].toInt(), 2);
+        QCOMPARE(mume.last()["unclear"].toInt(), 1);
+        QCOMPARE(mume.last()["notSent"].toInt(), 2);
+        QCOMPARE(stateOf(mume, "s#4"), QStringLiteral("dropped: cancelled"));
+        QCOMPARE(stateOf(mume, "s#5"), QStringLiteral("dropped: cancelled"));
+    }
+
+    Mume unclear;
+    unclear.request(sellFive);
+    sellOne(unclear);
+    unclear.flush();
+    unclear.line(QStringLiteral("A dwarf has arrived from the north."));
+    unclear.prompt();
+    QCOMPARE(stateOf(unclear, "s#2"), QStringLiteral("unclear: unknown answer"));
+    unclear.player(QStringLiteral("drop helm"));
+    QCOMPARE(unclear.status(), QStringLiteral("stopped"));
+    QCOMPARE(unclear.last()["done"].toInt(), 1);
+    QCOMPARE(unclear.last()["unclear"].toInt(), 1);
+    QCOMPARE(unclear.last()["notSent"].toInt(), 3);
+
+    Mume paged;
+    paged.request(R"({"id":"l","action":"shop.list"})");
+    paged.flush();
+    paged.line(QStringLiteral("You can buy:"));
+    paged.pager(40);
+    paged.flush();
+    paged.line(QStringLiteral("A dwarf arrives."));
+    paged.pager(40);
+    paged.player(QStringLiteral("say hi"));
+    QCOMPARE(paged.pending, (QStringList{"q", "say hi"}));
+    QCOMPARE(paged.status(), QStringLiteral("stopped"));
+    QCOMPARE(paged.reason(), QStringLiteral("player input"));
+
+    Mume beforeFlush;
+    beforeFlush.request(sellFive);
+    beforeFlush.player(QStringLiteral("north"));
+    QCOMPARE(beforeFlush.status(), QStringLiteral("stopped"));
+    QCOMPARE(beforeFlush.last()["done"].toInt(), 0);
+    QCOMPARE(beforeFlush.last()["unclear"].toInt(), 1);
+    QCOMPARE(beforeFlush.last()["notSent"].toInt(), 4);
+
+    Mume neverLeft;
+    neverLeft.request(sellFive);
+    neverLeft.pending.clear();
+    neverLeft.clock += CommandList::STEP_TIMEOUT_MS;
+    neverLeft.commands->expire();
+    QCOMPARE(neverLeft.status(), QStringLiteral("failed"));
+    QCOMPARE(neverLeft.reason(), QStringLiteral("timeout"));
+    QCOMPARE(neverLeft.last()["done"].toInt(), 0);
+    QCOMPARE(neverLeft.last()["unclear"].toInt(), 0);
+    QCOMPARE(neverLeft.last()["notSent"].toInt(), 5);
+}
+
+void TestCommandRunner::fightStopsDialogTest()
+{
+    Mume mume;
+    mume.request(R"({"id":"s","action":"shop.sell","items":["a","b","c","d","e"]})");
+    sellOne(mume);
+    sellOne(mume);
+    mume.flush();
+
+    mume.observer.observeSentToUserGmcp(
+        GmcpMessage::fromRawBytes(QByteArray{R"(Char.Vitals {"opponent":"an orc"})"}));
+    QCOMPARE(mume.status(), QStringLiteral("stopped"));
+    QCOMPARE(mume.reason(), QStringLiteral("fight"));
+    QCOMPARE(mume.last()["unanswered"].toBool(), true);
+    QCOMPARE(mume.last()["done"].toInt(), 2);
+    QCOMPARE(mume.last()["unclear"].toInt(), 1);
+    QCOMPARE(mume.last()["notSent"].toInt(), 2);
+    QCOMPARE(stateOf(mume, "s#4"), QStringLiteral("dropped: fight"));
+    QCOMPARE(stateOf(mume, "s#5"), QStringLiteral("dropped: fight"));
+    QCOMPARE(stateOf(mume, "s#3"), QStringLiteral("sent"));
+
+    mume.line(QStringLiteral("You sell c."));
+    mume.observer.observeShopDeal(deal(ShopDealKindEnum::SELL));
+    mume.prompt();
+    QCOMPARE(stateOf(mume, "s#3"), QStringLiteral("done"));
+
+    mume.request(R"({"id":"t","action":"shop.list"})");
+    QCOMPARE(mume.status(), QStringLiteral("refused"));
+    QCOMPARE(mume.reason(), QStringLiteral("fight"));
+
+    Mume beforeFlush;
+    beforeFlush.request(R"({"id":"s","action":"shop.sell","items":["a","b","c","d","e"]})");
+    beforeFlush.observer.observeSentToUserGmcp(
+        GmcpMessage::fromRawBytes(QByteArray{R"(Char.Vitals {"opponent":"an orc"})"}));
+    QCOMPARE(beforeFlush.status(), QStringLiteral("stopped"));
+    QCOMPARE(beforeFlush.reason(), QStringLiteral("fight"));
+    QCOMPARE(beforeFlush.last()["unanswered"].toBool(), true);
+    QCOMPARE(beforeFlush.last()["done"].toInt(), 0);
+    QCOMPARE(beforeFlush.last()["unclear"].toInt(), 1);
+    QCOMPARE(beforeFlush.last()["notSent"].toInt(), 4);
+    QCOMPARE(stateOf(beforeFlush, "s#2"), QStringLiteral("dropped: fight"));
+    QCOMPARE(stateOf(beforeFlush, "s#5"), QStringLiteral("dropped: fight"));
+
+    Mume waitStep;
+    waitStep.request(R"({"id":"s","action":"shop.sell","items":["a","b","c","d","e"]})");
+    sellOne(waitStep);
+    waitStep.flush();
+    waitStep.player(QStringLiteral("say wait"));
+    waitStep.flush();
+    waitStep.line(QStringLiteral("You sell b."));
+    waitStep.observer.observeShopDeal(deal(ShopDealKindEnum::SELL));
+    waitStep.prompt();
+    QCOMPARE(stateOf(waitStep, "s#3"), QStringLiteral("waiting: earlier command"));
+    waitStep.observer.observeSentToUserGmcp(
+        GmcpMessage::fromRawBytes(QByteArray{R"(Char.Vitals {"opponent":"an orc"})"}));
+    QCOMPARE(waitStep.status(), QStringLiteral("stopped"));
+    QCOMPARE(waitStep.reason(), QStringLiteral("fight"));
+    QCOMPARE(waitStep.last()["unanswered"].toBool(), false);
+    QCOMPARE(waitStep.last()["done"].toInt(), 2);
+    QCOMPARE(waitStep.last()["unclear"].toInt(), 0);
+    QCOMPARE(waitStep.last()["notSent"].toInt(), 3);
+}
+
+void TestCommandRunner::queuedReadsRulesTest()
+{
+    Mume fast;
+    fast.requestQuiet(R"({"id":"a","text":"score"})");
+    fast.flush();
+    fast.quietLine(QStringLiteral("100/100 hits, 50/50 mana, and 90/90 moves."));
+    fast.quietPrompt();
+    fast.requestQuiet(R"({"id":"b","text":"prac"})");
+    QCOMPARE(stateOf(fast, "b"), QStringLiteral("waiting: not quiet"));
+    fast.clock += CommandList::SETTLE_MS;
+    fast.commands->expire();
+    QCOMPARE(fast.sent, (QStringList{"score", "prac"}));
+
+    Mume autoRead;
+    autoRead.player(QStringLiteral("look"));
+    autoRead.flush();
+    autoRead.line(QStringLiteral("The Common Room"), MudLineMarkEnum::ROOM);
+    autoRead.prompt();
+    autoRead.clock += CommandList::SETTLE_MS;
+    autoRead.requestQuiet(R"({"id":"au","text":"stat","auto":true,"hold":true,"source":"hud"})");
+    QCOMPARE(stateOf(autoRead, "au"), QStringLiteral("waiting: not quiet"));
+    QCOMPARE(autoRead.sent, QStringList{"look"});
+    autoRead.clock += CommandList::QUIET_MS - CommandList::SETTLE_MS - 1;
+    autoRead.commands->expire();
+    QCOMPARE(autoRead.sent, QStringList{"look"});
+    autoRead.clock += 1;
+    autoRead.commands->expire();
+    QCOMPARE(autoRead.sent, (QStringList{"look", "stat"}));
+
+    Mume twoAuto;
+    twoAuto.requestQuiet(R"({"id":"a1","text":"prac","auto":true,"hold":true})");
+    twoAuto.requestQuiet(R"({"id":"a2","text":"stat","auto":true,"hold":true})");
+    twoAuto.flush();
+    twoAuto.quietLine(QStringLiteral("You have 0 practice sessions left."));
+    twoAuto.quietPrompt();
+    QCOMPARE(stateOf(twoAuto, "a2"), QStringLiteral("waiting: not quiet"));
+    twoAuto.clock += CommandList::SETTLE_MS - 1;
+    twoAuto.commands->expire();
+    QCOMPARE(twoAuto.sent, QStringList{"prac"});
+    twoAuto.clock += 1;
+    twoAuto.commands->expire();
+    QCOMPARE(twoAuto.sent, (QStringList{"prac", "stat"}));
+
+    Mume urgent;
+    urgent.player(QStringLiteral("look"));
+    urgent.flush();
+    urgent.line(QStringLiteral("Room"), MudLineMarkEnum::ROOM);
+    urgent.prompt();
+    urgent.clock += CommandList::SETTLE_MS;
+    urgent.requestQuiet(R"({"id":"u1","text":"stat","auto":true,"hold":true})");
+    QCOMPARE(stateOf(urgent, "u1"), QStringLiteral("waiting: not quiet"));
+    urgent.requestQuiet(R"({"id":"u2","text":"prac"})");
+    QCOMPARE(urgent.sent, (QStringList{"look", "prac"}));
+    QCOMPARE(stateOf(urgent, "u1"), QStringLiteral("waiting: earlier command"));
+    urgent.requestQuiet(R"({"id":"u3","text":"prac"})");
+    QCOMPARE(urgent.status(), QStringLiteral("refused"));
+    QCOMPARE(urgent.reason(), QStringLiteral("already queued"));
+
+    Mume badOpts;
+    badOpts.requestQuiet(R"({"id":"o1","text":"prac","auto":"yes"})");
+    QCOMPARE(badOpts.status(), QStringLiteral("refused"));
+    QCOMPARE(badOpts.reason(), QStringLiteral("invalid arguments"));
+    badOpts.requestQuiet(R"({"id":"o2","text":"prac","auto":1})");
+    QCOMPARE(badOpts.reason(), QStringLiteral("invalid arguments"));
+    badOpts.requestQuiet(R"({"id":"o3","text":"prac","hold":"true"})");
+    QCOMPARE(badOpts.reason(), QStringLiteral("invalid arguments"));
+    badOpts.requestQuiet(R"({"id":"o4","text":"prac","source":42})");
+    QCOMPARE(badOpts.reason(), QStringLiteral("invalid arguments"));
+
+    Mume fightHold;
+    fightHold.observer.observeSentToUserGmcp(
+        GmcpMessage::fromRawBytes(QByteArray{R"(Char.Vitals {"opponent":"orc"})"}));
+    fightHold.requestQuiet(R"({"id":"f1","text":"prac","auto":true,"hold":false})");
+    QCOMPARE(fightHold.status(), QStringLiteral("refused"));
+    QCOMPARE(fightHold.reason(), QStringLiteral("fight"));
+    fightHold.requestQuiet(R"({"id":"f2","text":"stat","auto":true,"hold":true})");
+    QCOMPARE(stateOf(fightHold, "f2"), QStringLiteral("waiting: fight"));
+    fightHold.observer.observeSentToUserGmcp(
+        GmcpMessage::fromRawBytes(QByteArray{R"(Char.Vitals {"opponent":""})"}));
+    QCOMPARE(stateOf(fightHold, "f2"), QStringLiteral("waiting: not quiet"));
+    fightHold.clock += CommandList::SETTLE_MS;
+    fightHold.commands->expire();
+    QCOMPARE(stateOf(fightHold, "f2"), QStringLiteral("waiting: not quiet"));
+    fightHold.clock += CommandList::QUIET_MS - CommandList::SETTLE_MS;
+    fightHold.commands->expire();
+    QCOMPARE(fightHold.sent, QStringList{"stat"});
+
+    Mume fightMid;
+    fightMid.player(QStringLiteral("look"));
+    fightMid.flush();
+    fightMid.requestQuiet(R"({"id":"d1","text":"prac","auto":true,"hold":false})");
+    fightMid.requestQuiet(R"({"id":"h1","text":"stat","auto":true,"hold":true})");
+    fightMid.observer.observeSentToUserGmcp(
+        GmcpMessage::fromRawBytes(QByteArray{R"(Room.Chars.Add {"id":4,"fighting":true})"}));
+    QCOMPARE(stateOf(fightMid, "d1"), QStringLiteral("dropped: fight"));
+    QCOMPARE(fightMid.last()["id"].toString(), QStringLiteral("d1"));
+    QCOMPARE(fightMid.status(), QStringLiteral("stopped"));
+    QCOMPARE(fightMid.reason(), QStringLiteral("fight"));
+    QCOMPARE(stateOf(fightMid, "h1"), QStringLiteral("waiting: fight"));
+
+    Mume overtake;
+    overtake.player(QStringLiteral("look"));
+    overtake.flush();
+    overtake.requestQuiet(R"({"id":"q1","text":"prac","auto":true,"hold":true})");
+    overtake.requestQuiet(R"({"id":"q2","text":"prac","auto":true,"hold":true})");
+    QCOMPARE(overtake.status(), QStringLiteral("refused"));
+    QCOMPARE(overtake.reason(), QStringLiteral("already queued"));
+    overtake.line(QStringLiteral("Room"), MudLineMarkEnum::ROOM);
+    overtake.prompt();
+    overtake.player(QStringLiteral("north"));
+    QCOMPARE(overtake.sent, (QStringList{"look", "north"}));
+    overtake.flush();
+    overtake.line(QStringLiteral("Next"), MudLineMarkEnum::ROOM);
+    overtake.prompt();
+    overtake.request(R"({"id":"shop","action":"shop.list"})");
+    QCOMPARE(overtake.status(), QStringLiteral("running"));
+    QCOMPARE(overtake.sent, (QStringList{"look", "north", "list"}));
+    QCOMPARE(stateOf(overtake, "q1"), QStringLiteral("waiting: earlier command"));
+
+    Mume cap;
+    cap.player(QStringLiteral("look"));
+    cap.flush();
+    const char *const cmds[9] = {"prac",
+                                 "stat",
+                                 "score",
+                                 "info",
+                                 "equipment",
+                                 "inventory",
+                                 "time",
+                                 "who",
+                                 "exits"};
+    for (int i = 0; i < 8; ++i) {
+        cap.requestQuiet(
+            QStringLiteral(R"({"id":"c%1","text":"%2"})").arg(i).arg(cmds[i]).toUtf8().constData());
+    }
+    cap.requestQuiet(R"({"id":"c8","text":"exits"})");
+    QCOMPARE(cap.status(), QStringLiteral("refused"));
+    QCOMPARE(cap.reason(), QStringLiteral("queue full"));
+    QCOMPARE(cap.commands->drop(QStringLiteral("c0")), CommandList::DropEnum::TAKEN_BACK);
+    QCOMPARE(stateOf(cap, "c0"), QStringLiteral("dropped: taken back"));
+    QCOMPARE(cap.last()["id"].toString(), QStringLiteral("c0"));
+    QCOMPARE(cap.status(), QStringLiteral("stopped"));
+    QCOMPARE(cap.reason(), QStringLiteral("taken back"));
+
+    for (const char *const cause : {"disconnect", "leave", "echo", "release"}) {
+        Mume end;
+        end.player(QStringLiteral("look"));
+        end.flush();
+        end.requestQuiet(R"({"id":"e1","text":"prac"})");
+        end.requestQuiet(R"({"id":"e2","text":"stat"})");
+        end.ops.clear();
+        const QString kind = QString::fromLatin1(cause);
+        if (kind == QStringLiteral("disconnect")) {
+            end.observer.observeDisconnected();
+        } else if (kind == QStringLiteral("leave")) {
+            end.observer.observeGameState(GameStateEnum::MENU);
+        } else if (kind == QStringLiteral("echo")) {
+            end.observer.observeToggledEchoMode(false);
+        } else {
+            end.trade->setDriving(false);
+        }
+        QCOMPARE(stateOf(end, "e1").section(QLatin1Char(':'), 0, 0), QStringLiteral("dropped"));
+        QCOMPARE(stateOf(end, "e2").section(QLatin1Char(':'), 0, 0), QStringLiteral("dropped"));
+        QCOMPARE(end.ops.size(), size_t{2});
+        QCOMPARE(end.ops[0]["status"].toString(), QStringLiteral("stopped"));
+        QCOMPARE(end.ops[1]["status"].toString(), QStringLiteral("stopped"));
+    }
+}
+
+void TestCommandRunner::unclearCostlyCheckTest()
+{
+    const auto lastState = [](const Mume &mume, const char *const id) -> QJsonObject {
+        for (auto it = mume.states.rbegin(); it != mume.states.rend(); ++it) {
+            if ((*it)["id"].toString() == QString::fromUtf8(id)) {
+                return *it;
+            }
+        }
+        return {};
+    };
+    const auto makeInfo = [](const int64_t gold, const int64_t silver, const int64_t copper) {
+        CharScore score;
+        score.reply = QStringLiteral("info");
+        score.gold = gold;
+        score.silver = silver;
+        score.copper = copper;
+        score.complete = true;
+        return score;
+    };
+    const auto makeInv = [](const std::initializer_list<std::pair<const char *, int>> items) {
+        ItemBlock block;
+        block.kind = ItemBlockKindEnum::INVENTORY;
+        block.peek = false;
+        block.complete = true;
+        for (const auto &[name, count] : items) {
+            ListedItem one;
+            one.name = QString::fromUtf8(name);
+            one.count = count;
+            block.items.push_back(one);
+        }
+        return block;
+    };
+    const auto submitButton = [](Mume &mume, const char *const id, const char *const text) {
+        CommandRequest req;
+        req.id = QString::fromUtf8(id);
+        req.text = QString::fromUtf8(text);
+        req.sender = QStringLiteral("button");
+        req.source = QStringLiteral("hud");
+        mume.commands->submit(req);
+    };
+    const auto countReplies = [](const Mume &mume) {
+        int count = 0;
+        for (const QString &name : mume.names) {
+            count += name == QStringLiteral("MMapper.Input.Reply") ? 1 : 0;
+        }
+        return count;
+    };
+
+    Mume buyConfirm;
+    buyConfirm.observer.observeCharScore(makeInfo(5, 0, 0));
+    buyConfirm.observer.observeItemBlock(makeInv({{"a lantern", 1}}));
+    buyConfirm.request(R"({"id":"b","action":"shop.buy","number":3})");
+    buyConfirm.flush();
+    buyConfirm.line(QStringLiteral("You can't carry that many items."));
+    buyConfirm.prompt();
+    QCOMPARE(lastState(buyConfirm, "b#1")["check"].toString(), QStringLiteral("due"));
+    buyConfirm.clock += CommandList::STEP_TIMEOUT_MS;
+    buyConfirm.commands->expire();
+    QCOMPARE(lastState(buyConfirm, "b#1")["check"].toString(), QStringLiteral("running"));
+    QCOMPARE(buyConfirm.sent, (QStringList{"buy 3", "inventory"}));
+    buyConfirm.flush();
+    buyConfirm.quietLine(QStringLiteral("You are carrying:"));
+    buyConfirm.quietLine(QStringLiteral("a lantern"));
+    buyConfirm.observer.observeItemBlock(makeInv({{"a lantern", 1}}));
+    buyConfirm.quietPrompt();
+    buyConfirm.clock += CommandList::SETTLE_MS;
+    buyConfirm.commands->expire();
+    QCOMPARE(buyConfirm.sent, (QStringList{"buy 3", "inventory", "info"}));
+    buyConfirm.flush();
+    buyConfirm.quietLine(QStringLiteral("You have 3 gold."));
+    buyConfirm.observer.observeCharScore(makeInfo(3, 0, 0));
+    buyConfirm.quietPrompt();
+    QCOMPARE(stateOf(buyConfirm, "b#1"), QStringLiteral("done"));
+    QCOMPARE(lastState(buyConfirm, "b#1")["ground"].toString(), QStringLiteral("state"));
+    QCOMPARE(lastState(buyConfirm, "b#1")["check"].toString(), QStringLiteral("confirmed"));
+    QCOMPARE(lastState(buyConfirm, "b#1")["operation"].toObject()["done"].toInt(), 1);
+    QCOMPARE(lastState(buyConfirm, "b#1")["operation"].toObject()["unclear"].toInt(), 0);
+    QCOMPARE(countReplies(buyConfirm), 0);
+
+    Mume buyPackFirst;
+    buyPackFirst.observer.observeCharScore(makeInfo(5, 0, 0));
+    buyPackFirst.observer.observeItemBlock(makeInv({{"a lantern", 1}}));
+    submitButton(buyPackFirst, "bp", "buy 3");
+    buyPackFirst.flush();
+    buyPackFirst.line(QStringLiteral("You can't carry that many items."));
+    buyPackFirst.prompt();
+    buyPackFirst.clock += CommandList::QUIET_MS;
+    buyPackFirst.commands->expire();
+    buyPackFirst.flush();
+    buyPackFirst.quietLine(QStringLiteral("You are carrying:"));
+    buyPackFirst.observer.observeItemBlock(makeInv({{"a lantern", 1}, {"a helm", 1}}));
+    buyPackFirst.quietPrompt();
+    QCOMPARE(stateOf(buyPackFirst, "bp"), QStringLiteral("done"));
+    QCOMPARE(lastState(buyPackFirst, "bp")["check"].toString(), QStringLiteral("confirmed"));
+    buyPackFirst.clock += CommandList::SETTLE_MS;
+    buyPackFirst.commands->expire();
+    QCOMPARE(buyPackFirst.sent, (QStringList{"buy 3", "inventory", "info"}));
+    buyPackFirst.flush();
+    buyPackFirst.quietLine(QStringLiteral("You have 5 gold."));
+    buyPackFirst.observer.observeCharScore(makeInfo(5, 0, 0));
+    buyPackFirst.quietPrompt();
+    QCOMPARE(stateOf(buyPackFirst, "bp"), QStringLiteral("done"));
+    QCOMPARE(lastState(buyPackFirst, "bp")["check"].toString(), QStringLiteral("confirmed"));
+    QCOMPARE(countReplies(buyPackFirst), 0);
+
+    Mume buyInconcThenConfirm;
+    buyInconcThenConfirm.observer.observeCharScore(makeInfo(5, 0, 0));
+    buyInconcThenConfirm.observer.observeItemBlock(makeInv({{"a lantern", 1}}));
+    submitButton(buyInconcThenConfirm, "bi", "buy 3");
+    buyInconcThenConfirm.flush();
+    buyInconcThenConfirm.line(QStringLiteral("You can't carry that many items."));
+    buyInconcThenConfirm.prompt();
+    buyInconcThenConfirm.clock += CommandList::QUIET_MS;
+    buyInconcThenConfirm.commands->expire();
+    buyInconcThenConfirm.flush();
+    buyInconcThenConfirm.quietLine(QStringLiteral("Huh?"));
+    buyInconcThenConfirm.quietPrompt();
+    buyInconcThenConfirm.clock += CommandList::SETTLE_MS;
+    buyInconcThenConfirm.commands->expire();
+    QCOMPARE(buyInconcThenConfirm.sent, (QStringList{"buy 3", "inventory", "info"}));
+    buyInconcThenConfirm.flush();
+    buyInconcThenConfirm.quietLine(QStringLiteral("You have 4 gold."));
+    buyInconcThenConfirm.observer.observeCharScore(makeInfo(4, 0, 0));
+    buyInconcThenConfirm.quietPrompt();
+    QCOMPARE(stateOf(buyInconcThenConfirm, "bi"), QStringLiteral("done"));
+    QCOMPARE(lastState(buyInconcThenConfirm, "bi")["check"].toString(), QStringLiteral("confirmed"));
+
+    Mume buyInconc;
+    buyInconc.observer.observeCharScore(makeInfo(5, 0, 0));
+    buyInconc.observer.observeItemBlock(makeInv({{"a lantern", 1}}));
+    submitButton(buyInconc, "bx", "buy 3");
+    buyInconc.flush();
+    buyInconc.line(QStringLiteral("You can't carry that many items."));
+    buyInconc.prompt();
+    buyInconc.clock += CommandList::QUIET_MS;
+    buyInconc.commands->expire();
+    buyInconc.flush();
+    buyInconc.quietLine(QStringLiteral("You are carrying:"));
+    buyInconc.observer.observeItemBlock(makeInv({{"a lantern", 1}}));
+    buyInconc.quietPrompt();
+    buyInconc.clock += CommandList::SETTLE_MS;
+    buyInconc.commands->expire();
+    buyInconc.flush();
+    buyInconc.clock += CommandList::STEP_TIMEOUT_MS;
+    buyInconc.commands->expire();
+    QCOMPARE(stateOf(buyInconc, "bx"), QStringLiteral("unclear: unknown answer"));
+    QCOMPARE(lastState(buyInconc, "bx")["check"].toString(), QStringLiteral("inconclusive"));
+
+    Mume buyUnchanged;
+    buyUnchanged.observer.observeCharScore(makeInfo(5, 0, 0));
+    buyUnchanged.observer.observeItemBlock(makeInv({{"a lantern", 1}}));
+    submitButton(buyUnchanged, "bu", "buy 3");
+    buyUnchanged.flush();
+    buyUnchanged.line(QStringLiteral("You can't carry that many items."));
+    buyUnchanged.prompt();
+    buyUnchanged.clock += CommandList::QUIET_MS;
+    buyUnchanged.commands->expire();
+    buyUnchanged.flush();
+    buyUnchanged.quietLine(QStringLiteral("You are carrying:"));
+    buyUnchanged.observer.observeItemBlock(makeInv({{"a lantern", 1}}));
+    buyUnchanged.quietPrompt();
+    buyUnchanged.clock += CommandList::SETTLE_MS;
+    buyUnchanged.commands->expire();
+    buyUnchanged.flush();
+    buyUnchanged.quietLine(QStringLiteral("You have 5 gold."));
+    buyUnchanged.observer.observeCharScore(makeInfo(5, 0, 0));
+    buyUnchanged.quietPrompt();
+    QCOMPARE(stateOf(buyUnchanged, "bu"), QStringLiteral("unclear: unknown answer"));
+    QCOMPARE(lastState(buyUnchanged, "bu")["check"].toString(), QStringLiteral("unchanged"));
+
+    Mume buyNoBase;
+    buyNoBase.request(R"({"id":"nb","action":"shop.buy","number":3})");
+    buyNoBase.flush();
+    buyNoBase.line(QStringLiteral("You can't carry that many items."));
+    buyNoBase.prompt();
+    QCOMPARE(lastState(buyNoBase, "nb#1")["check"].toString(), QStringLiteral("no baseline"));
+    buyNoBase.clock += CommandList::STEP_TIMEOUT_MS * 2;
+    buyNoBase.commands->expire();
+    QCOMPARE(buyNoBase.sent, QStringList{"buy 3"});
+
+    Mume sellConfirm;
+    sellConfirm.observer.observeItemBlock(makeInv({{"a lantern", 1}, {"a helm", 1}}));
+    sellConfirm.request(R"({"id":"sl","action":"shop.sell","items":["helm"]})");
+    sellConfirm.flush();
+    sellConfirm.line(QStringLiteral("Huh?"));
+    sellConfirm.prompt();
+    sellConfirm.clock += CommandList::STEP_TIMEOUT_MS;
+    sellConfirm.commands->expire();
+    QCOMPARE(sellConfirm.sent, (QStringList{"sell helm", "inventory"}));
+    sellConfirm.flush();
+    sellConfirm.quietLine(QStringLiteral("You are carrying:"));
+    sellConfirm.observer.observeItemBlock(makeInv({{"a lantern", 1}}));
+    sellConfirm.quietPrompt();
+    QCOMPARE(stateOf(sellConfirm, "sl#1"), QStringLiteral("done"));
+    QCOMPARE(lastState(sellConfirm, "sl#1")["ground"].toString(), QStringLiteral("state"));
+    QCOMPARE(lastState(sellConfirm, "sl#1")["check"].toString(), QStringLiteral("confirmed"));
+
+    Mume pracConfirm;
+    GuildTeacher teacher;
+    teacher.sessionsLeft = 5;
+    pracConfirm.observer.observeGuildTeacher(teacher);
+    pracConfirm.request(R"({"id":"pr","action":"guild.practise","name":"bash","times":1})");
+    pracConfirm.flush();
+    pracConfirm.line(QStringLiteral("Huh?"));
+    pracConfirm.prompt();
+    pracConfirm.clock += CommandList::STEP_TIMEOUT_MS;
+    pracConfirm.commands->expire();
+    QCOMPARE(pracConfirm.sent, (QStringList{"prac bash", "prac"}));
+    pracConfirm.flush();
+    pracConfirm.quietLine(QStringLiteral("You have 4 practice sessions left."));
+    GuildTeacher afterTeacher;
+    afterTeacher.sessionsLeft = 4;
+    pracConfirm.observer.observeGuildTeacher(afterTeacher);
+    pracConfirm.quietPrompt();
+    QCOMPARE(stateOf(pracConfirm, "pr#1"), QStringLiteral("done"));
+    QCOMPARE(lastState(pracConfirm, "pr#1")["check"].toString(), QStringLiteral("confirmed"));
+
+    Mume mendConfirm;
+    mendConfirm.observer.observeCharScore(makeInfo(2, 0, 0));
+    mendConfirm.request(R"({"id":"md","action":"shop.mend","item":"helm"})");
+    mendConfirm.flush();
+    mendConfirm.line(QStringLiteral("An armourer tells you 'I can't mend that.'"));
+    mendConfirm.prompt();
+    QCOMPARE(lastState(mendConfirm, "md#1")["check"].toString(), QStringLiteral("due"));
+    mendConfirm.clock += CommandList::QUIET_MS;
+    mendConfirm.commands->expire();
+    QCOMPARE(mendConfirm.sent, (QStringList{"mend helm", "info"}));
+    mendConfirm.flush();
+    mendConfirm.quietLine(QStringLiteral("You have 1 gold."));
+    mendConfirm.observer.observeCharScore(makeInfo(1, 0, 0));
+    mendConfirm.quietPrompt();
+    QCOMPARE(stateOf(mendConfirm, "md#1"), QStringLiteral("done"));
+    QCOMPARE(lastState(mendConfirm, "md#1")["check"].toString(), QStringLiteral("confirmed"));
+    mendConfirm.request(R"({"id":"md2","action":"shop.mend","item":"shield"})");
+    mendConfirm.flush();
+    mendConfirm.line(QStringLiteral("An armourer tells you 'That will be 1 silver, please.'"));
+    mendConfirm.prompt();
+    mendConfirm.request(R"({"id":"md3","action":"shop.mend","item":"boots"})");
+    mendConfirm.flush();
+    mendConfirm.line(QStringLiteral("An armourer tells you 'I can't mend that.'"));
+    mendConfirm.prompt();
+    QCOMPARE(lastState(mendConfirm, "md3#1")["check"].toString(), QStringLiteral("no baseline"));
+
+    Mume giveConfirm;
+    giveConfirm.observer.observeItemBlock(makeInv({{"a lantern", 1}, {"a loaf", 2}}));
+    submitButton(giveConfirm, "gv", "give loaf bob");
+    giveConfirm.flush();
+    giveConfirm.line(QStringLiteral("Ok."));
+    giveConfirm.prompt();
+    QCOMPARE(lastState(giveConfirm, "gv")["check"].toString(), QStringLiteral("due"));
+    giveConfirm.clock += CommandList::QUIET_MS;
+    giveConfirm.commands->expire();
+    QCOMPARE(giveConfirm.sent, (QStringList{"give loaf bob", "inventory"}));
+    giveConfirm.flush();
+    giveConfirm.quietLine(QStringLiteral("You are carrying:"));
+    giveConfirm.observer.observeItemBlock(makeInv({{"a lantern", 1}, {"a loaf", 1}}));
+    giveConfirm.quietPrompt();
+    QCOMPARE(stateOf(giveConfirm, "gv"), QStringLiteral("done"));
+    QCOMPARE(lastState(giveConfirm, "gv")["check"].toString(), QStringLiteral("confirmed"));
+
+    Mume dropUnchanged;
+    dropUnchanged.observer.observeItemBlock(makeInv({{"a helm", 1}}));
+    submitButton(dropUnchanged, "dr", "drop helm");
+    dropUnchanged.flush();
+    dropUnchanged.line(QStringLiteral("Ok."));
+    dropUnchanged.prompt();
+    dropUnchanged.clock += CommandList::QUIET_MS;
+    dropUnchanged.commands->expire();
+    dropUnchanged.flush();
+    dropUnchanged.quietLine(QStringLiteral("You are carrying:"));
+    dropUnchanged.observer.observeItemBlock(makeInv({{"a helm", 1}}));
+    dropUnchanged.quietPrompt();
+    QCOMPARE(stateOf(dropUnchanged, "dr"), QStringLiteral("unclear: unknown answer"));
+    QCOMPARE(lastState(dropUnchanged, "dr")["check"].toString(), QStringLiteral("unchanged"));
+
+    Mume lateAnswer;
+    lateAnswer.observer.observeCharScore(makeInfo(5, 0, 0));
+    lateAnswer.observer.observeItemBlock(makeInv({{"a lantern", 1}}));
+    submitButton(lateAnswer, "la", "buy 3");
+    lateAnswer.flush();
+    lateAnswer.line(QStringLiteral("You can't carry that many items."));
+    lateAnswer.prompt();
+    QCOMPARE(lastState(lateAnswer, "la")["check"].toString(), QStringLiteral("due"));
+    lateAnswer.line(QStringLiteral("You now have a helmet."));
+    lateAnswer.observer.observeShopDeal(deal(ShopDealKindEnum::BUY));
+    lateAnswer.prompt();
+    QCOMPARE(stateOf(lateAnswer, "la"), QStringLiteral("done"));
+    QCOMPARE(lastState(lateAnswer, "la")["ground"].toString(), QStringLiteral("words"));
+    lateAnswer.clock += CommandList::QUIET_MS * 2;
+    lateAnswer.commands->expire();
+    QCOMPARE(lateAnswer.sent, QStringList{"buy 3"});
+    QCOMPARE(lastState(lateAnswer, "la")["check"].toString(), QStringLiteral("due"));
+
+    Mume fightWait;
+    fightWait.observer.observeCharScore(makeInfo(5, 0, 0));
+    submitButton(fightWait, "fw", "buy 3");
+    fightWait.flush();
+    fightWait.line(QStringLiteral("You can't carry that many items."));
+    fightWait.prompt();
+    QCOMPARE(lastState(fightWait, "fw")["check"].toString(), QStringLiteral("due"));
+    fightWait.observer.observeSentToUserGmcp(
+        GmcpMessage::fromRawBytes(QByteArray{R"(Char.Vitals {"opponent":"an orc"})"}));
+    fightWait.clock += CommandList::STEP_TIMEOUT_MS * 2;
+    fightWait.commands->expire();
+    QCOMPARE(fightWait.sent, QStringList{"buy 3"});
+    QVERIFY(fightWait.commands->stateOf(QStringLiteral("fw")).has_value());
+    fightWait.observer.observeSentToUserGmcp(
+        GmcpMessage::fromRawBytes(QByteArray{R"(Char.Vitals {"opponent":""})"}));
+    fightWait.clock += CommandList::QUIET_MS;
+    fightWait.commands->expire();
+    QCOMPARE(fightWait.sent, (QStringList{"buy 3", "info"}));
+    fightWait.flush();
+    fightWait.quietLine(QStringLiteral("You have 4 gold."));
+    fightWait.observer.observeCharScore(makeInfo(4, 0, 0));
+    fightWait.quietPrompt();
+    QCOMPARE(stateOf(fightWait, "fw"), QStringLiteral("done"));
+    QCOMPARE(lastState(fightWait, "fw")["check"].toString(), QStringLiteral("confirmed"));
+
+    Mume typed;
+    typed.observer.observeCharScore(makeInfo(5, 0, 0));
+    typed.player(QStringLiteral("buy 3"));
+    typed.flush();
+    typed.line(QStringLiteral("You can't carry that many items."));
+    typed.prompt();
+    QJsonObject typedState;
+    for (auto it = typed.states.rbegin(); it != typed.states.rend(); ++it) {
+        if ((*it)["text"].toString() == QStringLiteral("buy 3")) {
+            typedState = *it;
+            break;
+        }
+    }
+    QCOMPARE(typedState["state"].toString(), QStringLiteral("unclear"));
+    QVERIFY(!typedState.contains("check"));
+    typed.clock += CommandList::QUIET_MS * 2;
+    typed.commands->expire();
+    QCOMPARE(typed.sent, QStringList{"buy 3"});
+
+    Mume ending;
+    ending.observer.observeCharScore(makeInfo(5, 0, 0));
+    submitButton(ending, "en", "buy 3");
+    ending.flush();
+    ending.line(QStringLiteral("You can't carry that many items."));
+    ending.prompt();
+    QCOMPARE(lastState(ending, "en")["check"].toString(), QStringLiteral("due"));
+    ending.observer.observeDisconnected();
+    QCOMPARE(countReplies(ending), 0);
+    ending.observer.observeConnected();
+    ending.observer.observeGameState(GameStateEnum::PLAYING);
+    submitButton(ending, "en2", "buy 3");
+    ending.flush();
+    ending.line(QStringLiteral("You can't carry that many items."));
+    ending.prompt();
+    QCOMPARE(lastState(ending, "en2")["check"].toString(), QStringLiteral("no baseline"));
+
+    Mume rentBtn;
+    rentBtn.observer.observeCharScore(makeInfo(5, 0, 0));
+    submitButton(rentBtn, "rn", "rent");
+    rentBtn.flush();
+    rentBtn.line(QStringLiteral("You cannot rent here."));
+    rentBtn.prompt();
+    QVERIFY(!lastState(rentBtn, "rn").contains("check"));
+    rentBtn.clock += CommandList::QUIET_MS * 2;
+    rentBtn.commands->expire();
+    QCOMPARE(rentBtn.sent, QStringList{"rent"});
+}
+
+void TestCommandRunner::checkEvictionTest()
+{
+    const auto lastState = [](const Mume &mume, const char *const id) -> QJsonObject {
+        for (auto it = mume.states.rbegin(); it != mume.states.rend(); ++it) {
+            if ((*it)["id"].toString() == QString::fromUtf8(id)) {
+                return *it;
+            }
+        }
+        return {};
+    };
+    const auto makeInfo = [](const int64_t gold) {
+        CharScore score;
+        score.reply = QStringLiteral("info");
+        score.gold = gold;
+        score.silver = 0;
+        score.copper = 0;
+        score.complete = true;
+        return score;
+    };
+    const auto submitButton = [](Mume &mume, const QString &id, const char *const text) {
+        CommandRequest req;
+        req.id = id;
+        req.text = QString::fromUtf8(text);
+        req.sender = QStringLiteral("button");
+        req.source = QStringLiteral("hud");
+        mume.commands->submit(req);
+    };
+
+    Mume keepActive;
+    keepActive.observer.observeCharScore(makeInfo(5));
+    submitButton(keepActive, QStringLiteral("bw"), "buy 3");
+    keepActive.flush();
+    keepActive.line(QStringLiteral("You can't carry that many items."));
+    keepActive.prompt();
+    QCOMPARE(lastState(keepActive, "bw")["check"].toString(), QStringLiteral("due"));
+    for (size_t i = 0; i < CommandList::MAX_COMMANDS; ++i) {
+        keepActive.player(QStringLiteral("look"));
+        keepActive.flush();
+        keepActive.line(QStringLiteral("Room"), MudLineMarkEnum::ROOM);
+        keepActive.prompt();
+    }
+    QVERIFY(keepActive.commands->stateOf(QStringLiteral("bw")).has_value());
+    QCOMPARE(lastState(keepActive, "bw")["check"].toString(), QStringLiteral("due"));
+    keepActive.clock += CommandList::QUIET_MS;
+    keepActive.commands->expire();
+    QCOMPARE(keepActive.sent.back(), QStringLiteral("info"));
+    keepActive.flush();
+    keepActive.quietLine(QStringLiteral("You have 4 gold."));
+    keepActive.observer.observeCharScore(makeInfo(4));
+    keepActive.quietPrompt();
+    QCOMPARE(stateOf(keepActive, "bw"), QStringLiteral("done"));
+    QCOMPARE(lastState(keepActive, "bw")["check"].toString(), QStringLiteral("confirmed"));
+
+    Mume sentEvict;
+    sentEvict.observer.observeCharScore(makeInfo(5));
+    for (size_t i = 0; i < CommandList::MAX_COMMANDS; ++i) {
+        submitButton(sentEvict, QStringLiteral("s%1").arg(i), "buy 3");
+        sentEvict.flush();
+    }
+    submitButton(sentEvict, QStringLiteral("s-extra"), "buy 3");
+    sentEvict.flush();
+    QCOMPARE(stateOf(sentEvict, "s0"), QStringLiteral("unclear: list full"));
+    QVERIFY(!lastState(sentEvict, "s0").contains("check"));
+    sentEvict.clock += CommandList::QUIET_MS * 2;
+    sentEvict.commands->expire();
+    QVERIFY(!sentEvict.sent.contains(QStringLiteral("info")));
+
+    Mume queueEvict;
+    queueEvict.observer.observeCharScore(makeInfo(5));
+    constexpr size_t half = CommandList::MAX_COMMANDS / 2;
+    for (size_t i = 0; i < half; ++i) {
+        submitButton(queueEvict, QStringLiteral("q%1").arg(i), "buy 3");
+        queueEvict.flush();
+        queueEvict.line(QStringLiteral("You can't carry that many items."));
+        queueEvict.prompt();
+    }
+    submitButton(queueEvict, QStringLiteral("q-overflow-1"), "look");
+    queueEvict.flush();
+    QCOMPARE(lastState(queueEvict, "q0")["check"].toString(), QStringLiteral("inconclusive"));
+    submitButton(queueEvict, QStringLiteral("q-overflow-2"), "look");
+    queueEvict.flush();
+    QVERIFY(!queueEvict.commands->stateOf(QStringLiteral("q0")).has_value());
+    queueEvict.observer.observeShopDeal(deal(ShopDealKindEnum::BUY));
+    submitButton(queueEvict, QStringLiteral("q0"), "buy 3");
+    queueEvict.flush();
+    queueEvict.line(QStringLiteral("You can't carry that many items."));
+    queueEvict.prompt();
+    QCOMPARE(lastState(queueEvict, "q0")["check"].toString(), QStringLiteral("no baseline"));
+}
+
+void TestCommandRunner::scriptLimitInteractionTest()
+{
+    const auto submitScript = [](Mume &mume,
+                                 const char *const sender,
+                                 const char *const id,
+                                 const char *const text) {
+        CommandRequest req;
+        req.sender = QString::fromUtf8(sender);
+        req.id = QString::fromUtf8(id);
+        req.text = QString::fromUtf8(text);
+        mume.commands->submit(req);
+    };
+    const auto findOp = [](const Mume &mume, const char *const status) -> QJsonObject {
+        for (auto it = mume.ops.rbegin(); it != mume.ops.rend(); ++it) {
+            if ((*it)["status"].toString() == QString::fromUtf8(status)) {
+                return *it;
+            }
+        }
+        return {};
+    };
+
+    Mume prio;
+    prio.request(R"({"id":"d","action":"shop.sell","items":["helm","sword"]})");
+    prio.flush();
+    submitScript(prio, "script", "sc1", "say one");
+    submitScript(prio, "action", "sc2", "say two");
+    prio.flush();
+    submitScript(prio, "script", "sc3", "say three");
+    prio.requestQuiet(R"({"id":"qr","text":"prac"})");
+    QCOMPARE(stateOf(prio, "sc3"), QStringLiteral("waiting: script limit"));
+    QCOMPARE(stateOf(prio, "qr"), QStringLiteral("waiting: earlier command"));
+    prio.line(QStringLiteral("You sell a helm."));
+    prio.observer.observeShopDeal(deal(ShopDealKindEnum::SELL));
+    prio.prompt();
+    QCOMPARE(stateOf(prio, "d#1"), QStringLiteral("done"));
+    QCOMPARE(stateOf(prio, "d#2"), QStringLiteral("waiting: earlier command"));
+    QCOMPARE(stateOf(prio, "sc3"), QStringLiteral("waiting: script limit"));
+    QVERIFY(!prio.sent.contains(QStringLiteral("sell sword")));
+    QVERIFY(!prio.sent.contains(QStringLiteral("prac")));
+    prio.line(QStringLiteral("You say 'one'"));
+    prio.prompt();
+    prio.flush();
+    QCOMPARE(stateOf(prio, "sc3"), QStringLiteral("sent"));
+    QVERIFY(prio.sent.contains(QStringLiteral("say three")));
+    QVERIFY(!prio.sent.contains(QStringLiteral("sell sword")));
+    QVERIFY(!prio.sent.contains(QStringLiteral("prac")));
+    prio.line(QStringLiteral("You say 'two'"));
+    prio.prompt();
+    prio.line(QStringLiteral("You say 'three'"));
+    prio.prompt();
+    prio.flush();
+    QCOMPARE(stateOf(prio, "d#2"), QStringLiteral("sent"));
+    QVERIFY(!prio.sent.contains(QStringLiteral("prac")));
+    prio.line(QStringLiteral("You sell a sword."));
+    prio.observer.observeShopDeal(deal(ShopDealKindEnum::SELL));
+    prio.prompt();
+    QCOMPARE(findOp(prio, "done")["id"].toString(), QStringLiteral("d"));
+    QVERIFY(!prio.sent.contains(QStringLiteral("prac")));
+    prio.clock += CommandList::SETTLE_MS;
+    prio.commands->expire();
+    prio.flush();
+    QCOMPARE(stateOf(prio, "qr"), QStringLiteral("sent"));
+
+    Mume heldDrop;
+    heldDrop.request(R"({"id":"s","action":"shop.sell","items":["helm","sword"]})");
+    heldDrop.flush();
+    submitScript(heldDrop, "script", "sc1", "say one");
+    submitScript(heldDrop, "action", "sc2", "say two");
+    heldDrop.flush();
+    submitScript(heldDrop, "script", "scBad", "get helm");
+    QCOMPARE(stateOf(heldDrop, "scBad"), QStringLiteral("waiting: script limit"));
+    QVERIFY(findOp(heldDrop, "stopped").isEmpty());
+    QCOMPARE(heldDrop.commands->drop(QStringLiteral("scBad")), CommandList::DropEnum::TAKEN_BACK);
+    QCOMPARE(stateOf(heldDrop, "scBad"), QStringLiteral("dropped: taken back"));
+    heldDrop.line(QStringLiteral("You sell a helm."));
+    heldDrop.observer.observeShopDeal(deal(ShopDealKindEnum::SELL));
+    heldDrop.prompt();
+    heldDrop.line(QStringLiteral("You say 'one'"));
+    heldDrop.prompt();
+    heldDrop.line(QStringLiteral("You say 'two'"));
+    heldDrop.prompt();
+    heldDrop.flush();
+    QCOMPARE(stateOf(heldDrop, "s#2"), QStringLiteral("sent"));
+    heldDrop.line(QStringLiteral("You sell a sword."));
+    heldDrop.observer.observeShopDeal(deal(ShopDealKindEnum::SELL));
+    heldDrop.prompt();
+    QCOMPARE(findOp(heldDrop, "done")["id"].toString(), QStringLiteral("s"));
+    QVERIFY(findOp(heldDrop, "stopped").isEmpty());
+
+    Mume heldDispatch;
+    submitScript(heldDispatch, "script", "sc1", "say one");
+    submitScript(heldDispatch, "action", "sc2", "say two");
+    heldDispatch.flush();
+    heldDispatch.request(R"({"id":"s","action":"shop.sell","items":["helm","sword"]})");
+    heldDispatch.flush();
+    submitScript(heldDispatch, "script", "scBad", "get helm");
+    QCOMPARE(stateOf(heldDispatch, "scBad"), QStringLiteral("waiting: script limit"));
+    QVERIFY(findOp(heldDispatch, "stopped").isEmpty());
+    heldDispatch.line(QStringLiteral("You say 'one'"));
+    heldDispatch.prompt();
+    const QJsonObject stopped = findOp(heldDispatch, "stopped");
+    QCOMPARE(stopped["id"].toString(), QStringLiteral("s"));
+    QCOMPARE(stopped["reason"].toString(), QStringLiteral("player input"));
+    QCOMPARE(stopped["done"].toInt(), 0);
+    QCOMPARE(stopped["unclear"].toInt(), 1);
+    QCOMPARE(stopped["notSent"].toInt(), 1);
+    QCOMPARE(stateOf(heldDispatch, "s#2"), QStringLiteral("dropped: cancelled"));
+    heldDispatch.flush();
+    QCOMPARE(stateOf(heldDispatch, "scBad"), QStringLiteral("sent"));
+    QCOMPARE(heldDispatch.sent.back(), QStringLiteral("get helm"));
+
+    Mume pgImm;
+    pgImm.request(R"({"id":"t","action":"char.trophies"})");
+    pgImm.flush();
+    pgImm.pager(50);
+    QVERIFY(pgImm.commands->pagerOwned());
+    submitScript(pgImm, "script", "sc", "look");
+    QVERIFY(pgImm.sent.size() >= 2);
+    QCOMPARE(pgImm.sent.mid(pgImm.sent.size() - 2), (QStringList{"q", "look"}));
+    QCOMPARE(findOp(pgImm, "stopped")["reason"].toString(), QStringLiteral("player input"));
+
+    Mume pgDelay;
+    pgDelay.requestQuiet(R"({"id":"q","text":"prac"})");
+    pgDelay.flush();
+    submitScript(pgDelay, "script", "sc1", "say one");
+    submitScript(pgDelay, "action", "sc2", "say two");
+    pgDelay.flush();
+    pgDelay.clock += 100;
+    pgDelay.quietPager(50);
+    QVERIFY(pgDelay.commands->pagerOwned());
+    submitScript(pgDelay, "script", "sc3", "look");
+    QCOMPARE(stateOf(pgDelay, "sc3"), QStringLiteral("waiting: script limit"));
+    QVERIFY(!pgDelay.sent.contains(QStringLiteral("q")));
+    QVERIFY(!pgDelay.sent.contains(QStringLiteral("look")));
+    pgDelay.clock += CommandList::STEP_TIMEOUT_MS - 100;
+    pgDelay.commands->expire();
+    QVERIFY(pgDelay.sent.size() >= 2);
+    QCOMPARE(pgDelay.sent.mid(pgDelay.sent.size() - 2), (QStringList{"q", "look"}));
+    QCOMPARE(findOp(pgDelay, "stopped")["reason"].toString(), QStringLiteral("player input"));
+
+    Mume fight;
+    submitScript(fight, "script", "sc1", "say one");
+    submitScript(fight, "action", "sc2", "say two");
+    fight.flush();
+    fight.requestQuiet(R"({"id":"qa","text":"stat","auto":true})");
+    submitScript(fight, "script", "sc3", "say three");
+    QCOMPARE(stateOf(fight, "qa"), QStringLiteral("waiting: earlier command"));
+    QCOMPARE(stateOf(fight, "sc3"), QStringLiteral("waiting: script limit"));
+    fight.observer.observeSentToUserGmcp(
+        GmcpMessage::fromRawBytes(QByteArray{R"(Char.Vitals {"opponent":"an orc"})"}));
+    QCOMPARE(stateOf(fight, "qa"), QStringLiteral("dropped: fight"));
+    QCOMPARE(stateOf(fight, "sc3"), QStringLiteral("waiting: script limit"));
+
+    Mume emptyPager;
+    emptyPager.request(R"({"id":"t","action":"char.trophies"})");
+    emptyPager.flush();
+    emptyPager.pager(50);
+    QVERIFY(emptyPager.commands->pagerOwned());
+    submitScript(emptyPager, "script", "e1", "");
+    QVERIFY(emptyPager.sent.size() >= 2);
+    QCOMPARE(emptyPager.sent.mid(emptyPager.sent.size() - 2), (QStringList{"q", ""}));
+    QCOMPARE(findOp(emptyPager, "stopped")["reason"].toString(), QStringLiteral("player input"));
+
+    Mume emptyDialog;
+    emptyDialog.request(R"({"id":"d","action":"shop.sell","items":["helm","sword"]})");
+    emptyDialog.flush();
+    submitScript(emptyDialog, "script", "e2", "");
+    QCOMPARE(findOp(emptyDialog, "stopped")["reason"].toString(), QStringLiteral("player input"));
+    QCOMPARE(emptyDialog.sent.back(), QStringLiteral(""));
+
+    Mume emptyThrottled;
+    submitScript(emptyThrottled, "script", "sc1", "say one");
+    submitScript(emptyThrottled, "action", "sc2", "say two");
+    emptyThrottled.flush();
+    const qsizetype beforeEmpty = emptyThrottled.sent.size();
+    submitScript(emptyThrottled, "script", "e3", "");
+    QCOMPARE(emptyThrottled.sent.size(), beforeEmpty);
 }
 
 QTEST_MAIN(TestCommandRunner)

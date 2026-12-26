@@ -50,6 +50,7 @@ private Q_SLOTS:
     static void charWoundsTest();
     static void charFollowersTest();
     static void charConsiderTest();
+    static void charTrackTest();
     static void charNeedsTest();
     static void roomSocialTest();
     static void commGroupTest();

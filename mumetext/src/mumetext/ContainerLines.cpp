@@ -21,7 +21,6 @@ using R = ContainerResultEnum;
 /// How long a command waits for its reply, in prompts. MUME answers at once, but a fight round
 /// or someone arriving can bring a prompt of its own before the answer. Picking a lock takes a
 /// while, and the twiddlers it draws are not prompts.
-constexpr int PROMPTS_TO_WAIT = 3;
 constexpr int PROMPTS_TO_PICK = 60;
 /// Rooms whose containers are remembered, the most recently seen kept.
 constexpr size_t ROOMS_REMEMBERED = 256;
@@ -323,38 +322,31 @@ std::vector<DoorReply> ContainerTracker::takeDoorReplies()
     return std::exchange(m_doorReplies, {});
 }
 
-void ContainerTracker::receiveCommand(const SentCommand &sent)
+std::optional<ContainerCommand> ContainerTracker::findInTurn(const uint32_t accepted) const
 {
-    if (auto command = parseContainerCommand(sent.line)) {
-        m_pending.push_back(Pending{std::move(*command), 0, false});
-    }
-}
-
-template<typename Accepts>
-std::optional<ContainerTracker::Pending> ContainerTracker::take(Accepts &&acceptsIt, const bool keep)
-{
-    const auto it = std::find_if(m_pending.begin(),
-                                 m_pending.end(),
-                                 [&acceptsIt](const Pending &p) { return acceptsIt(p); });
-    if (it == m_pending.end()) {
+    const auto sent = queryCommand({}, CommandMatchEnum::IN_TURN);
+    if (!sent.has_value()) {
         return std::nullopt;
     }
-    if (keep) {
-        it->picking = true;
+    const auto command = parseContainerCommand(sent->line);
+    if (!command.has_value() || (accepted & bit(command->action)) == 0) {
+        return std::nullopt;
     }
-    const Pending found = *it;
-    const auto position = std::distance(m_pending.begin(), it);
-    if (!keep) {
-        m_pending.erase(it);
+    return command;
+}
+
+std::optional<ContainerCommand> ContainerTracker::findByWords(const uint32_t accepted) const
+{
+    const auto sent = queryCommand(
+        [accepted](const SentCommand &one) {
+            const auto parsed = parseContainerCommand(one.line);
+            return parsed.has_value() && (accepted & bit(parsed->action)) != 0;
+        },
+        CommandMatchEnum::BY_WORDS);
+    if (!sent.has_value()) {
+        return std::nullopt;
     }
-    // The commands before it had their replies go by unrecognised. A lock being picked is the
-    // exception: it goes on while other commands are answered.
-    const auto before = m_pending.begin() + position;
-    const auto firstKept = std::remove_if(m_pending.begin(), before, [](const Pending &p) {
-        return !p.picking;
-    });
-    m_pending.erase(firstKept, before);
-    return found;
+    return parseContainerCommand(sent->line);
 }
 
 std::vector<ContainerEvent> ContainerTracker::receiveLine(const QString &line, const int64_t now)
@@ -396,11 +388,11 @@ std::vector<ContainerEvent> ContainerTracker::receiveLine(const QString &line, c
     if (const auto get = g_get.match(text); get.hasMatch()) {
         if (!(m_gathering.has_value() && m_gathering->command.action == A::GET)) {
             flushInto();
-            const auto found = take([](const Pending &p) { return p.command.action == A::GET; });
+            const auto found = findByWords(actions({A::GET}));
             if (!found.has_value()) {
                 return events;
             }
-            m_gathering = Gathering{found->command, R::CONTENTS, {}, {}, false, false};
+            m_gathering = Gathering{*found, R::CONTENTS, {}, {}, false, false};
         }
         m_gathering->items.push_back(parseContainerItem(get.captured(1)));
         m_gathering->lines << text;
@@ -418,11 +410,11 @@ std::vector<ContainerEvent> ContainerTracker::receiveLine(const QString &line, c
     if (const auto put = g_put.match(text); put.hasMatch()) {
         if (!(m_gathering.has_value() && m_gathering->command.action == A::PUT)) {
             flushInto();
-            const auto found = take([](const Pending &p) { return p.command.action == A::PUT; });
+            const auto found = findByWords(actions({A::PUT}));
             if (!found.has_value()) {
                 return events;
             }
-            m_gathering = Gathering{found->command, R::CONTENTS, {}, {}, false, false};
+            m_gathering = Gathering{*found, R::CONTENTS, {}, {}, false, false};
         }
         m_gathering->items.push_back(parseContainerItem(put.captured(1)));
         m_gathering->lines << text;
@@ -439,11 +431,10 @@ std::vector<ContainerEvent> ContainerTracker::receiveLine(const QString &line, c
         }
         flushInto();
         const bool here = inside || header.captured(2) == QStringLiteral("here");
-        std::optional<Pending> found = take(
-            [](const Pending &p) { return p.command.action == A::LOOK; });
+        const std::optional<ContainerCommand> found = findByWords(actions({A::LOOK}));
         ContainerCommand command;
         if (found.has_value()) {
-            command = found->command;
+            command = *found;
         } else {
             // Looked into without MMapper seeing the command: the header still names it.
             command.action = A::LOOK;
@@ -550,18 +541,32 @@ std::vector<ContainerEvent> ContainerTracker::receiveLine(const QString &line, c
     }
 
     flushInto();
-    const bool picking = reply.result == R::PICK_STOPPED && text.startsWith(QStringLiteral("Aye!"));
-    const auto found = take(
-        [&reply, picking](const Pending &p) {
-            // Losing concentration only stops a lock already being picked.
-            return (reply.accepted & bit(p.command.action)) != 0 && (!picking || p.picking);
-        },
-        reply.keep);
-    std::optional<Pending> answered = found;
+    const bool concentrated = reply.result == R::PICK_STOPPED
+                              && text.startsWith(QStringLiteral("Aye!"));
+    const bool inTurn = text == QStringLiteral("Ok.") || text == QStringLiteral("*click*");
+    std::optional<ContainerCommand> answered;
+    if (reply.keep) {
+        answered = findByWords(reply.accepted);
+        if (answered.has_value()) {
+            m_picking = answered;
+            m_pickingPrompts = 0;
+        }
+    } else if (concentrated) {
+        answered = std::exchange(m_picking, std::nullopt);
+        m_pickingPrompts = 0;
+    } else if (inTurn) {
+        answered = findInTurn(reply.accepted);
+    } else if ((reply.accepted & bit(A::PICK)) != 0 && m_picking.has_value()
+               && (reply.result == R::PICKED || reply.result == R::LOCKED
+                   || reply.result == R::PICK_FAILED || reply.result == R::PICKPROOF
+                   || reply.result == R::PICK_STOPPED)) {
+        answered = std::exchange(m_picking, std::nullopt);
+        m_pickingPrompts = 0;
+    } else {
+        answered = findByWords(reply.accepted);
+    }
     if (!answered.has_value() && reply.result == R::KEY_BROKE && m_lastUnlock.has_value()) {
-        // "*click*" and then "As you unlock the stonechest there is a sharp crack, ...": both
-        // answer the same unlock.
-        answered = Pending{*m_lastUnlock, 0, false};
+        answered = m_lastUnlock;
     }
     if (!answered.has_value()) {
         return events;
@@ -570,16 +575,16 @@ std::vector<ContainerEvent> ContainerTracker::receiveLine(const QString &line, c
     if (reply.result.has_value()) {
         result = *reply.result;
     } else if (text == QStringLiteral("Ok.")) {
-        result = answered->command.action == A::OPEN ? R::OPENED : R::CLOSED;
+        result = answered->action == A::OPEN ? R::OPENED : R::CLOSED;
     } else {
-        result = answered->command.action == A::UNLOCK ? R::UNLOCKED : R::LOCKED;
+        result = answered->action == A::UNLOCK ? R::UNLOCKED : R::LOCKED;
     }
-    if (result == R::UNLOCKED && answered->command.action == A::UNLOCK) {
-        m_lastUnlock = answered->command;
+    if (result == R::UNLOCKED && answered->action == A::UNLOCK) {
+        m_lastUnlock = answered;
     } else if (result == R::KEY_BROKE) {
         m_lastUnlock.reset();
     }
-    if (auto event = finish(answered->command, result, {}, text, now)) {
+    if (auto event = finish(*answered, result, {}, text, now)) {
         events.push_back(std::move(*event));
     }
     return events;
@@ -596,13 +601,10 @@ std::vector<ContainerEvent> ContainerTracker::receivePrompt(const int64_t now)
 {
     std::vector<ContainerEvent> events = flush(now);
     m_lastUnlock.reset();
-    for (Pending &p : m_pending) {
-        ++p.prompts;
+    if (m_picking.has_value() && ++m_pickingPrompts > PROMPTS_TO_PICK) {
+        m_picking.reset();
+        m_pickingPrompts = 0;
     }
-    const auto expired = std::remove_if(m_pending.begin(), m_pending.end(), [](const Pending &p) {
-        return p.prompts > (p.picking ? PROMPTS_TO_PICK : PROMPTS_TO_WAIT);
-    });
-    m_pending.erase(expired, m_pending.end());
     return events;
 }
 
@@ -824,7 +826,8 @@ bool ContainerTracker::takeChanged()
 
 void ContainerTracker::reset()
 {
-    m_pending.clear();
+    m_picking.reset();
+    m_pickingPrompts = 0;
     m_gathering.reset();
     m_lastUnlock.reset();
     m_rooms.clear();

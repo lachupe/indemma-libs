@@ -70,4 +70,10 @@ private Q_SLOTS:
     static void viewerSettingTest();
     static void pretypeSettingTest();
     static void playerSpeechTest();
+    static void dialogHarmlessAndHarmfulTest();
+    static void fightStopsDialogTest();
+    static void queuedReadsRulesTest();
+    static void unclearCostlyCheckTest();
+    static void checkEvictionTest();
+    static void scriptLimitInteractionTest();
 };

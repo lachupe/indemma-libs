@@ -6,7 +6,6 @@
 #include "support/macros.h"
 
 #include <cstdint>
-#include <deque>
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -313,16 +312,9 @@ NODISCARD CharFollowers lastingFollowers(const CharFollowers &change);
 class NODISCARD CharFollowersTracker final : public LineReader
 {
 private:
-    struct NODISCARD Pending final
+    struct NODISCARD ActiveOrder final
     {
         FollowerCommand command;
-        /// Unix seconds at which it was sent, and the prompts seen since. A command whose
-        /// answer never came is given up on.
-        int64_t sent = 0;
-        int prompts = 0;
-        /// ORDER: an answering line came; the prompt ends the answer.
-        bool answered = false;
-        /// ORDER: MUME said "Ok.".
         bool ok = false;
         std::optional<FollowerReplyEnum> result;
         QStringList failed;
@@ -337,14 +329,11 @@ private:
     /// "You will try to protect:" was read, and the names after it so far.
     bool m_protectListing = false;
     QStringList m_protectListed;
-    std::deque<Pending> m_pending;
+    std::optional<ActiveOrder> m_activeOrder;
     /// What the player was seen to ride or to stop riding: mounts, whatever their names.
     QStringList m_ridden;
 
 public:
-    /// Notes a command on its way to MUME; `now` is unix seconds. Anything but `order` and
-    /// `label` is ignored.
-    void receiveCommand(const SentCommand &command) override;
     /// Reads one line of MUME's output, colour removed; `now` is unix seconds. Returns the
     /// followers when the line changed them, to be published.
     NODISCARD std::optional<CharFollowers> receiveLine(const QString &line, int64_t now);
@@ -385,7 +374,7 @@ private:
     /// The entry in the room a command's word names: by its label, or by a word of its name.
     NODISCARD CharFollower *findByWord(const QString &word, int ordinal);
     NODISCARD FollowerKindEnum kindOf(const QString &name) const;
-    NODISCARD Pending *firstOrder();
+    NODISCARD CharFollowersTracker::ActiveOrder *activeOrder();
     NODISCARD std::optional<CharFollowers> readLine(const QString &line, int64_t now);
     /// Ends the list after "You will try to protect:", and says whether it changed anything.
     NODISCARD bool endProtectList();

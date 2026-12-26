@@ -56,4 +56,11 @@ private Q_SLOTS:
     static void fullOfWaitingLinesTest();
     static void settledAfterPagerAnswerTest();
     static void lineOnItsWayTest();
+    static void readerLookupTest();
+    static void fightAndQuietClockTest();
+    static void waitingReadReasonAndDropTest();
+    static void commandPendingNonOwedTest();
+    static void letsDialogContinueTest();
+    static void checkStateAndResolveTest();
+    static void scriptAndActionLimitTest();
 };

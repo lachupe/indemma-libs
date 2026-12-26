@@ -165,18 +165,10 @@ NODISCARD QString spellOfCastCommand(const QString &verb, const QString &args);
 class NODISCARD OwnCastTracker final : public LineReader
 {
 public:
-    static constexpr const EpochMs CAST_COMMAND_MS = 30000;
-    static constexpr const size_t MAX_CAST_COMMANDS = 4;
     static constexpr const int UNKNOWN_ACTION_TURNS = 8;
     static constexpr const int MAX_SKILL_PROMPTS = 20;
 
 private:
-    struct NODISCARD CastCommand final
-    {
-        QString spell;
-        EpochMs sentMs = 0;
-    };
-    std::vector<CastCommand> m_castCommands;
     std::vector<CombatEvent> m_commandEvents;
     QString m_spell;
     QString m_skill;
@@ -205,7 +197,6 @@ public:
     }
     void reset() override
     {
-        m_castCommands.clear();
         m_commandEvents.clear();
         m_spell.clear();
         m_skill.clear();

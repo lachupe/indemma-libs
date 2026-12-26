@@ -132,15 +132,6 @@ NODISCARD std::string_view to_string_view(ContainerResultEnum result);
 class NODISCARD ContainerTracker final : public LineReader
 {
 private:
-    struct NODISCARD Pending final
-    {
-        ContainerCommand command;
-        /// Prompts seen since it was sent. A command whose reply never came is given up on.
-        int prompts = 0;
-        /// True once MUME started the lock picking, which lasts over several prompts.
-        bool picking = false;
-    };
-
     /// A reply of several lines being gathered: a listing, or items taken out one by one.
     struct NODISCARD Gathering final
     {
@@ -156,7 +147,8 @@ private:
 
     using RoomStates = std::map<QString, ContainerState>;
 
-    std::deque<Pending> m_pending;
+    std::optional<ContainerCommand> m_picking;
+    int m_pickingPrompts = 0;
     std::optional<Gathering> m_gathering;
     std::map<QString, RoomStates> m_rooms;
     std::deque<QString> m_roomOrder;
@@ -171,8 +163,6 @@ private:
 public:
     /// The answers to the player's door commands read since the last call, oldest first.
     NODISCARD std::vector<DoorReply> takeDoorReplies();
-    /// Notes a command on its way to MUME. Anything that is not a container command is ignored.
-    void receiveCommand(const SentCommand &command) override;
     /// Reads one line of MUME's output, colour removed, and returns the events it completes.
     NODISCARD std::vector<ContainerEvent> receiveLine(const QString &line, int64_t now);
     void receivePager(int percent);
@@ -206,8 +196,6 @@ private:
                ContainerResultEnum result,
                bool hadItems,
                int64_t now);
-    /// Takes the oldest waiting command that `accepts` allows, dropping the ones before it,
-    /// whose replies were missed.
-    template<typename Accepts>
-    NODISCARD std::optional<Pending> take(Accepts &&accepts, bool keep = false);
+    NODISCARD std::optional<ContainerCommand> findInTurn(uint32_t accepted) const;
+    NODISCARD std::optional<ContainerCommand> findByWords(uint32_t accepted) const;
 };

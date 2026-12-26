@@ -10,12 +10,14 @@
 #include "mumeproto/RoomPosition.h"
 #include "mumetext/CommandWords.h"
 #include "mumetext/GameStateLines.h"
+#include "mumetext/LineReader.h"
 
 #include <cstdint>
 #include <deque>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <unordered_set>
 #include <vector>
 
 #include <QString>
@@ -63,6 +65,7 @@ struct NODISCARD ListedCommand final
     int64_t clockFrom = 0;
     bool clockOver = false;
     bool ended = false;
+    QString check;
 
     NODISCARD bool isOpen() const { return state == CommandStateEnum::SENT || isListening(); }
     NODISCARD bool isListening() const { return state == CommandStateEnum::UNCLEAR && !ended; }
@@ -81,6 +84,10 @@ public:
     virtual void onClockRanOut(const ListedCommand &command) = 0;
     virtual void onEnding(const QString &reason) = 0;
     virtual void onPrompt() = 0;
+    virtual void onFightStarted() {}
+    virtual void onTick() {}
+    virtual void onCommandEvicted(const ListedCommand &) {}
+    virtual void onBeforeSend(const QString &) {}
     NODISCARD virtual bool onPager(const PagerLine &pager) = 0;
 };
 
@@ -95,12 +102,15 @@ public:
 
     static constexpr int64_t STEP_TIMEOUT_MS = 5000;
     static constexpr int64_t SETTLE_MS = 500;
+    static constexpr int64_t QUIET_MS = 5000;
     static constexpr int PACING_MS = 250;
     static constexpr int64_t RETIRE_REPEAT_MS = 60000;
     static constexpr int MAX_ANSWER_LINES = 32;
     static constexpr int MAX_ANSWER_CHARS = 1024;
     static constexpr int MAX_ID_CHARS = 128;
     static constexpr size_t MAX_COMMANDS = 512;
+    static constexpr size_t MAX_SCRIPT_UNANSWERED = 2;
+    static constexpr size_t MAX_SCRIPT_WAITING = 10;
 
 private:
     using Entry = std::shared_ptr<ListedCommand>;
@@ -124,6 +134,7 @@ private:
     std::deque<Leaving> m_leaving;
     AnswerBlock m_block;
     bool m_judging = false;
+    bool m_dispatchingScripts = false;
 
     bool m_loginPrompt = false;
     std::optional<int64_t> m_retireAskedAt;
@@ -132,8 +143,14 @@ private:
     bool m_pagerOwned = false;
     bool m_atPrompt = false;
     bool m_seenActivity = false;
+    bool m_selfFighting = false;
+    bool m_waitingFlag = false;
+    bool m_bashedFlag = false;
+    bool m_quietBlocked = false;
+    std::unordered_set<int64_t> m_roomFighting;
     int64_t m_lastSentAt = 0;
     int64_t m_lastActivityAt = 0;
+    std::optional<int64_t> m_quietFrom;
     std::optional<int64_t> m_pagerSince;
     std::optional<int64_t> m_spinnerTurnedAt;
     QString m_endReason;
@@ -155,11 +172,15 @@ public:
     void setListener(CommandListener *listener) { m_listener = listener; }
 
     void submit(const CommandRequest &request);
-    void hold(const CommandRequest &request);
+    void hold(const CommandRequest &request,
+              const QString &reason = QStringLiteral("earlier command"));
     void release(uint64_t owner, int step);
-    void dropHeld(uint64_t owner, const QString &reason);
+    int dropHeld(uint64_t owner, const QString &reason);
+    void setWaitingReason(uint64_t owner, int step, const QString &reason);
     void answerPager(const QString &text);
     void restartClock(uint64_t owner, int step);
+    void setCheck(const QString &id, const QString &check);
+    NODISCARD bool resolveByState(const QString &id, const QString &check);
     NODISCARD DropEnum drop(const QString &id);
     void end(const QString &reason);
     void expire();
@@ -167,9 +188,15 @@ public:
 public:
     NODISCARD const AnswerBlock &block() const { return m_block; }
     NODISCARD const ListedCommand *oldestSent() const;
+    NODISCARD std::optional<SentCommand> findCommand(const CommandMatchFn &accepts,
+                                                     CommandMatchEnum match) const;
+    NODISCARD CommandPendingEnum commandPending(const QString &id) const;
     NODISCARD std::vector<GmcpMessage> states() const;
     NODISCARD std::optional<GmcpMessage> stateOf(const QString &id) const;
     NODISCARD bool settled() const;
+    NODISCARD bool fightInRoom() const;
+    NODISCARD bool isQuiet() const;
+    NODISCARD bool hasUnanswered() const;
     NODISCARD bool echo() const;
     NODISCARD bool pagerOpen() const { return m_pagerOpen; }
     NODISCARD bool pagerOwned() const { return m_pagerOpen && m_pagerOwned; }
@@ -178,13 +205,20 @@ private:
     NODISCARD int64_t now() const;
     NODISCARD bool listing() const;
     NODISCARD bool isSending() const { return m_sending && m_sending(); }
+    NODISCARD bool hasLeaving() const;
+    NODISCARD size_t inFlightScriptCount() const;
+    NODISCARD size_t waitingScriptCount() const;
+    NODISCARD bool hasHeldScript() const;
+    NODISCARD bool quietBlocked() const;
     NODISCARD bool leftBy(const ListedCommand &command, GameStateEnum state) const;
     NODISCARD Entry find(const QString &id) const;
     NODISCARD Entry firstSent() const;
     NODISCARD QString freeId(const QString &wanted) const;
     NODISCARD Entry makeEntry(const CommandRequest &request) const;
     NODISCARD Entry add(const CommandRequest &request, const QString &reason);
-    void turnAway(const CommandRequest &request, CommandStateEnum state);
+    void turnAway(const CommandRequest &request, CommandStateEnum state, const QString &reason);
+    void submitScript(const CommandRequest &request);
+    void dispatchHeldScripts();
     void change(const Entry &entry,
                 CommandStateEnum state,
                 const QString &reason,
@@ -196,7 +230,11 @@ private:
     void onMudLine(const MudLine &line);
     void onPager(const PagerLine &pager);
     void onPrompt();
+    void onGmcp(const GmcpMessage &msg);
+    void syncQuiet();
+    void clearRoomState();
     void judge();
+    NODISCARD bool hasWordsMatch() const;
     NODISCARD bool judgeWords(const std::vector<Entry> &open);
     void judgeInTurn(const std::vector<Entry> &open);
     void passOver(const Entry &answered, const std::vector<Entry> &heard);

@@ -1,0 +1,18 @@
+{
+    "package": "MMapper.Char.Track",
+    "payload": {
+        "kind": "room",
+        "tracks": [
+            {
+                "age": "less than 2 hours",
+                "bloody": true,
+                "count": 2,
+                "dir": "east",
+                "enemy": true,
+                "from": true,
+                "quality": "apparent",
+                "who": "*an Orc*"
+            }
+        ]
+    }
+}

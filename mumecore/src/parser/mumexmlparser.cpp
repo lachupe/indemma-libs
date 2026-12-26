@@ -135,6 +135,7 @@ MumeXmlParser::MumeXmlParser(MumeClock &mc,
     m_readers.add(m_chunkFrame);
     m_readers.add(m_tradeLines);
     m_readers.add(m_considerReader);
+    m_readers.add(m_trackReader);
     m_readers.add(m_containerTracker);
     m_readers.add(m_doorTracker);
     m_readers.add(m_exitLooks);
@@ -149,6 +150,10 @@ MumeXmlParser::MumeXmlParser(MumeClock &mc,
     m_readers.add(m_ownCastTracker);
     m_readers.add(m_watchRoom);
     m_readers.add(m_lineTagger);
+    m_readers.setCommandQuery([this](const CommandMatchFn &accepts, const CommandMatchEnum match) {
+        return m_observer.findCommand(accepts, match);
+    });
+    m_readers.setCommandPending([this](const QString &id) { return m_observer.commandPending(id); });
 }
 
 void MumeXmlParser::receiveSent(const QString &text)
@@ -524,7 +529,9 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         // Replies to the player's container commands: "Ok.", "*click*", a listing. A prompt
         // is not one, and ends the reply being gathered instead (below).
         if (!isGoAhead) {
-            m_itemCommands.receiveLine(plain);
+            if (traffic != QuietTrafficEnum::OTHER) {
+                m_itemCommands.receiveLine(plain);
+            }
             {
                 const std::vector<ContainerEvent> events = m_containerTracker.receiveLine(plain,
                                                                                           nowSecs);
@@ -554,6 +561,9 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                 }
                 if (const auto consider = m_considerReader.receiveLine(plain)) {
                     m_observer.observeCharConsider(*consider);
+                }
+                if (const auto track = m_trackReader.receiveLine(plain)) {
+                    m_observer.observeCharTrack(*track);
                 }
                 if (const auto need = parseNeedLine(plain)) {
                     m_observer.observeCharNeedLine(*need);
@@ -765,10 +775,16 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
             if (const auto consider = m_considerReader.receivePrompt()) {
                 m_observer.observeCharConsider(*consider);
             }
+            if (const auto track = m_trackReader.receivePrompt()) {
+                m_observer.observeCharTrack(*track);
+            }
             // The prompt coming back is the only sign the player's own spell went off.
             if (const auto done = m_ownCastTracker.receivePrompt()) {
                 m_observer.observeSentToUserCombat(*done);
             }
+        }
+        if (xml.tag == XmlTagEnum::ROOM) {
+            m_trackReader.receiveRoom();
         }
         const QString roomLines = (xml.tag == XmlTagEnum::ROOM
                                    && m_commonData.roomContents.has_value())

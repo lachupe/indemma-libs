@@ -156,7 +156,9 @@ void TestLineReaders::stateIsForgottenTest()
     // that has one that can be read from outside.
     for (const R reason : ALL_REASONS) {
         AllReaders all;
-        all.readers.receiveCommand(SentCommand{QStringLiteral("look north"), 1000});
+        SentCommand look{QStringLiteral("look north"), 1000};
+        look.id = QStringLiteral("look-1");
+        all.readers.receiveCommand(look);
         all.readers.receiveCommand(SentCommand{QStringLiteral("consider orc"), 1000});
         all.readers.receiveCommand(SentCommand{QStringLiteral("get helmet"), 1000});
         std::ignore = all.frame.begin(true,
@@ -188,7 +190,7 @@ void TestLineReaders::stateIsForgottenTest()
     // is read as one.
     for (const R reason : {R::DISCONNECTED, R::LEFT_GAME}) {
         ConsiderReader consider;
-        consider.receiveCommand(SentCommand{QStringLiteral("consider orc"), 0});
+        std::ignore = consider.receiveLine(QStringLiteral("*an Orc* is at a slightly lower level"));
         LineReaders readers;
         readers.add(consider);
         readers.reset(reason);

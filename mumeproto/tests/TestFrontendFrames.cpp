@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
+#include "../../mumetext/tests/FakeCommandList.h"
 #include "TestFrontendFrames.h"
 
 #include "mumeproto/FrontendJson.h"
@@ -19,6 +20,7 @@
 #include "mumetext/RoomContents.h"
 #include "mumetext/RoomEvents.h"
 #include "mumetext/RoomSocial.h"
+#include "mumetext/TrackLines.h"
 #include "mumetext/WeatherLines.h"
 #include "mumetext/XmlElement.h"
 
@@ -194,6 +196,11 @@ void TestFrontendFrames::goldenFramesTest()
     auto consider = *parseConsiderLine(QStringLiteral("You would need some luck!"));
     consider.target = considerTarget(QStringLiteral("con orc"));
     add(frames, frontend_messages::makeCharConsider(consider));
+    TrackEvent track;
+    track.kind = TrackKindEnum::ROOM;
+    track.tracks.push_back(*parseTrackBullet(QStringLiteral(
+        "   - two apparent, bloody tracks of *an Orc* coming from the east done less than 2 hours ago")));
+    add(frames, frontend_messages::makeCharTrack(track));
     CharNeedsTracker needs;
     QVERIFY(needs.receive(*parseNeedLine(QStringLiteral("You begin to feel hungry."))));
     QVERIFY(needs.receive(*parseNeedLine(QStringLiteral("You drink the water."))));
@@ -215,10 +222,13 @@ void TestFrontendFrames::goldenFramesTest()
             *parseRoomEventLine(QStringLiteral("There is a portal up, leading to 'tzadyeomoo'."))));
 
     ExitLookTracker looks;
+    FakeCommandList lookCommands;
+    lookCommands.attach(looks);
     looks.receiveRoom(1101);
-    looks.receiveCommand(QStringLiteral("l n"));
+    looks.receiveCommand(lookCommands.add(QStringLiteral("l n")));
     looks.receiveLine(QStringLiteral("The giant, thick wooden is open."), LineKindEnum::TEXT);
     const auto doneLooks = looks.receivePrompt();
+    lookCommands.pop();
     QCOMPARE(doneLooks.size(), size_t{1});
     add(frames, frontend_messages::makeRoomLook(doneLooks[0]));
 

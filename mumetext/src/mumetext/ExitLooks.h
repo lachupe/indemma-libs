@@ -6,7 +6,7 @@
 #include "support/macros.h"
 
 #include <cstdint>
-#include <deque>
+#include <map>
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -109,28 +109,20 @@ NODISCARD QString lookedDirection(const QString &input);
 class NODISCARD ExitLookTracker final : public LineReader
 {
 private:
-    struct NODISCARD Pending final
+    struct NODISCARD LookState final
     {
-        QString command;
-        /// The look's direction word; empty for any other line, which is only counted.
-        QString dir;
         std::optional<int64_t> room;
-        int prompts = 0;
         QStringList raw;
-        QStringList kept;
         QStringList dropped;
         QStringList reasons;
     };
-    std::deque<Pending> m_pending;
+    std::map<QString, LookState> m_meta;
     std::optional<int64_t> m_room;
     /// The lines since the last prompt, with what each is.
     std::vector<std::pair<QString, LineKindEnum>> m_window;
 
 public:
-    /// The most lines kept waiting for their prompt; older ones are given up.
     static constexpr size_t MAX_PENDING = 24;
-    /// A look whose answer has not come after so many windows was lost track of.
-    static constexpr int MAX_PROMPTS = 6;
 
     /// Room.Info's id: the room the next looks are sent in.
     void receiveRoom(std::optional<int64_t> room);
@@ -152,5 +144,9 @@ public:
     void reset() override;
 
 private:
-    NODISCARD static ExitLook finish(const Pending &pending);
+    void pruneMeta();
+    NODISCARD static ExitLook finish(const QString &command,
+                                     const QString &dir,
+                                     const LookState &state,
+                                     const QStringList &kept);
 };

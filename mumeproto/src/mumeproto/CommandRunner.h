@@ -12,7 +12,9 @@
 #include "mumetext/TradeLines.h"
 
 #include <cstdint>
+#include <deque>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 
@@ -44,6 +46,9 @@ struct NODISCARD TradeOperationState final
     QString reason;
     QStringList text;
     bool unanswered = false;
+    int done = 0;
+    int unclear = 0;
+    int notSent = 0;
 };
 
 NODISCARD GmcpMessage makeTradeOperation(const TradeOperationState &state);
@@ -77,6 +82,7 @@ public:
     static constexpr int MAX_TEXT_LINES = 32;
     static constexpr int MAX_TEXT_CHARS = 1024;
     static constexpr int MAX_ARGUMENT_CHARS = 100;
+    static constexpr size_t MAX_QUEUED_READS = 8;
 
     struct NODISCARD Context final
     {
@@ -109,11 +115,16 @@ private:
         uint64_t serial = 0;
         std::shared_ptr<CommandOperation> tally;
         QStringList commands;
+        QString source;
         bool untilLimit = false;
         std::optional<int64_t> sessionsLeft;
         QString item;
 
         bool replying = false;
+        bool stepDispatched = false;
+        bool stepCounted = false;
+        int droppedSteps = 0;
+        bool waitingNextStep = false;
         bool raced = false;
         bool ended = false;
         bool truncated = false;
@@ -125,6 +136,40 @@ private:
         int pages = 0;
         size_t linesAtPager = 0;
         size_t pageHeight = 0;
+
+        bool internal = false;
+        QString checkFor;
+        std::optional<int64_t> checkCopper;
+        std::optional<int> checkInventoryCount;
+        std::map<QString, int> checkInventory;
+        std::optional<int64_t> checkSessions;
+    };
+    struct NODISCARD QueuedRead final
+    {
+        QString id;
+        QString text;
+        QString source;
+        uint64_t serial = 0;
+        bool isAuto = false;
+        bool hold = false;
+        bool internal = false;
+        QString checkFor;
+    };
+    struct NODISCARD CheckBaseline final
+    {
+        std::optional<int64_t> copper;
+        std::optional<int> inventoryCount;
+        std::map<QString, int> inventory;
+        std::optional<int64_t> sessionsLeft;
+    };
+    struct NODISCARD PendingCheck final
+    {
+        CommandWordsEnum words = CommandWordsEnum::NONE;
+        CheckBaseline before;
+        int remaining = 0;
+        bool confirmed = false;
+        bool inconclusive = false;
+        bool started = false;
     };
 
 private:
@@ -134,9 +179,15 @@ private:
     Signal2Lifetime m_lifetime;
 
     std::optional<Operation> m_op;
+    std::deque<QueuedRead> m_queuedReads;
     uint64_t m_serial = 0;
     bool m_driving = false;
+    std::optional<int64_t> m_lastCopper;
+    std::optional<int> m_lastInventoryCount;
+    std::map<QString, int> m_lastInventory;
     std::optional<int64_t> m_lastSessionsLeft;
+    std::map<QString, CheckBaseline> m_capturedBaselines;
+    std::map<QString, PendingCheck> m_pendingChecks;
 
     ViewerClaim m_viewerClaim;
     bool m_pretypeSent = false;
@@ -153,7 +204,7 @@ public:
     void request(const QJsonObject &payload, const Context &context);
     void requestQuiet(const QJsonObject &payload, const Context &context);
     void cancel(const QString &id);
-    void beforePlayerLine();
+    void beforePlayerLine(const QString &text = {});
     void abort(const QString &reason);
     void setDriving(bool driving);
 
@@ -168,24 +219,43 @@ private:
     void onClockRanOut(const ListedCommand &command) final;
     void onEnding(const QString &reason) final;
     void onPrompt() final;
+    void onFightStarted() final;
+    void onTick() final;
+    void onCommandEvicted(const ListedCommand &command) final;
+    void onBeforeSend(const QString &text) final;
     NODISCARD bool onPager(const PagerLine &pager) final;
 
 private:
     NODISCARD CommandRequest stepRequest(int step) const;
     NODISCARD bool isStep(const ListedCommand &command) const;
+    NODISCARD bool canStartQuiet(bool isAuto) const;
+    NODISCARD QString quietWaitReason(bool isAuto) const;
     void start(Operation op);
     void startStep();
     void nextStep();
     void quitPager();
-    void finish(TradeStatusEnum status, const QString &reason, bool withText);
+    void finish(TradeStatusEnum status,
+                const QString &reason,
+                bool withText,
+                const QString &dropReason = QStringLiteral("cancelled"));
     void finishUnclear(const ListedCommand &command);
     NODISCARD bool keeperAnswered(const ListedCommand &command) const;
-    void onForeignLine();
+    void onForeignLine(const QString &text);
+    void tryStartQueuedRead();
+    void updateQueuedReasons();
     void publishState();
     void refuse(const QString &id, const QString &action, const QString &reason);
     void onPractised();
     void onQuietLine(const QString &line);
     void noteSettings(const QString &line);
+    void clearBaselines();
+    void clearPurseAndPackBaselines();
+    void captureBaseline(const ListedCommand &command);
+    void maybeScheduleCheck(const ListedCommand &command);
+    void enqueueCheckRead(const QString &commandId, const QString &text);
+    void cancelPendingCheck(const QString &commandId);
+    void evaluateCheckRead(const Operation &op, TradeStatusEnum status);
+    void finishCheckRead(const QString &commandId, bool confirmed, bool inconclusive);
     NODISCARD bool quiet() const { return m_op.has_value() && m_op->kind == KindEnum::QUIET; }
     void maybeSetViewer();
 };

@@ -55,10 +55,7 @@ NODISCARD QStringList considerVerdicts();
 class NODISCARD ConsiderReader final : public LineReader
 {
 private:
-    QString m_target;
     QStringList m_lines;
-    int m_received = 0;
-    bool m_waiting = false;
 
 public:
     NODISCARD ResetSet resetsOn() const override
@@ -66,8 +63,6 @@ public:
         return {ResetReason::DISCONNECTED, ResetReason::LEFT_GAME};
     }
     void reset() override;
-    /// A line on its way to MUME: a `consider` starts a reply.
-    void receiveCommand(const SentCommand &command) override;
     /// A line from MUME, colour removed; not a prompt or the pager. The verdict when this line
     /// completes one.
     NODISCARD std::optional<CharConsider> receiveLine(const QString &line);

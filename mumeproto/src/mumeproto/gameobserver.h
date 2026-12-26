@@ -22,6 +22,7 @@
 #include "mumetext/ExitLooks.h"
 #include "mumetext/GameStateLines.h"
 #include "mumetext/ItemLines.h"
+#include "mumetext/LineReader.h"
 #include "mumetext/LineTags.h"
 #include "mumetext/LoginLines.h"
 #include "mumetext/QuietCapture.h"
@@ -29,6 +30,7 @@
 #include "mumetext/RoomDoors.h"
 #include "mumetext/RoomEvents.h"
 #include "mumetext/RoomSocial.h"
+#include "mumetext/TrackLines.h"
 #include "mumetext/TradeLines.h"
 #include "mumetext/WeatherLines.h"
 #include "mumetext/XmlElement.h"
@@ -158,6 +160,7 @@ public:
     Signal2<CharFollowers> sig2_charFollowers;
     /// MUME's verdict on `consider <character>`. An event. See CharConsider.
     Signal2<CharConsider> sig2_charConsider;
+    Signal2<TrackEvent> sig2_charTrack;
     /// A line that turned the player's hunger or thirst on or off. See CharNeedsTracker.
     Signal2<CharNeedLine> sig2_charNeedLine;
     /// A command MUME refused, in a sentence no other reader takes. An event. See CharRefused.
@@ -246,6 +249,8 @@ private:
     bool m_viewerClaimed = false;
     bool m_echo = true;
     QStringList m_leavingIds;
+    CommandQueryFn m_commandQuery;
+    CommandOpenFn m_commandPending;
     /// What the parser said of the chunk it is about to send to the user: its text, to know the
     /// chunk by, and the parts of it that are a room's description. See observeTerminalSpans().
     struct NODISCARD PendingSpans final
@@ -293,6 +298,7 @@ public:
         sig2_charFollowers.invoke(followers);
     }
     void observeCharConsider(const CharConsider &consider) { sig2_charConsider.invoke(consider); }
+    void observeCharTrack(const TrackEvent &track) { sig2_charTrack.invoke(track); }
     void observeItemCommand(const ItemCommandObservation &command)
     {
         sig2_itemCommand.invoke(command);
@@ -332,6 +338,20 @@ public:
     void observeMudLine(const MudLine &line) { sig2_mudLine.invoke(line); }
     void setLeavingIds(const QStringList &ids) { m_leavingIds = ids; }
     NODISCARD const QStringList &leavingIds() const { return m_leavingIds; }
+    void setCommandLookup(CommandQueryFn query, CommandOpenFn pending)
+    {
+        m_commandQuery = std::move(query);
+        m_commandPending = std::move(pending);
+    }
+    NODISCARD std::optional<SentCommand> findCommand(const CommandMatchFn &accepts,
+                                                     const CommandMatchEnum match) const
+    {
+        return m_commandQuery ? m_commandQuery(accepts, match) : std::nullopt;
+    }
+    NODISCARD CommandPendingEnum commandPending(const QString &id) const
+    {
+        return m_commandPending ? m_commandPending(id) : CommandPendingEnum::CLOSED;
+    }
     void observeQuietEnded() { sig2_quietEnded.invoke(); }
     void observeTerminalHidden(const TerminalHidden &hidden) { sig2_terminalHidden.invoke(hidden); }
     void observeLineFacts(const LineFacts &facts) { sig2_lineFacts.invoke(facts); }
