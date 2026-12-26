@@ -7,6 +7,14 @@
 
 #include <algorithm>
 
+#include <QDebug>
+#include <QFile>
+
+static void initLineEngineResources()
+{
+    Q_INIT_RESOURCE(mumeproto);
+}
+
 namespace mumeproto {
 
 namespace {
@@ -25,6 +33,24 @@ NODISCARD QString trimmedPrefix(const QString &id, const QString &prefix)
 NODISCARD int clampLevel(const int level)
 {
     return std::clamp(level, 0, LineEngine::MAX_LEVEL);
+}
+
+NODISCARD LogRuleSet loadClassRules()
+{
+    initLineEngineResources();
+    LogRuleSet rules;
+    QFile file{QStringLiteral(":/log/rules.json")};
+    QString error;
+    if (!file.open(QIODevice::ReadOnly) || !rules.loadDefaults(file.readAll(), &error)) {
+        qWarning() << "[log] no class rules in the resources" << error;
+    }
+    return rules;
+}
+
+NODISCARD const LogRuleSet &classRules()
+{
+    static const LogRuleSet rules = loadClassRules();
+    return rules;
 }
 
 } // namespace
@@ -60,7 +86,7 @@ QString LineEngine::classIdOf(const LineInput &input) const
     LogLine tagsAlone;
     tagsAlone.tags = input.tags;
     tagsAlone.about = input.about;
-    const LogResult ranked = m_shipped.classify(tagsAlone, input.context);
+    const LogResult ranked = classRules().classify(tagsAlone, input.context);
     if (ranked.rule == nullptr || !ranked.rule->id.startsWith(QStringLiteral("d.tag."))) {
         return QString{};
     }
