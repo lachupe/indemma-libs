@@ -113,7 +113,7 @@ struct NODISCARD Tagging final
         const MudChunk c = readers.beginChunk(goAhead, false, text);
         LineFacts facts;
         const bool wants = !c.hidden && c.kind != MudChunkKindEnum::TWIDDLER
-                           && (commOpen || !c.plain.trimmed().isEmpty());
+                           && !c.plain.trimmed().isEmpty();
         if (c.kind == MudChunkKindEnum::PROMPT) {
             facts.tags.insert(LineTagEnum::PROMPT);
         } else if (c.kind == MudChunkKindEnum::PAGER) {
@@ -1019,8 +1019,6 @@ void TestLogRules::wrappedRowsTest()
     QCOMPARE(joined({"Kili says 'one\n", "two'\n"}).text, QStringLiteral("Kili says 'one\ntwo'\n"));
     QCOMPARE(joined({"Kili says 'one", "two", "three'"}).text,
              QStringLiteral("Kili says 'one\ntwo\nthree'"));
-    QCOMPARE(joined({"Kili says 'one\r\n", "\r\n", "two'\r\n"}).text,
-             QStringLiteral("Kili says 'one\r\n\r\ntwo'\r\n"));
 }
 
 void TestLogRules::quietHiddenTest()

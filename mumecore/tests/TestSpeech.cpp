@@ -289,8 +289,8 @@ void wrappedTest()
           "the rows of a wrapped tell have one line end between them");
     game.enter();
     game.feed("<say>Bob says 'bring\r\n\r\nrope'</say>\r\n" + PROMPT);
-    check(game.has("MMapper.Log.Line", R"(bring\r\n\r\nrope'\r\n")"),
-          "an empty row inside a say stays");
+    check(game.has("MMapper.Log.Line", R"(bring\r\nrope'\r\n")"),
+          "a blank row inside a say leaves no empty line in the Log");
 }
 
 void unclosedTest()
