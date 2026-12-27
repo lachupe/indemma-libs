@@ -95,7 +95,7 @@ std::optional<int> Sync::fit(const RoomIndex room, const Observation &seen) cons
 {
     int score = 0;
     const auto id = m_map.serverId(room);
-    if (!seen.serverId && seen.description && id) {
+    if (id && (seen.serverId ? *seen.serverId != *id : seen.description.has_value())) {
         return std::nullopt;
     }
     if (seen.terrain && !seen.terrain->empty()) {
@@ -232,6 +232,25 @@ std::vector<Candidate> Sync::search(const Observation &seen) const
     return out;
 }
 
+std::vector<Candidate> Sync::follow(const Observation &seen) const
+{
+    std::vector<Candidate> found = next(seen);
+    return found.empty() ? search(seen) : found;
+}
+
+std::vector<Candidate> Sync::unnumbered(const Observation &seen) const
+{
+    if (!seen.description || text::normalize(*seen.description).empty()) {
+        return {};
+    }
+    std::vector<Candidate> found = seen.move == Move::Unknown ? search(seen) : follow(seen);
+    found.erase(std::remove_if(found.begin(),
+                               found.end(),
+                               [this](const Candidate &c) { return m_descriptions[c.room].empty(); }),
+                found.end());
+    return found;
+}
+
 void Sync::decide(std::vector<Candidate> found)
 {
     std::stable_sort(found.begin(), found.end(), [](const Candidate &a, const Candidate &b) {
@@ -252,18 +271,14 @@ void Sync::decide(std::vector<Candidate> found)
 const Result &Sync::onRoom(const Observation &seen)
 {
     if (seen.serverId) {
-        m_possible.clear();
-        m_result.candidates.clear();
         m_result.stepsSinceConfirmed = 0;
         if (const auto it = m_byServerId.find(*seen.serverId); it != m_byServerId.end()) {
+            m_possible.assign(1, Candidate{it->second, CONFIRMED_SCORE});
             m_result.room = it->second;
             m_result.how = How::Confirmed;
-            m_possible.push_back(Candidate{it->second, CONFIRMED_SCORE});
             m_result.candidates = m_possible;
         } else {
-            // A room MUME numbers but the map lacks: never a guess near by.
-            m_result.room = NO_ROOM;
-            m_result.how = How::Searching;
+            decide(unnumbered(seen));
         }
         return m_result;
     }
@@ -275,12 +290,7 @@ const Result &Sync::onRoom(const Observation &seen)
         decide(search(seen));
         return m_result;
     }
-    std::vector<Candidate> found = m_possible.empty() ? search(seen) : next(seen);
-    if (found.empty() && !m_possible.empty()) {
-        // Nothing followed from what we had (portal, summon, an unknown move): a new round.
-        found = search(seen);
-    }
-    decide(std::move(found));
+    decide(follow(seen));
     return m_result;
 }
 

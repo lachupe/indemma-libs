@@ -157,6 +157,64 @@ void testServerId()
     check(sync.result().room == NO_ROOM, "and no room");
 }
 
+void testNumberTheMapLacks()
+{
+    const char *words = "A dimly lit cave of hard grey stone, a coat of arms above the hearth.";
+    const auto numbered = [](Observation o, const ServerId id) {
+        o.serverId = id;
+        return o;
+    };
+    VectorMap map;
+    const RoomIndex tunnel = addRoom(map, "An Excavation", "city", 1, "Coarse walls.");
+    const RoomIndex home = addRoom(map, "Home of the Grey", "indoors", std::nullopt, words);
+    link(map, tunnel, Dir::North, home);
+    Sync sync{map};
+    sync.onRoom(lit(map, tunnel, Move::None));
+    const Observation entered = numbered(lit(map, home, Move::North), 999);
+    check(sync.onRoom(entered).how == How::Tracked && sync.result().room == home,
+          "a number the map lacks: the room without a number that fits is tracked");
+    check(sync.onRoom(numbered(lit(map, home, Move::None), 999)).room == home, "a look keeps it");
+    check(sync.onRoom(lit(map, tunnel, Move::South)).how == How::Confirmed, "the way back confirms");
+    check(sync.onRoom(entered).room == home, "and in again");
+    sync.reset();
+    check(sync.onRoom(numbered(lit(map, home, Move::Unknown), 999)).room == home,
+          "a login or teleport there finds it by its words");
+
+    sync.onRoom(lit(map, tunnel, Move::None));
+    Observation otherWords = entered;
+    otherWords.description = "A wide green meadow under an open sky, far from any mountain.";
+    check(sync.onRoom(otherWords).how == How::Searching && sync.result().room == NO_ROOM,
+          "other words: searching, never the room near by");
+    sync.onRoom(lit(map, tunnel, Move::None));
+    Observation noWords = entered;
+    noWords.description.reset();
+    check(sync.onRoom(noWords).how == How::Searching, "a name alone does not place a number the map lacks");
+
+    VectorMap bare = map;
+    bare.rooms[home].description.clear();
+    Sync bareSync{bare};
+    bareSync.onRoom(lit(bare, tunnel, Move::None));
+    check(bareSync.onRoom(entered).how == How::Searching, "nor does a mapped room without words");
+
+    VectorMap taken = map;
+    taken.rooms[home].serverId = 5;
+    Sync takenSync{taken};
+    takenSync.onRoom(lit(taken, tunnel, Move::None));
+    check(takenSync.onRoom(entered).how == How::Searching, "a room with another number is not it");
+
+    VectorMap twins = map;
+    const RoomIndex twin = addRoom(twins, "Home of the Grey", "indoors", std::nullopt, words);
+    const RoomIndex landing = addRoom(twins, "A Landing", "city", 2, "Smooth walls.");
+    link(twins, landing, Dir::North, twin);
+    Sync twinSync{twins};
+    twinSync.onRoom(lit(twins, landing, Move::None));
+    check(twinSync.onRoom(entered).how == How::Tracked && twinSync.result().room == twin,
+          "of two alike, the one the step leads to");
+    twinSync.reset();
+    check(twinSync.onRoom(numbered(lit(twins, home, Move::Unknown), 999)).how == How::Guess,
+          "of two alike with no step to tell them: a guess, said so");
+}
+
 void testDarkWalk()
 {
     VectorMap map;
@@ -428,6 +486,7 @@ void testStripIdWalks()
 int main()
 {
     testServerId();
+    testNumberTheMapLacks();
     testDimWalk();
     testDimEvidenceFilters();
     testFullDisplayWithoutIdRejectsNumbered();

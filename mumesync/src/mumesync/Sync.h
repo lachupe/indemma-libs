@@ -3,7 +3,7 @@
 // Copyright (C) 2026 The MMapper Authors
 
 // mumesync::Sync: where the player is when MUME gives no room id (dark, blind, fog, rooms without
-// a number), and recovery after a portal, teleport, summon or unknown move (FEAT.414).
+// a number) or one the map lacks, and recovery after a portal, teleport, summon or unknown move (FEAT.414).
 //
 // From Pandora: a set of candidate rooms; each room display is evidence that filters it (present
 // evidence filters, missing evidence does not); a move advances every candidate through its exit
@@ -11,6 +11,9 @@
 // description). From MMapper: a server id decides alone; terrain must agree; empty name or
 // description is not compared; exits compared with the explained differences (hidden exits,
 // doors); reverse exits as a second offer.
+//
+// A server id the map lacks (FIX.2063): the map holds rooms without a number, so the room is looked
+// for among those alone, and only by a description both sides have.
 //
 // Showing it (the user, 2026-11-29): one candidate is tracked; several are a guess, the one that
 // matched the most evidence shown first; more than Params::maxCandidates is searching.
@@ -142,6 +145,8 @@ private:
     std::optional<int> fit(RoomIndex room, const Observation &seen) const;
     std::vector<Candidate> next(const Observation &seen) const;
     std::vector<Candidate> search(const Observation &seen) const;
+    std::vector<Candidate> follow(const Observation &seen) const;
+    std::vector<Candidate> unnumbered(const Observation &seen) const;
     void decide(std::vector<Candidate> found);
 };
 
