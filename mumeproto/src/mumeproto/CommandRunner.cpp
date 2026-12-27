@@ -212,6 +212,11 @@ GmcpMessage makeQuietReply(const QuietReplyState &state)
     obj["complete"] = state.complete;
     if (state.complete && !state.sheet.isEmpty()) {
         obj["sheet"] = state.sheet;
+        if (state.status == TradeStatusEnum::DONE && !state.paged && state.checkpoint > 0
+            && state.wireThrough >= state.checkpoint) {
+            obj["checkpoint"] = static_cast<qint64>(state.checkpoint);
+            obj["wireThrough"] = static_cast<qint64>(state.wireThrough);
+        }
     }
     const QByteArray json = QJsonDocument{obj}.toJson(QJsonDocument::Compact);
     return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_INPUT_REPLY, GmcpJson{QString::fromUtf8(json)}};
@@ -809,6 +814,9 @@ void CommandRunner::finish(const TradeStatusEnum status,
                     reply.complete = false;
                     reply.status = TradeStatusEnum::FAILED;
                     reply.reason = QStringLiteral("invalid marked info");
+                } else {
+                    reply.checkpoint = op.readSequence;
+                    reply.wireThrough = m_commands.wireSequence();
                 }
             }
         }
@@ -928,6 +936,7 @@ void CommandRunner::onCommandLeft(const ListedCommand &command)
             finish(TradeStatusEnum::FAILED, QStringLiteral("overlapping command"), false);
             return;
         }
+        m_op->readSequence = command.wireSequence;
         m_observer.observeQuietCommand(QuietCommandEnum::BEGIN, command.request.text);
         return;
     }

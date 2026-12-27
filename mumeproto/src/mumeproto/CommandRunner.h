@@ -63,6 +63,8 @@ struct NODISCARD QuietReplyState final
     bool paged = false;
     bool complete = false;
     QJsonObject sheet;
+    int64_t checkpoint = 0;
+    int64_t wireThrough = 0;
 };
 
 NODISCARD GmcpMessage makeQuietReply(const QuietReplyState &state);
@@ -121,6 +123,7 @@ private:
         std::optional<int64_t> sessionsLeft;
         QString item;
 
+        int64_t readSequence = 0;
         bool replying = false;
         bool stepDispatched = false;
         bool stepCounted = false;

@@ -1483,6 +1483,9 @@ void TestCommandRunner::markedInfoTest()
     QCOMPARE(game.last()["text"].toString(), QStringLiteral("info"));
     QVERIFY(!game.states.empty());
     QCOMPARE(game.states.back()["text"].toString(), QStringLiteral("info"));
+    QCOMPARE(game.last()["checkpoint"].toInt(), 1);
+    QCOMPARE(game.last()["wireThrough"].toInt(), 1);
+    QCOMPARE(game.states.back()["wireSequence"].toInt(), 1);
     QCOMPARE(game.states.back()["state"].toString(), QStringLiteral("done"));
     QVERIFY(game.states.back()["answer"].toArray().isEmpty());
     const auto sheet = game.last()["sheet"].toObject();
@@ -1534,6 +1537,8 @@ void TestCommandRunner::markedInfoTest()
         QVERIFY(!miss.replies.empty());
         QCOMPARE(miss.status(), QStringLiteral("failed"));
         QVERIFY(!miss.last().contains("sheet"));
+        QVERIFY(!miss.last().contains("checkpoint"));
+        QVERIFY(!miss.last().contains("wireThrough"));
         QVERIFY(miss.shown.contains(spoof));
         QVERIFY(miss.shown.contains(first + QLatin1Char('\n')));
         if (invalid == QStringLiteral("interrupted")) {
@@ -1563,6 +1568,8 @@ void TestCommandRunner::markedInfoTest()
         QVERIFY(!mixed.replies.empty());
         QCOMPARE(mixed.status(), QStringLiteral("failed"));
         QVERIFY(!mixed.last().contains("sheet"));
+        QVERIFY(!mixed.last().contains("checkpoint"));
+        QVERIFY(!mixed.last().contains("wireThrough"));
         QVERIFY(mixed.shown.contains(first));
         QVERIFY(mixed.shown.contains(QStringLiteral("A bell rings.\n")));
         QVERIFY(mixed.shown.contains(rest));
@@ -1576,6 +1583,52 @@ void TestCommandRunner::markedInfoTest()
     fight.requestQuiet(R"({"id":"x","text":"equipment","sheet":true})");
     QCOMPARE(fight.reason(), QStringLiteral("invalid arguments"));
     QVERIFY(fight.sent.isEmpty());
+}
+
+void TestCommandRunner::markedCheckpointTest()
+{
+    const char *request = R"({"id":"sheet","text":"info","sheet":true})";
+    Mume game;
+    game.player(QStringLiteral("look"));
+    game.flush();
+    QCOMPARE(game.states.back()["wireSequence"].toInt(), 1);
+    game.requestQuiet(request);
+    QCOMPARE(stateOf(game, "sheet"), QStringLiteral("waiting: earlier command"));
+    QVERIFY(!game.states.back().contains("wireSequence"));
+    game.player(QStringLiteral("north"));
+    game.flush();
+    QCOMPARE(game.states.back()["wireSequence"].toInt(), 2);
+    game.clock += CommandList::STEP_TIMEOUT_MS;
+    game.commands->expire();
+    QCOMPARE(game.sent.size(), 2);
+    game.clock += CommandList::QUIET_MS;
+    game.commands->expire();
+    QCOMPARE(game.sent.size(), 3);
+    game.flush();
+    QCOMPARE(game.states.back()["id"].toString(), QStringLiteral("sheet"));
+    QCOMPARE(game.states.back()["wireSequence"].toInt(), 3);
+    const QString token = game.sent.back().section(QLatin1Char(' '), 1, 1).chopped(1);
+    const QString answer = token
+                           + QStringLiteral(
+                               "[ Bree| hero (7)| 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 ]")
+                           + token;
+    game.player(QStringLiteral("east"));
+    game.flush();
+    QCOMPARE(game.states.back()["wireSequence"].toInt(), 4);
+    game.quietLine(answer);
+    game.quietPrompt();
+    QCOMPARE(game.status(), QStringLiteral("done"));
+    QCOMPARE(game.last()["checkpoint"].toInt(), 3);
+    QCOMPARE(game.last()["wireThrough"].toInt(), 4);
+    QCOMPARE(game.sent.size(), 4);
+
+    Mume gone;
+    gone.requestQuiet(request);
+    gone.flush();
+    gone.observer.observeDisconnected();
+    QVERIFY(!gone.ops.empty());
+    QVERIFY(!gone.last().contains("checkpoint"));
+    QVERIFY(!gone.last().contains("wireThrough"));
 }
 
 void TestCommandRunner::quietWholeTest()

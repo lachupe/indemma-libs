@@ -167,6 +167,7 @@ GmcpMessage makeCommandState(const ListedCommand &command, const int64_t nowMs)
     }
     obj["ageMs"] = static_cast<qint64>(nowMs - command.askedAt);
     if (command.sentAt.has_value()) {
+        obj["wireSequence"] = static_cast<qint64>(command.wireSequence);
         obj["sentMs"] = static_cast<qint64>(*command.sentAt - command.askedAt);
     }
     if (command.answeredAt.has_value()) {
@@ -934,6 +935,7 @@ QString CommandList::leave(const QString &line)
                                    m_commands.end(),
                                    [](const Entry &one) { return one->state == S::WAITING; }),
                       entry);
+    entry->wireSequence = ++m_wireSequence;
     entry->sentAt = now();
     entry->clockFrom = now();
     if (entry->request.sender != QStringLiteral("read")

@@ -60,6 +60,7 @@ struct NODISCARD ListedCommand final
     bool answerCut = false;
     int64_t askedAt = 0;
     std::optional<int64_t> sentAt;
+    int64_t wireSequence = 0;
     std::optional<int64_t> answeredAt;
     int64_t changedAt = 0;
     int64_t clockFrom = 0;
@@ -149,6 +150,7 @@ private:
     bool m_quietBlocked = false;
     std::unordered_set<int64_t> m_roomFighting;
     int64_t m_lastSentAt = 0;
+    int64_t m_wireSequence = 0;
     int64_t m_lastActivityAt = 0;
     std::optional<int64_t> m_quietFrom;
     std::optional<int64_t> m_pagerSince;
@@ -193,6 +195,7 @@ public:
     NODISCARD CommandPendingEnum commandPending(const QString &id) const;
     NODISCARD std::vector<GmcpMessage> states() const;
     NODISCARD std::optional<GmcpMessage> stateOf(const QString &id) const;
+    NODISCARD int64_t wireSequence() const { return m_wireSequence; }
     NODISCARD bool settled() const;
     NODISCARD bool fightInRoom() const;
     NODISCARD bool isQuiet() const;
