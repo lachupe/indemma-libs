@@ -18,6 +18,7 @@
             "Char.Needs",
             "Char.Refused",
             "Char.Track",
+            "Char.Whois",
             "Comm.Group",
             "Room.Social",
             "Xml.Element.verb"

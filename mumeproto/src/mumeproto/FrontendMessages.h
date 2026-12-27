@@ -29,6 +29,7 @@
 #include "mumetext/RoomSocial.h"
 #include "mumetext/TrackLines.h"
 #include "mumetext/WeatherLines.h"
+#include "mumetext/WhoisLines.h"
 #include "mumetext/XmlElement.h"
 
 #include <cstdint>
@@ -238,6 +239,7 @@ NODISCARD GmcpMessage makeCharFollowers(const CharFollowers &followers);
 /// event: not replayed. See CharConsider.
 NODISCARD GmcpMessage makeCharConsider(const CharConsider &consider);
 NODISCARD GmcpMessage makeCharTrack(const TrackEvent &track);
+NODISCARD GmcpMessage makeCharWhois(const CharWhois &whois);
 
 /// MMapper.Char.Needs -- the character's hunger and thirst as MUME's lines last said them:
 /// `hungry` and `thirsty`, each a boolean, left out until a line spoke of it ("You begin to feel

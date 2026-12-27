@@ -22,6 +22,7 @@
 #include "mumetext/RoomSocial.h"
 #include "mumetext/TrackLines.h"
 #include "mumetext/WeatherLines.h"
+#include "mumetext/WhoisLines.h"
 #include "mumetext/XmlElement.h"
 
 #include <optional>
@@ -201,6 +202,15 @@ void TestFrontendFrames::goldenFramesTest()
     track.tracks.push_back(*parseTrackBullet(QStringLiteral(
         "   - two apparent, bloody tracks of *an Orc* coming from the east done less than 2 hours ago")));
     add(frames, frontend_messages::makeCharTrack(track));
+    CharWhois whois = *parseWhois(
+        QStringList{QStringLiteral("Tolmir the Quiet is a male Beorning."),
+                    QStringLiteral("He is forty-three years and sixty days old."),
+                    QStringLiteral("This ranks him as Tolmir the Quiet (level 12)."),
+                    QStringLiteral("He is nineteen feet one and weighs twenty-two stone."),
+                    QStringLiteral("He can get an age reset now."),
+                    QStringLiteral("He whistles at crows.")});
+    whois.asked = whoisTarget(QStringLiteral("whois tolmir"));
+    add(frames, frontend_messages::makeCharWhois(whois));
     CharNeedsTracker needs;
     QVERIFY(needs.receive(*parseNeedLine(QStringLiteral("You begin to feel hungry."))));
     QVERIFY(needs.receive(*parseNeedLine(QStringLiteral("You drink the water."))));

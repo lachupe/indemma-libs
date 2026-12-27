@@ -607,7 +607,8 @@ void TestFrontend::sessionStateTest()
     QVERIFY(packages.contains(QStringLiteral("Comm.Group")));
     QVERIFY(packages.contains(QStringLiteral("Account.Reply.prompt")));
     QVERIFY(packages.contains(QStringLiteral("Room.Social")));
-    QCOMPARE(packages.size(), 9);
+    QVERIFY(packages.contains(QStringLiteral("Char.Whois")));
+    QCOMPARE(packages.size(), 10);
     QCOMPARE(payloadOf(frontend_messages::makeSessionState(true,
                                                            std::nullopt,
                                                            true,

@@ -247,6 +247,11 @@
    "replay": "event"
   },
   {
+   "name": "MMapper.Char.Whois",
+   "id": "MMAPPER_CHAR_WHOIS",
+   "replay": "event"
+  },
+  {
    "name": "MMapper.Char.Wimpy",
    "id": "MMAPPER_CHAR_WIMPY",
    "replay": "whole"

@@ -433,6 +433,53 @@ GmcpMessage makeCharTrack(const TrackEvent &track)
     return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_CHAR_TRACK, toGmcpJson(obj)};
 }
 
+GmcpMessage makeCharWhois(const CharWhois &whois)
+{
+    QJsonObject obj;
+    obj["name"] = whois.name;
+    obj["fullname"] = whois.fullName;
+    obj["about"] = whois.about;
+    obj["complete"] = whois.complete;
+    obj["text"] = QJsonArray::fromStringList(whois.text);
+    putText(obj, "asked", whois.asked);
+    putText(obj, "title", whois.title);
+    putText(obj, "sex", whois.sex);
+    putText(obj, "seen", whois.seen);
+    putText(obj, "height", whois.height);
+    putText(obj, "weight", whois.weight);
+    putText(obj, "fellowship", whois.fellowship);
+    if (whois.level.has_value()) {
+        obj["level"] = static_cast<qint64>(*whois.level);
+    }
+    if (whois.retired) {
+        obj["retired"] = true;
+    }
+    QJsonObject age;
+    if (whois.ageYears.has_value()) {
+        age["years"] = static_cast<qint64>(*whois.ageYears);
+    }
+    if (whois.ageMonths.has_value()) {
+        age["months"] = static_cast<qint64>(*whois.ageMonths);
+    }
+    if (whois.ageDays.has_value()) {
+        age["days"] = static_cast<qint64>(*whois.ageDays);
+    }
+    if (!age.isEmpty()) {
+        obj["age"] = age;
+    }
+    if (!whois.resets.empty()) {
+        QJsonArray resets;
+        for (const WhoisReset &reset : whois.resets) {
+            QJsonObject row;
+            row["what"] = reset.what;
+            row["when"] = reset.when;
+            resets.append(row);
+        }
+        obj["resets"] = resets;
+    }
+    return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_CHAR_WHOIS, toGmcpJson(obj)};
+}
+
 GmcpMessage makeCharNeeds(const CharNeedsTracker &needs)
 {
     QJsonObject obj;

@@ -33,6 +33,7 @@
 #include "mumetext/TrackLines.h"
 #include "mumetext/TradeLines.h"
 #include "mumetext/WeatherLines.h"
+#include "mumetext/WhoisLines.h"
 #include "mumetext/XmlElement.h"
 #include "mumetext/XmlSpans.h"
 
@@ -163,6 +164,7 @@ public:
     /// MUME's verdict on `consider <character>`. An event. See CharConsider.
     Signal2<CharConsider> sig2_charConsider;
     Signal2<TrackEvent> sig2_charTrack;
+    Signal2<CharWhois> sig2_charWhois;
     /// A line that turned the player's hunger or thirst on or off. See CharNeedsTracker.
     Signal2<CharNeedLine> sig2_charNeedLine;
     /// A command MUME refused, in a sentence no other reader takes. An event. See CharRefused.
@@ -303,6 +305,7 @@ public:
     }
     void observeCharConsider(const CharConsider &consider) { sig2_charConsider.invoke(consider); }
     void observeCharTrack(const TrackEvent &track) { sig2_charTrack.invoke(track); }
+    void observeCharWhois(const CharWhois &whois) { sig2_charWhois.invoke(whois); }
     void observeItemCommand(const ItemCommandObservation &command)
     {
         sig2_itemCommand.invoke(command);
