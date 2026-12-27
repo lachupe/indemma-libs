@@ -355,7 +355,7 @@ struct Placed final
         core.sendFromFrontend("Core.Supports.Set",
                               R"(["Char 1","Comm 1","Room 1","MMapper.Terminal 1","MMapper.Log 1",)"
                               R"("MMapper.Xml 1","MMapper.Command 1","MMapper.Char 1",)"
-                              R"("MMapper.Session 1","MMapper.Input 1"])");
+                              R"("MMapper.Session 1","MMapper.Input 1","MMapper.Combat 1"])");
         core.keepFromMud(true);
         core.connected();
         take();
@@ -469,6 +469,28 @@ void xmlCoverageTest()
               && placed.bytesOf("MMapper.Xml.Element", "local probe")
                      == "<object>local probe</object>\r\n",
           "watched trees keep their own sources over wrapped speech and release the next line");
+
+    placed.made.clear();
+    const std::string watchedHeal = "[remote] <em>start\r\n*a Man* heals *an Elf*.\r\nend</em>\r\n";
+    const std::string watchedMove = "[remote] <em>start\r\nA pony has arrived from the east.\r\n"
+                                    "end</em><object>next local</object>\r\n";
+    placed.feed(watchedHeal + watchedMove + "<object>still local</object>\r\n" + PROMPT);
+    check(placed.bytesOf("MMapper.Xml.Element", "heals") == watchedHeal
+              && placed.bytesOf("MMapper.Xml.Element", "A pony") == watchedMove
+              && placed.bytesOf("MMapper.Combat.Event", "heal") == "no package"
+              && placed.bytesOf("MMapper.Xml.Element", R"("tag":"move_in")") == "no package",
+          "middle lines of watched markup produce no local combat or movement");
+    int locals = 0;
+    for (const auto &pkg : placed.made) {
+        if (pkg.name == "MMapper.Xml.Element" && contains(pkg.json, "local")
+            && !contains(pkg.json, R"("tag":"watch")")) {
+            ++locals;
+        }
+    }
+    check(locals == 2, "local markup resumes immediately after the watched closing tag");
+    placed.feed("*a Man* heals *an Elf*.\r\n" + PROMPT);
+    check(placed.bytesOf("MMapper.Combat.Event", "heal") != "no package",
+          "the same healing words outside a watch remain a local event");
 }
 
 void originTest()

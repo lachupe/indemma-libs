@@ -385,9 +385,6 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         if (!spoken || speech.begins) {
             remote = m_watchRoom.receiveLine(chunkText);
         }
-        if (!remote && !earlierWatch.isEmpty() && (closesEarlier || spoken)) {
-            remote = RemoteLine{earlierWatch, chunkText.trimmed()};
-        }
     }
     if (!m_xmlTracker.hasOpenElements()) {
         m_watchedElement.clear();
@@ -402,6 +399,10 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         for (size_t i = first; i < elements.size(); ++i) {
             elements[i] = watchedTree(remote->label, std::move(elements[i]));
         }
+    } else if (!isGoAhead && !earlierWatch.isEmpty()) {
+        remote = RemoteLine{earlierWatch, chunkText.trimmed()};
+    }
+    if (remote) {
         m_observer.observeMudLine(MudLine{chunkText, MudLineMarkEnum::OTHER});
         m_chunkFrame.hold(chunkText,
                           QuietTrafficEnum::OTHER,
