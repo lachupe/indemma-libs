@@ -663,6 +663,7 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
             return out;
         }
         if (!m_statPaging.waiting()) {
+            m_stat->complete = false;
             out.append(closeStat());
         }
     }
@@ -821,7 +822,7 @@ CharReplies CharLinesTracker::closeStat()
     }
     CharStat stat = std::move(*m_stat);
     m_stat.reset();
-    stat.complete = m_statPaging.complete();
+    stat.complete = stat.complete && m_statHasSecondLine && m_statPaging.complete();
     stat.text = m_statLines.join(QLatin1Char('\n'));
     m_statLines.clear();
     m_statSection = StatSectionEnum::HEAD;
