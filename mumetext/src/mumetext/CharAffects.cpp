@@ -68,6 +68,8 @@ NODISCARD bool stopsBleeding(const QString &state)
            || state == QStringLiteral("securely bound");
 }
 
+const QString g_noneUnbound = QStringLiteral("none unbound");
+
 NODISCARD bool isWound(const CharAffect &a)
 {
     return a.wound.has_value();
@@ -157,11 +159,28 @@ bool CharAffectsTracker::stopBleeding()
     return true;
 }
 
+bool CharAffectsTracker::dropUnboundWounds()
+{
+    const auto gone = std::remove_if(m_affects.begin(), m_affects.end(), [](const CharAffect &a) {
+        return a.wound.has_value() && !a.wound->bandaged();
+    });
+    bool changed = gone != m_affects.end();
+    m_affects.erase(gone, m_affects.end());
+    changed = stopBleeding() || changed;
+    if (changed) {
+        m_told = true;
+    }
+    return changed;
+}
+
 bool CharAffectsTracker::receiveWoundLine(const QString &said, const int64_t now)
 {
     const QString state = said.trimmed().toLower();
     if (state.isEmpty()) {
         return false;
+    }
+    if (state == g_noneUnbound) {
+        return dropUnboundWounds();
     }
     const bool clean = state == QStringLiteral("clean");
     const int rank = bindRank(state);

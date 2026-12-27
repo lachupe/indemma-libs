@@ -2436,6 +2436,7 @@ void TestCombatLines::woundTendedTest()
         {"Farseer (F) successfully binds your wound.", "bound"},
         {"Sedoha successfully binds your wound.", "bound"},
         {"You barely manage to clean your wound.", "clean"},
+        {"You don't have any wounds to bind.", "none unbound"},
     };
     for (const auto &c : cases) {
         const std::optional<CombatEvent> e = parseCombatLine(QString::fromUtf8(c.line));
@@ -2448,6 +2449,7 @@ void TestCombatLines::woundTendedTest()
     }
     // Somebody else's wound, and the failures, which change nothing known.
     for (const char *line : {"Dragoth successfully binds his wound.",
+                             "Grriknak (o) doesn't have any wounds to bind.",
                              "You successfully bind the wound.",
                              "You fail to bind your wound.",
                              "You try to bind your wound but only make it worse."}) {
