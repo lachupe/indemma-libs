@@ -1365,6 +1365,7 @@ const AffectLine g_affectLines[] = {
     WOUND_LINE(R"(^You successfully bind your wound\.$)", "bound"),
     WOUND_LINE(R"(^.+? successfully binds your wound\.$)", "bound"),
     WOUND_LINE(R"(^You (?:barely )?(?:manage to )?clean your wound\.$)", "clean"),
+    WOUND_LINE(R"(^You don't have any wounds to bind\.$)", "none unbound"),
     // Webs.
     CONDITION_LINE(R"(^You fight the web to get free, but just become more entangled\.$)",
                    "entangled"),
