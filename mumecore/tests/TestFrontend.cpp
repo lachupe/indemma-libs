@@ -2153,6 +2153,15 @@ void TestFrontend::charWoundsTest()
              (QStringList{QStringLiteral("head: dirty"),
                           QStringLiteral("left foreleg: securely bound"),
                           QStringLiteral("body: clean")}));
+
+    QVERIFY(line("You bleed from open wounds.", 6000));
+    QVERIFY(line("You don't have any wounds to bind.", 6010));
+    QCOMPARE(states(), QStringList{QStringLiteral("left foreleg: securely bound")});
+    QVERIFY(!bleeding().has_value());
+    QVERIFY(!line("You don't have any wounds to bind.", 6020));
+    QVERIFY(tracker.receiveWounds(QStringList{QStringLiteral("a light wound at the head (clean)")}));
+    QVERIFY(line("You don't have any wounds to bind.", 6030));
+    QVERIFY(states().isEmpty());
 }
 
 void TestFrontend::charFollowersTest()
