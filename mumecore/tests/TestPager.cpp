@@ -243,6 +243,14 @@ void statTest()
     game.clear();
 
     game.type("stat");
+    game.feed(STAT + "37/37 hits, 66/66 mana, and 13/121 moves.\r\n" + PROMPT);
+    check(game.count("MMapper.Char.Stat", R"("complete":false)") == 1,
+          "a score interrupting the effects list cuts stat short");
+    check(game.count("MMapper.Char.Score", R"("mp":13)") == 1, "the score still reaches the HUD");
+    check(game.count("MMapper.Char.Affects") == 0, "the interruption preserves known effects");
+    game.clear();
+
+    game.type("stat");
     game.feed(STAT + "\r\n" + PAGER);
     check(game.count("MMapper.Char.Stat") == 0, "stat waits for the rest of its pages");
     game.type("");

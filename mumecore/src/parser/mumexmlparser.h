@@ -130,6 +130,7 @@ private:
     /// again. See OwnCastTracker.
     OwnCastTracker m_ownCastTracker;
     WatchRoomLines m_watchRoom;
+    QString m_watchedElement;
     Signal2Lifetime m_lifetime;
     CommandEnum m_move = CommandEnum::NONE;
     ServerRoomId m_serverId = INVALID_SERVER_ROOMID;
@@ -151,6 +152,7 @@ public:
 private:
     void parse(const TelnetData &, bool isGoAhead);
     void observeFacts(const LineFacts &facts);
+    void publishXml(const std::vector<XmlElement> &elements, int64_t firstElementFrom);
 
 public:
     void slot_parseNewMudInput(const TelnetData &data);

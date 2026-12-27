@@ -1449,6 +1449,189 @@ void TestCommandRunner::quietFailuresTest()
     QCOMPARE(released.quiet, (QStringList{"begin", "end"}));
 }
 
+void TestCommandRunner::markedInfoTest()
+{
+    const char *request = R"({"id":"sheet","text":"info","sheet":true})";
+    Whole game;
+    game.requestQuiet(request);
+    game.flush();
+    QCOMPARE(game.sent.size(), 1);
+    const QString command = game.sent.first();
+    QVERIFY(command.size() <= CommandRunner::MAX_ARGUMENT_CHARS);
+    const QString token = command.section(QLatin1Char(' '), 1, 1).chopped(1);
+    QVERIFY(!token.isEmpty());
+    QCOMPARE(command,
+             QStringLiteral("info ") + token
+                 + QStringLiteral(
+                     "[ %c| %K| %P | %O | %D | %k | %A | %y | %z | %Z | %e | %E | %j | %J ]")
+                 + token);
+    const QString start = token
+                          + QStringLiteral("[ GoblinTown| warlord (19)| 1,234 | -12 | 42 |");
+    const QString end = QStringLiteral("45 | 66 | 22 | xxx | 200 | 0 | 0 | 91 | 105 ]") + token;
+    const QString spoof = start + QLatin1Char(' ') + end + QLatin1Char('\n');
+    game.chunk(false, spoof, QuietTrafficEnum::OTHER);
+    game.lines({"A bell rings."});
+    game.chunk(false, start.section(QStringLiteral(" ("), 0, 0) + QLatin1Char('\n'));
+    game.chunk(false, start.mid(start.indexOf(QLatin1Char('('))) + QLatin1Char('\n'));
+    game.chunk(false, end + QLatin1Char('\n'));
+    game.other("A pony leaves.");
+    game.prompt();
+    QVERIFY(!game.replies.empty());
+    QCOMPARE(game.status(), QStringLiteral("done"));
+    QVERIFY(game.last()["complete"].toBool());
+    QVERIFY(game.replyLines().isEmpty());
+    QCOMPARE(game.last()["text"].toString(), QStringLiteral("info"));
+    QVERIFY(!game.states.empty());
+    QCOMPARE(game.states.back()["text"].toString(), QStringLiteral("info"));
+    QCOMPARE(game.last()["checkpoint"].toInt(), 1);
+    QCOMPARE(game.last()["wireThrough"].toInt(), 1);
+    QCOMPARE(game.states.back()["wireSequence"].toInt(), 1);
+    QCOMPARE(game.states.back()["state"].toString(), QStringLiteral("done"));
+    QVERIFY(game.states.back()["answer"].toArray().isEmpty());
+    const auto sheet = game.last()["sheet"].toObject();
+    QCOMPARE(sheet["citizen"].toString(), QStringLiteral("GoblinTown"));
+    QCOMPARE(sheet["warFame"].toString(), QStringLiteral("warlord (19)"));
+    QCOMPARE(sheet["playedHours"].toInt(), 1234);
+    QCOMPARE(sheet["ob"].toInt(), -12);
+    QCOMPARE(sheet["db"].toInt(), 42);
+    QCOMPARE(sheet["pb"].toInt(), 45);
+    QCOMPARE(sheet["armour"].toInt(), 66);
+    QCOMPARE(sheet["wimpy"].toInt(), 22);
+    QVERIFY(!sheet.contains("hp"));
+    QCOMPARE(sheet["maxhp"].toInt(), 200);
+    QCOMPARE(sheet["mana"].toInt(-1), 0);
+    QCOMPARE(sheet["maxmana"].toInt(-1), 0);
+    QCOMPARE(sheet["mp"].toInt(), 91);
+    QCOMPARE(sheet["maxmp"].toInt(), 105);
+    QCOMPARE(game.shown,
+             (QStringList{spoof, "A bell rings.\n", "A pony leaves.\n", "o W C Mana:Hot>"}));
+
+    for (const QString &invalid : {QStringLiteral("wrong count"),
+                                   QStringLiteral("interrupted"),
+                                   QStringLiteral("truncated"),
+                                   QStringLiteral("bad number")}) {
+        Whole miss;
+        miss.requestQuiet(request);
+        miss.flush();
+        QCOMPARE(miss.sent.size(), 1);
+        const auto next = miss.sent.front().section(QLatin1Char(' '), 1, 1).chopped(1);
+        QVERIFY(next != token);
+        miss.chunk(false, spoof);
+        QString first = start;
+        first.replace(token, next);
+        if (invalid == QStringLiteral("bad number")) {
+            first.replace(QStringLiteral("-12"), QStringLiteral("bad"));
+        }
+        miss.chunk(false, first + QLatin1Char('\n'));
+        if (invalid == QStringLiteral("interrupted")) {
+            miss.other("A stranger speaks.");
+        }
+        if (invalid != QStringLiteral("truncated")) {
+            QString last = end;
+            if (invalid == QStringLiteral("wrong count")) {
+                last.remove(QStringLiteral("45 |"));
+            }
+            miss.chunk(false, last.replace(token, next) + QLatin1Char('\n'));
+        }
+        miss.prompt();
+        QVERIFY(!miss.replies.empty());
+        QCOMPARE(miss.status(), QStringLiteral("failed"));
+        QVERIFY(!miss.last().contains("sheet"));
+        QVERIFY(!miss.last().contains("checkpoint"));
+        QVERIFY(!miss.last().contains("wireThrough"));
+        QVERIFY(miss.shown.contains(spoof));
+        QVERIFY(miss.shown.contains(first + QLatin1Char('\n')));
+        if (invalid == QStringLiteral("interrupted")) {
+            QVERIFY(miss.shown.contains(QStringLiteral("A stranger speaks.\n")));
+        }
+    }
+
+    for (const bool overflow : {false, true}) {
+        Whole mixed;
+        mixed.requestQuiet(request);
+        mixed.flush();
+        QCOMPARE(mixed.sent.size(), 1);
+        const auto fresh = mixed.sent.front().section(QLatin1Char(' '), 1, 1).chopped(1);
+        const QString first = fresh + QStringLiteral("[ Bree\n");
+        mixed.chunk(false, first);
+        if (overflow) {
+            mixed.chunk(false, QString(1025, QLatin1Char('x')) + QLatin1Char('\n'));
+        }
+        mixed.lines({"A bell rings."});
+        QString rest = spoof;
+        rest.replace(token, fresh);
+        if (!overflow) {
+            rest = rest.mid(rest.indexOf(QLatin1Char('|')));
+        }
+        mixed.chunk(false, rest);
+        mixed.prompt();
+        QVERIFY(!mixed.replies.empty());
+        QCOMPARE(mixed.status(), QStringLiteral("failed"));
+        QVERIFY(!mixed.last().contains("sheet"));
+        QVERIFY(!mixed.last().contains("checkpoint"));
+        QVERIFY(!mixed.last().contains("wireThrough"));
+        QVERIFY(mixed.shown.contains(first));
+        QVERIFY(mixed.shown.contains(QStringLiteral("A bell rings.\n")));
+        QVERIFY(mixed.shown.contains(rest));
+    }
+
+    Mume fight;
+    fight.observer.observeSentToUserGmcp(
+        GmcpMessage::fromRawBytes(QByteArray{R"(Char.Vitals {"opponent":"orc"})"}));
+    fight.requestQuiet(request);
+    QCOMPARE(fight.sent.size(), 1);
+    QVERIFY(fight.sent.front().startsWith(QStringLiteral("info I")));
+    fight.requestQuiet(R"({"id":"x","text":"equipment","sheet":true})");
+    QCOMPARE(fight.reason(), QStringLiteral("invalid arguments"));
+    QCOMPARE(fight.sent.size(), 1);
+}
+
+void TestCommandRunner::markedCheckpointTest()
+{
+    const char *request = R"({"id":"sheet","text":"info","sheet":true})";
+    Mume game;
+    game.player(QStringLiteral("look"));
+    game.flush();
+    QCOMPARE(game.states.back()["wireSequence"].toInt(), 1);
+    game.requestQuiet(request);
+    QCOMPARE(stateOf(game, "sheet"), QStringLiteral("waiting: earlier command"));
+    QVERIFY(!game.states.back().contains("wireSequence"));
+    game.player(QStringLiteral("north"));
+    game.flush();
+    QCOMPARE(game.states.back()["wireSequence"].toInt(), 2);
+    game.clock += CommandList::STEP_TIMEOUT_MS;
+    game.commands->expire();
+    QCOMPARE(game.sent.size(), 2);
+    game.clock += CommandList::QUIET_MS;
+    game.commands->expire();
+    QCOMPARE(game.sent.size(), 3);
+    game.flush();
+    QCOMPARE(game.states.back()["id"].toString(), QStringLiteral("sheet"));
+    QCOMPARE(game.states.back()["wireSequence"].toInt(), 3);
+    const QString token = game.sent.back().section(QLatin1Char(' '), 1, 1).chopped(1);
+    const QString answer = token
+                           + QStringLiteral(
+                               "[ Bree| hero (7)| 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 ]")
+                           + token;
+    game.player(QStringLiteral("east"));
+    game.flush();
+    QCOMPARE(game.states.back()["wireSequence"].toInt(), 4);
+    game.quietLine(answer);
+    game.quietPrompt();
+    QCOMPARE(game.status(), QStringLiteral("done"));
+    QCOMPARE(game.last()["checkpoint"].toInt(), 3);
+    QCOMPARE(game.last()["wireThrough"].toInt(), 4);
+    QCOMPARE(game.sent.size(), 4);
+
+    Mume gone;
+    gone.requestQuiet(request);
+    gone.flush();
+    gone.observer.observeDisconnected();
+    QVERIFY(!gone.ops.empty());
+    QVERIFY(!gone.last().contains("checkpoint"));
+    QVERIFY(!gone.last().contains("wireThrough"));
+}
+
 void TestCommandRunner::quietWholeTest()
 {
     // The readers and the runner together, as in MMapper: a short `prac`. Nothing of it
@@ -2845,6 +3028,88 @@ void TestCommandRunner::fightStopsDialogTest()
     QCOMPARE(waitStep.last()["notSent"].toInt(), 3);
 }
 
+void TestCommandRunner::combatReadsTest()
+{
+    const auto fight = GmcpMessage::fromRawBytes(QByteArray{R"(Char.Vitals {"opponent":"orc"})"});
+    Mume game;
+    game.observer.observeSentToUserGmcp(fight);
+    for (const char *const text : {"score", "inf", "info %l", "info MMXP %l", "change language",
+                                   "inventory", "alias", "alias escape flee", "stat; flee"}) {
+        game.trade->requestQuiet(QJsonObject{{"id", "no"}, {"text", QString::fromUtf8(text)},
+                                             {"auto", true}},
+                                 Mume::context());
+        QCOMPARE(game.status(), QStringLiteral("refused"));
+        QVERIFY(game.sent.isEmpty());
+    }
+
+    const auto answer = [&game]() {
+        game.flush();
+        game.quietLine(QStringLiteral("A reply."));
+        game.quietPrompt();
+        game.clock += CommandList::SETTLE_MS;
+    };
+    game.requestQuiet(R"({"id":"a","text":"info","auto":true})");
+    QCOMPARE(game.sent, QStringList{"info"});
+    game.requestQuiet(R"({"id":"busy","text":"stat","auto":true})");
+    QCOMPARE(game.status(), QStringLiteral("refused"));
+    QCOMPARE(game.sent.size(), 1);
+    answer();
+    game.requestQuiet(R"({"id":"b","text":"stat","auto":true})");
+    QCOMPARE(game.sent.size(), 2);
+    answer();
+    game.requestQuiet(R"({"id":"c","text":"info MMXP %l %x %X %t %T","auto":true})");
+    QCOMPARE(game.sent.size(), 3);
+    answer();
+    game.requestQuiet(R"({"id":"four","text":"info","sheet":true})");
+    QCOMPARE(game.status(), QStringLiteral("refused"));
+    QCOMPARE(game.last()["id"].toString(), QStringLiteral("four"));
+    game.requestQuiet(R"({"id":"held","text":"stat","auto":true,"hold":true})");
+    QCOMPARE(stateOf(game, "held"), QStringLiteral("waiting: not quiet"));
+    game.clock += CommandRunner::INSTANT_WINDOW_MS - 3 * CommandList::SETTLE_MS - 1;
+    game.commands->expire();
+    QCOMPARE(game.sent.size(), 3);
+    ++game.clock;
+    game.commands->expire();
+    QCOMPARE(game.sent.size(), 4);
+    QCOMPARE(game.sent.back(), QStringLiteral("stat"));
+    game.flush();
+    QCOMPARE(stateOf(game, "held"), QStringLiteral("sent"));
+
+    Mume blocked;
+    blocked.observer.observeSentToUserGmcp(fight);
+    blocked.player(QStringLiteral("look"));
+    blocked.requestQuiet(R"({"id":"unsafe","text":"stat","auto":true})");
+    QCOMPARE(blocked.status(), QStringLiteral("refused"));
+    blocked.flush();
+    blocked.requestQuiet(R"({"id":"later","text":"info","auto":true,"hold":true})");
+    QCOMPARE(stateOf(blocked, "later"), QStringLiteral("waiting: earlier command"));
+    blocked.line(QStringLiteral("The Common Room"), MudLineMarkEnum::ROOM);
+    blocked.prompt();
+    blocked.clock += CommandList::QUIET_MS - 1;
+    blocked.commands->expire();
+    QCOMPARE(blocked.sent.size(), 1);
+    blocked.observer.observeSentToUserGmcp(
+        GmcpMessage::fromRawBytes(QByteArray{R"(Char.Vitals {"waiting":true,"bashed":true})"}));
+    blocked.clock += CommandList::QUIET_MS;
+    blocked.commands->expire();
+    QCOMPARE(blocked.sent.size(), 1);
+    blocked.observer.observeSentToUserGmcp(
+        GmcpMessage::fromRawBytes(QByteArray{R"(Char.Vitals {"waiting":false,"bashed":false})"}));
+    blocked.clock += CommandList::QUIET_MS;
+    blocked.commands->expire();
+    QCOMPARE(blocked.sent, (QStringList{"look", "info"}));
+
+    Mume pager;
+    pager.observer.observeSentToUserGmcp(fight);
+    pager.pager(40);
+    pager.requestQuiet(R"({"id":"p","text":"info","auto":true})");
+    QCOMPARE(pager.status(), QStringLiteral("refused"));
+    pager.prompt();
+    pager.clock += CommandList::QUIET_MS;
+    pager.commands->expire();
+    QVERIFY(pager.sent.isEmpty());
+}
+
 void TestCommandRunner::queuedReadsRulesTest()
 {
     Mume fast;
@@ -2920,7 +3185,7 @@ void TestCommandRunner::queuedReadsRulesTest()
     fightHold.requestQuiet(R"({"id":"f1","text":"prac","auto":true,"hold":false})");
     QCOMPARE(fightHold.status(), QStringLiteral("refused"));
     QCOMPARE(fightHold.reason(), QStringLiteral("fight"));
-    fightHold.requestQuiet(R"({"id":"f2","text":"stat","auto":true,"hold":true})");
+    fightHold.requestQuiet(R"({"id":"f2","text":"score","auto":true,"hold":true})");
     QCOMPARE(stateOf(fightHold, "f2"), QStringLiteral("waiting: fight"));
     fightHold.observer.observeSentToUserGmcp(
         GmcpMessage::fromRawBytes(QByteArray{R"(Char.Vitals {"opponent":""})"}));
@@ -2930,7 +3195,7 @@ void TestCommandRunner::queuedReadsRulesTest()
     QCOMPARE(stateOf(fightHold, "f2"), QStringLiteral("waiting: not quiet"));
     fightHold.clock += CommandList::QUIET_MS - CommandList::SETTLE_MS;
     fightHold.commands->expire();
-    QCOMPARE(fightHold.sent, QStringList{"stat"});
+    QCOMPARE(fightHold.sent, QStringList{"score"});
 
     Mume fightMid;
     fightMid.player(QStringLiteral("look"));
@@ -2943,7 +3208,7 @@ void TestCommandRunner::queuedReadsRulesTest()
     QCOMPARE(fightMid.last()["id"].toString(), QStringLiteral("d1"));
     QCOMPARE(fightMid.status(), QStringLiteral("stopped"));
     QCOMPARE(fightMid.reason(), QStringLiteral("fight"));
-    QCOMPARE(stateOf(fightMid, "h1"), QStringLiteral("waiting: fight"));
+    QCOMPARE(stateOf(fightMid, "h1"), QStringLiteral("waiting: earlier command"));
 
     Mume overtake;
     overtake.player(QStringLiteral("look"));
