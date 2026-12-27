@@ -579,6 +579,7 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                 if (const auto hand = parseHandRaised(plain)) {
                     m_observer.observeHandRaised(*hand);
                 }
+                m_roomContentsTracker.receiveLine(plain);
                 if (const auto roomEvent = parseRoomEventLine(plain)) {
                     m_roomContentsTracker.receiveRoomEvent(*roomEvent);
                     m_observer.observeRoomEvent(*roomEvent);

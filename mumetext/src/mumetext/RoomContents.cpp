@@ -29,6 +29,19 @@ constexpr std::array<const char *, 49>
           "sable",    "wallet",  "purse",     "bladder",     "sheath",   "scabbard", "keyring",
           "moneybag", "web",     "bolt-case", "bolt case",   "key ring", "table",    "desk"};
 
+const QString CAMPFIRE_PREFIX = QStringLiteral("A small campfire ");
+const QString CAMPFIRE_NAME = QStringLiteral("campfire");
+const QString CAMPFIRE_BURNING = QStringLiteral(
+    "A small campfire burns here, its low flames giving off only a little light.");
+const QString CAMPFIRE_EMBERS = QStringLiteral(
+    "A small campfire burns here, its embers barely giving off any light.");
+const QRegularExpression g_campfireMade{QStringLiteral(
+    R"(^(?:You finish gathering the wood into a pile and set it|[^'\[]+? finishes gathering the wood into a pile and sets it) on fire\.$)")};
+const QRegularExpression g_campfireCovered{
+    QStringLiteral(R"(^(?:You cover|[^'\[]+? covers) a campfire\.$)")};
+const QRegularExpression g_campfireGone{QStringLiteral(
+    R"(^(?:A campfire slowly decays into dust|The small campfire flickers and diminishes into ashes)\.$)")};
+
 NODISCARD const QRegularExpression &nounPattern()
 {
     static const QRegularExpression pattern = [] {
@@ -503,12 +516,50 @@ void RoomContentsTracker::receiveRoomEvent(const RoomEvent &event)
     if (line.isEmpty()) {
         return;
     }
+    addObject(line, event.detail);
+}
+
+void RoomContentsTracker::receiveLine(const QString &raw)
+{
+    if (!m_seen) {
+        return;
+    }
+    const QString line = line_text::trimmedWithoutTwiddlers(raw);
+    qsizetype at = m_lines.size() - 1;
+    while (at >= 0 && !m_lines.at(at).startsWith(CAMPFIRE_PREFIX)) {
+        --at;
+    }
+    if (g_campfireMade.match(line).hasMatch()) {
+        if (at < 0) {
+            addObject(CAMPFIRE_BURNING, CAMPFIRE_NAME);
+        } else if (m_lines.at(at) != CAMPFIRE_BURNING) {
+            m_lines[at] = CAMPFIRE_BURNING;
+            changed();
+        }
+    } else if (at >= 0 && m_lines.at(at) == CAMPFIRE_BURNING
+               && g_campfireCovered.match(line).hasMatch()) {
+        m_lines[at] = CAMPFIRE_EMBERS;
+        changed();
+    } else if (at >= 0 && g_campfireGone.match(line).hasMatch()) {
+        m_lines.removeAt(at);
+        m_objectNames.removeOne(CAMPFIRE_NAME);
+        changed();
+    }
+}
+
+void RoomContentsTracker::changed()
+{
     if (!m_dirty) {
         m_fromDisplay = false;
     }
-    m_lines.append(line);
-    m_objectNames.append(event.detail);
     m_dirty = true;
+}
+
+void RoomContentsTracker::addObject(const QString &line, const QString &name)
+{
+    m_lines.append(line);
+    m_objectNames.append(name);
+    changed();
 }
 
 bool RoomContentsTracker::isNpcHere(const QString &nameInLine) const

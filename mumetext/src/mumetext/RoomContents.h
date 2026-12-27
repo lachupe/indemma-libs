@@ -137,6 +137,7 @@ public:
                                                           const QString &roomLines,
                                                           const QString &roomKey);
     void receiveRoomEvent(const RoomEvent &event);
+    void receiveLine(const QString &line);
     NODISCARD bool isNpcHere(const QString &nameInLine) const;
     NODISCARD ResetSet resetsOn() const override
     {
@@ -145,6 +146,8 @@ public:
     void reset() override;
 
 private:
+    void changed();
+    void addObject(const QString &line, const QString &name);
     NODISCARD RoomContentsSnapshot build() const;
     NODISCARD bool isCharacterLine(const QString &line) const;
 };

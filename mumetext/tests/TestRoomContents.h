@@ -16,6 +16,7 @@ public:
 
 private Q_SLOTS:
     static void refreshReplacesItemsTest();
+    static void campfireTest();
     static void keywordTest();
     static void namesContainerTest();
     static void objectKeywordTest();
