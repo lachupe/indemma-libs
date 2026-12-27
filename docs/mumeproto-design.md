@@ -153,6 +153,8 @@ that covers text of that line, in the order the elements opened (an outer one be
   An element MMapper made itself (a watch wrapper, a movement or a mover read from plain words) has no `id`.
 - **Several lines.** `continued` says the element opened on an earlier line, `open` that it had not closed at the end
   of this one. A joined message in the Log has one range per element over all its lines.
+  A message ends where its communication tag closes, also in the middle of a line or alone on one; the words
+  behind the tag are a `Log.Line` of their own. In such a part the two flags speak of the part.
 - **`truncated`** is the tree's flag as far as it is known at this line: closed without its own tag, nested too deep, or cut
   by the text limit. The range itself stays exact. Elements dropped at an XML loss end where the loss was,
   `truncated`, and no tree follows for them.

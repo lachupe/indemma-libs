@@ -25,6 +25,7 @@
 #include "mumetext/KeeperTell.h"
 #include "mumetext/LineTags.h"
 #include "mumetext/LineText.h"
+#include "mumetext/SpeechParts.h"
 
 #include <algorithm>
 #include <cctype>
@@ -367,7 +368,7 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                               }));
             m_lineToUser.clear();
             m_descriptionSpans.clear();
-            xmlSpans.clear();
+            clipXmlSpans(xmlSpans, 0, 0);
         }
     }
     // What the chunk is, decided once for every reader: a line, MUME's pager line (on a GA, but
@@ -426,6 +427,9 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                               }
                               sendToUser(SendToUserSourceEnum::FromMud, text, isGoAhead);
                               publishXml(elements, firstElementFrom);
+                              if (facts.plain.isEmpty()) {
+                                  return;
+                              }
                               for (const LineFacts &record : m_lineTagger.finish(facts, false)) {
                                   observeFacts(record);
                               }
@@ -882,23 +886,26 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
     // The Log's record of the chunk, now that every reader has read it; a message of
     // communication MUME wraps over several lines is held until its element closes.
     bool commOpen = false;
-    if (wantsFacts) {
-        tagElements(facts, elements);
-        facts.text = m_lineToUser;
-        facts.plain = chunk.plain.trimmed();
-        facts.xml = tailXmlSpans(plainXmlSpans(xmlSpans, m_lineToUser),
-                                 chunkText,
-                                 facts.plain.size());
-        facts.from = data.from;
-        facts.to = data.to;
-        for (const XmlTagEnum tag : m_xmlTracker.openTags()) {
-            commOpen = commOpen || toXmlCategory(tag) == XmlCategoryEnum::COMMUNICATION;
-        }
-        if (!chunk.held) {
-            for (const LineFacts &record : m_lineTagger.finish(std::move(facts), commOpen)) {
+    for (const XmlTagEnum tag : m_xmlTracker.openTags()) {
+        commOpen = commOpen || toXmlCategory(tag) == XmlCategoryEnum::COMMUNICATION;
+    }
+    facts.text = m_lineToUser;
+    facts.plain = chunk.plain;
+    facts.from = data.from;
+    facts.to = data.to;
+    const auto logParts = [this](const std::vector<SpeechPart> &parts, const bool wanted) {
+        for (const SpeechPart &part : parts) {
+            if (!part.isLogged(wanted)) {
+                continue;
+            }
+            for (const LineFacts &record : m_lineTagger.finish(part.facts, part.commOpen)) {
                 observeFacts(record);
             }
         }
+    };
+    std::vector<SpeechPart> parts = splitAfterSpeech(facts, chunkText, xmlSpans, elements, commOpen);
+    if (!chunk.held) {
+        logParts(parts, wantsFacts);
     }
     if (chunk.held) {
         m_chunkFrame.hold(chunk,
@@ -913,8 +920,8 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                                             elements = std::move(elements),
                                             firstElementFrom,
                                             wantsFacts,
-                                            facts = std::move(facts),
-                                            commOpen](const bool answer) {
+                                            parts = std::move(parts),
+                                            logParts](const bool answer) {
                               if (answer) {
                                   m_observer.observeQuietLine(plain);
                               } else if (!text.isEmpty()) {
@@ -927,12 +934,7 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                                   sendToUser(SendToUserSourceEnum::FromMud, text, isGoAhead);
                               }
                               publishXml(elements, firstElementFrom);
-                              if (answer || !wantsFacts) {
-                                  return;
-                              }
-                              for (const LineFacts &record : m_lineTagger.finish(facts, commOpen)) {
-                                  observeFacts(record);
-                              }
+                              logParts(parts, wantsFacts && !answer);
                           }));
     }
     // Last of all: sig2_realPrompt, once every reader of this prompt has published.

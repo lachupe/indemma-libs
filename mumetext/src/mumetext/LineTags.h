@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -154,7 +155,7 @@ void tagItemLine(LineFacts &facts, const QString &owner);
 /// The tags of the elements that closed on a chunk: communication (with the speaker in the
 /// names), movement, magic, achievements, and a COMBAT element the fight reader did not read.
 /// Room and status elements say nothing here: the parser knows a room display by itself.
-void tagElements(LineFacts &facts, const std::vector<XmlElement> &elements);
+void tagElements(LineFacts &facts, std::span<const XmlElement> elements);
 
 /// Joins a message of communication MUME wraps over several lines into one LineFacts, and
 /// gives `text` to a line nothing else claimed.

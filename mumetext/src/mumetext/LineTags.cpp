@@ -207,7 +207,7 @@ void tagItemLine(LineFacts &facts, const QString &owner)
     }
 }
 
-void tagElements(LineFacts &facts, const std::vector<XmlElement> &elements)
+void tagElements(LineFacts &facts, const std::span<const XmlElement> elements)
 {
     for (const XmlElement &element : elements) {
         switch (toXmlCategory(element.tag)) {
@@ -266,7 +266,9 @@ std::vector<LineFacts> LineTagger::finish(LineFacts facts, const bool commOpen)
     }
     if (m_pending.has_value()) {
         LineFacts &held = *m_pending;
+        QString lineEnd;
         while (held.text.endsWith(QLatin1Char('\n')) || held.text.endsWith(QLatin1Char('\r'))) {
+            lineEnd.prepend(held.text.back());
             held.text.chop(1);
         }
         const qsizetype joint = facts.plain.isEmpty() || held.plain.isEmpty() ? 0 : 1;
@@ -290,8 +292,13 @@ std::vector<LineFacts> LineTagger::finish(LineFacts facts, const bool commOpen)
         if (commOpen && ++m_pendingLines < MAX_JOINED_LINES) {
             return out;
         }
+        if (!held.text.endsWith(QLatin1Char('\n'))) {
+            held.text += lineEnd;
+        }
         facts = std::exchange(m_pending, std::nullopt).value();
         m_pendingLines = 0;
+    } else if (facts.plain.isEmpty()) {
+        return out;
     } else if (commOpen && !interrupts) {
         m_pending = std::move(facts);
         m_pendingLines = 1;

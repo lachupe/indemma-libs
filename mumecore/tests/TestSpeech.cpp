@@ -5,6 +5,15 @@
 
 #include <cstdio>
 #include <string>
+#include <string_view>
+#include <vector>
+
+#include <QByteArray>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QString>
+#include <QStringList>
 
 namespace {
 
@@ -302,6 +311,97 @@ void wrappedTest()
           "a wrapped tell keeps the colours of its rows");
 }
 
+QString logOf(const Game &game)
+{
+    QStringList lines;
+    for (const std::string &json : game.all("MMapper.Log.Line")) {
+        const QJsonObject line = QJsonDocument::fromJson(QByteArray::fromStdString(json)).object();
+        QStringList comm;
+        for (const QJsonValue &tag : line["tags"].toArray()) {
+            if (tag.toString().startsWith(QStringLiteral("comm."))) {
+                comm.append(tag.toString());
+            }
+        }
+        const QString text = line["text"].toString();
+        const bool oneLine = text.count(QLatin1Char('\n')) == 1 && text.endsWith(QLatin1Char('\n'));
+        lines.append(line["plain"].toString() + QLatin1Char('[') + comm.join(QLatin1Char(','))
+                     + QLatin1Char(']') + (oneLine ? QString{} : QStringLiteral(" broken")));
+    }
+    return lines.join(QLatin1Char('|'));
+}
+
+void closedLaterTest()
+{
+    const std::string sky = "The sky is grey.";
+    const std::string blow = "Bob slashes your head extremely hard and shatters it.";
+    Game game;
+    const auto logs = [&game](const std::string &sent, const std::string &wanted) {
+        game.enter();
+        game.feed(sent);
+        const std::string got = logOf(game).toStdString();
+        check(got == wanted, "the Log of " + sent + " is " + wanted + ", got " + got);
+    };
+    for (const std::string tag :
+         {"say", "tell", "narrate", "shout", "yell", "song", "pray", "emote", "social"}) {
+        const std::string open = "<" + tag + ">";
+        const std::string close = "</" + tag + ">";
+        const std::string words = "Bob tells you 'hi'";
+        const std::string row = open + words + "\r\n";
+        const std::string line = words + "[comm." + tag + "]";
+        const std::string text = "|" + sky + "[]";
+        logs(open + words + close + "\r\n" + PROMPT, line);
+        logs(row + close + "\r\n" + PROMPT, line);
+        logs(row + close + PROMPT, line);
+        logs(row + "\r\n" + close + "\r\n" + PROMPT, line);
+        logs(row + "\x1b[0m" + close + "\r\n" + PROMPT, line);
+        logs(row + close + "\r\n" + sky + "\r\n" + PROMPT, line + text);
+        logs(row + close + sky + "\r\n" + PROMPT, line + text);
+        logs(open + words + close + " " + sky + "\r\n" + PROMPT, line + text);
+        logs(row + close + "You are hungry.\r\n" + PROMPT, line + "|You are hungry.[]");
+        logs(row + close + "Ok.\r\n" + PROMPT, line);
+        logs(row + close + "\r\nOk.\r\n" + PROMPT, line);
+        logs(row + close + row + close + "\r\n" + PROMPT, line + "|" + line);
+        logs(open + "Bob tells you 'hi\r\nho\r\nhey'\r\n" + close + sky + "\r\n" + PROMPT,
+             "Bob tells you 'hi ho hey'[comm." + tag + "]" + text);
+        logs(open + "Bob tells you 'hi\r\nhey'" + close + " " + sky + "\r\n" + PROMPT,
+             "Bob tells you 'hi hey'[comm." + tag + "]" + text);
+        logs(row + PROMPT, line);
+        for (const std::string &between : {std::string("\r\n"), std::string()}) {
+            game.enter();
+            game.feed(row + close + between + blow + "\r\n" + PROMPT);
+            const std::string got = logOf(game).toStdString();
+            check(got == line || got.starts_with(line + "|" + blow + "[]"),
+                  "a blow after " + tag + " leaves it whole: " + got);
+            check(game.has("MMapper.Combat.Event", R"("kind":"blow")"), "and is a blow");
+        }
+    }
+
+    const std::string whole = "<tell>Bob tells you 'hi\r\nhey'\r\n</tell>" + sky + "\r\n" + PROMPT;
+    for (size_t cut = 0; cut <= whole.size(); ++cut) {
+        game.enter();
+        game.feed(whole.substr(0, cut));
+        game.feed(whole.substr(cut));
+        const std::string got = logOf(game).toStdString();
+        if (got != "Bob tells you 'hi hey'[comm.tell]|" + sky + "[]") {
+            check(false, "a tell cut at " + std::to_string(cut) + " is logged as " + got);
+        }
+    }
+
+    game.enter();
+    check(!game.request("MMapper.Input.Quiet", R"({"id":"q","text":"score"})").empty(),
+          "a hidden read goes out before a tell");
+    game.feed("<tell>Bob tells you 'hi'\r\n</tell>100/100 hits, 50/50 mana, and 90/90 moves.\r\n"
+              + PROMPT);
+    check(logOf(game) == QStringLiteral("Bob tells you 'hi'[comm.tell]"),
+          "a hidden answer behind the closing tag leaves the tell: " + logOf(game).toStdString());
+
+    Game watched;
+    watched.feed("You feel aware of this room.\r\n" + PROMPT);
+    watched.clear();
+    watched.feed("[remote] <tell>Bob tells you 'hi'\r\n</tell>\r\n" + PROMPT);
+    check(watched.count("MMapper.Log.Line") == 1, "a watched tell leaves no empty line in the Log");
+}
+
 void unclosedTest()
 {
     Game game;
@@ -318,6 +418,9 @@ void unclosedTest()
     account.feed("<tell>Bob tells you 'hello'\r\nAccount&gt; \xff\xf9");
     check(account.has("MMapper.Session.State", R"("game":"menu")"),
           "a prompt without its tag ends an unclosed tell too");
+    check(logOf(account).startsWith(QStringLiteral("Bob tells you 'hello'[comm.tell]"))
+              && !logOf(account).contains(QStringLiteral("hello' Account")),
+          "and the Log has the tell alone: " + logOf(account).toStdString());
 }
 
 void quietTest()
@@ -378,6 +481,7 @@ int main()
     colourTest();
     listingTest();
     wrappedTest();
+    closedLaterTest();
     unclosedTest();
     quietTest();
     colouredTellInQuietTest();

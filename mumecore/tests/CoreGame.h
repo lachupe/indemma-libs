@@ -123,6 +123,16 @@ public:
         }
         return found;
     }
+    [[nodiscard]] std::vector<std::string> all(const std::string_view name) const
+    {
+        std::vector<std::string> found;
+        for (const auto &package : m_packages) {
+            if (package.name == name) {
+                found.push_back(package.json);
+            }
+        }
+        return found;
+    }
     [[nodiscard]] int find(const std::string_view name, const std::string_view needle) const
     {
         for (size_t at = 0; at < m_packages.size(); ++at) {
