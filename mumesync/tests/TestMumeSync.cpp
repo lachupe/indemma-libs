@@ -5,6 +5,7 @@
 // walks with MUME's ids stripped. The rule they guard: a room published as confirmed or tracked
 // is the true room; a guess may be wrong and says so.
 
+#include "PackMap.h"
 #include "mumesync/Sync.h"
 
 #include <cstdio>
@@ -638,6 +639,117 @@ void testManyThenFew()
           "the step that only one of the 60 allows finds the room");
 }
 
+std::vector<std::string> keysOf(const VectorMap &map)
+{
+    std::vector<std::string> keys;
+    for (size_t i = 0; i < map.rooms.size(); ++i) {
+        keys.push_back("key " + std::to_string(i));
+    }
+    return keys;
+}
+
+bool sameAnswer(const Result &a, const Result &b)
+{
+    if (a.room != b.room || a.how != b.how || a.stepsSinceConfirmed != b.stepsSinceConfirmed
+        || a.candidates.size() != b.candidates.size()) {
+        return false;
+    }
+    for (size_t i = 0; i < a.candidates.size(); ++i) {
+        if (a.candidates[i].room != b.candidates[i].room
+            || a.candidates[i].score != b.candidates[i].score) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool sameExit(const ExitInfo &a, const ExitInfo &b)
+{
+    return a.exists == b.exists && a.to == b.to && a.hidden == b.hidden && a.door == b.door
+           && a.random == b.random;
+}
+
+void testPackedMapHoldsTheMap()
+{
+    VectorMap map;
+    const RoomIndex a = addRoom(map, "Caf\xc3\xa9", "city", 16775837, "A wide square.\nWith a well.");
+    const RoomIndex b = addRoom(map, "Road", "", std::nullopt, "A road.");
+    const RoomIndex c = addRoom(map, "Road", "road", ServerId{1} << 40, "A road.");
+    link(map, a, Dir::North, b);
+    link(map, a, Dir::North, c, false);
+    link(map, c, Dir::Down, c, false);
+    map.rooms[a].exits[ix(Dir::North)].door = true;
+    map.rooms[a].exits[ix(Dir::Up)].exists = true;
+    map.rooms[a].exits[ix(Dir::Up)].hidden = true;
+    map.rooms[c].exits[ix(Dir::Down)].random = true;
+    std::string error;
+    const auto packed = PackedMap::read(packMap(map, keysOf(map)), error);
+    check(packed != nullptr && error.empty(), "a packed map is read");
+    if (!packed) {
+        return;
+    }
+    check(packed->roomCount() == map.roomCount(), "packed: every room");
+    for (RoomIndex r = 0; r < map.roomCount(); ++r) {
+        check(packed->key(r) == keysOf(map)[r] && packed->name(r) == map.name(r)
+                  && packed->description(r) == map.description(r)
+                  && packed->terrain(r) == map.terrain(r) && packed->serverId(r) == map.serverId(r),
+              "packed: a room's texts and number");
+        for (const Dir d : ALL_DIRS) {
+            check(sameExit(packed->exit(r, d), map.exit(r, d)), "packed: an exit");
+        }
+    }
+    const auto none = PackedMap::read(packMap(VectorMap{}, {}), error);
+    check(none != nullptr && none->roomCount() == 0, "packed: a map of no rooms");
+}
+
+void testDamagedPackedMapIsRefused()
+{
+    VectorMap map;
+    const RoomIndex a = addRoom(map, "Square", "city", 1, "A wide square.");
+    const RoomIndex b = addRoom(map, "Road", "city", std::nullopt, "A road.");
+    link(map, a, Dir::North, b);
+    const std::string whole = packMap(map, keysOf(map));
+    const auto refused = [](std::string bytes, const std::string_view why) {
+        std::string error;
+        const bool none = PackedMap::read(std::move(bytes), error) == nullptr;
+        return none && error.find(why) != std::string::npos;
+    };
+    check(refused("", "not a sync map"), "an empty file is refused");
+    check(refused(R"({"rooms":[]})", "not a sync map"), "JSON is refused");
+    bool everyCut = true;
+    for (size_t length = 0; length < whole.size(); ++length) {
+        everyCut = everyCut && refused(whole.substr(0, length), "sync map");
+    }
+    check(everyCut, "a file cut anywhere is refused");
+    check(refused(whole + "x", "damaged"), "a file too long is refused");
+    std::string version = whole;
+    version[8] = 2;
+    check(refused(version, "version 2"), "another version is refused, and named");
+    VectorMap outside = map;
+    outside.rooms[a].exits[ix(Dir::North)].to = {2};
+    check(refused(packMap(outside, keysOf(outside)), "exit out of range"), "an exit to no room");
+    for (size_t i = 0; i < whole.size(); ++i) {
+        std::string bytes = whole;
+        bytes[i] = static_cast<char>(bytes[i] ^ 0xff);
+        std::string error;
+        const auto read = PackedMap::read(std::move(bytes), error);
+        if (!read) {
+            continue;
+        }
+        size_t seen = 0;
+        for (RoomIndex r = 0; r < read->roomCount(); ++r) {
+            seen += read->key(r).size() + read->name(r).size() + read->description(r).size()
+                    + read->terrain(r).size();
+            for (const Dir d : ALL_DIRS) {
+                for (const RoomIndex to : read->exit(r, d).to) {
+                    check(to < read->roomCount(), "a changed byte: no exit out of range");
+                }
+            }
+        }
+        check(seen <= whole.size() * 4 * read->roomCount(), "a changed byte: no text out of range");
+    }
+}
+
 /// Generated walks: a grid with few names and terrains (many look-alikes), some rooms without an
 /// id, ids stripped in dark stretches. Confirmed and tracked must always be the true room.
 void testStripIdWalks()
@@ -676,6 +788,14 @@ void testStripIdWalks()
             }
         }
         Sync sync{map};
+        std::string error;
+        const auto packedMap = PackedMap::read(packMap(map, keysOf(map)), error);
+        check(packedMap != nullptr, "the walks' map is packed");
+        if (!packedMap) {
+            return;
+        }
+        Sync packed{*packedMap};
+        int different = 0;
         RoomIndex truth = 0;
         while (truth + 1 < map.rooms.size() && map.rooms[truth].exits[ix(Dir::East)].to.empty()
                && map.rooms[truth].exits[ix(Dir::South)].to.empty()) {
@@ -687,6 +807,7 @@ void testStripIdWalks()
         int guesses = 0;
         int darkLeft = 0;
         sync.onRoom(lit(map, truth, Move::None));
+        packed.onRoom(lit(map, truth, Move::None));
         for (int i = 0; i < 3000; ++i) {
             std::vector<Dir> ways;
             for (const Dir d : ALL_DIRS) {
@@ -714,6 +835,7 @@ void testStripIdWalks()
             const Observation o = darkLeft > 0 ? dark(map, truth, move) : lit(map, truth, move);
             darkLeft = darkLeft > 0 ? darkLeft - 1 : 0;
             const Result &r = sync.onRoom(o);
+            different += sameAnswer(r, packed.onRoom(o)) ? 0 : 1;
             ++steps;
             guesses += r.how == How::Guess ? 1 : 0;
             if (r.how == How::Confirmed || r.how == How::Tracked) {
@@ -725,6 +847,7 @@ void testStripIdWalks()
         std::snprintf(what, sizeof what, "dark stretches of %d: confirmed/tracked never wrong (%d wrong)",
                       stretch, wrongTracked);
         check(wrongTracked == 0, what);
+        check(different == 0, "the packed map answers every step as the map does");
         std::printf("strip-id k=%d: %d of %d steps placed (confirmed or tracked), %d guesses\n",
                     stretch,
                     placed,
@@ -761,6 +884,8 @@ int main()
     testRecovery();
     testExitsAndCap();
     testStripIdWalks();
+    testPackedMapHoldsTheMap();
+    testDamagedPackedMapIsRefused();
     std::printf("TestMumeSync: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed == 0 ? 0 : 1;
 }

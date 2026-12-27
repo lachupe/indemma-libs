@@ -5,6 +5,7 @@
 #include "TestFrontend.h"
 
 #include "../../mumeproto/tests/TestHost.h"
+#include "../../mumesync/tests/PackMap.h"
 #include "../src/frontend/FrontendHostRoom.h"
 #include "../src/frontend/FrontendSync.h"
 #include "../src/global/HideQDebug.h"
@@ -784,14 +785,43 @@ void TestFrontend::positionSyncTest()
     FrontendSync sync;
     QString error;
     QVERIFY(!sync.isLoaded());
-    QVERIFY(!sync.loadJson(R"({"rooms":[{"key":"a","exits":{"e":{"to":[5]}}}]})", error));
-    QVERIFY(error.contains("out of range"));
-    const QByteArray map = R"({"rooms":[
-        {"key":"square","name":"Town Square","terrain":"city","id":100,
-         "exits":{"e":{"to":[1]}}},
-        {"key":"alley","name":"Dark Alley","terrain":"city","exits":{"w":{"to":[0]},"d":{"to":[2]}}},
-        {"key":"cellar","name":"Cellar","terrain":"indoors","exits":{"u":{"to":[1]}}}]})";
-    QVERIFY2(sync.loadJson(map, error), qPrintable(error));
+    QTemporaryDir folder;
+    QVERIFY(folder.isValid());
+    const auto load = [&](const std::string &bytes) {
+        QFile file(folder.filePath("map.sync"));
+        const auto size = static_cast<qint64>(bytes.size());
+        return file.open(QIODevice::WriteOnly) && file.write(bytes.data(), size) == size
+               && file.flush() && sync.load(file.fileName(), error);
+    };
+    QVERIFY(!sync.load(folder.filePath("missing.sync"), error));
+    QVERIFY(error.contains("cannot read"));
+    QVERIFY(!load(R"({"rooms":[]})"));
+    QVERIFY(error.contains("not a sync map"));
+    QVERIFY(!sync.isLoaded());
+    using mumesync::Dir;
+    mumesync::VectorMap map;
+    map.rooms.resize(3);
+    const auto lead = [&map](const size_t from, const Dir dir, const mumesync::RoomIndex to) {
+        mumesync::ExitInfo &exit = map.rooms[from].exits[static_cast<size_t>(dir)];
+        exit.exists = true;
+        exit.to = {to};
+    };
+    map.rooms[0].name = "Town Square";
+    map.rooms[0].terrain = "city";
+    map.rooms[0].serverId = 100;
+    lead(0, Dir::East, 1);
+    map.rooms[1].name = "Dark Alley";
+    map.rooms[1].terrain = "city";
+    lead(1, Dir::West, 0);
+    lead(1, Dir::Down, 2);
+    map.rooms[2].name = "Cellar";
+    map.rooms[2].terrain = "indoors";
+    lead(2, Dir::Up, 1);
+    const std::string whole = packMap(map, {"square", "alley", "cellar"});
+    QVERIFY2(load(whole), qPrintable(error));
+    QVERIFY(!load(whole.substr(0, whole.size() / 2)));
+    QVERIFY(error.contains("damaged"));
+    QVERIFY(sync.isLoaded());
     QCOMPARE(sync.roomCount(), size_t{3});
 
     RoomPosition lit;

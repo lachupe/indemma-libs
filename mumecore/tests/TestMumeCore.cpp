@@ -6,8 +6,10 @@
 // prompt, a group tell; then a second connection, MCCP-compressed) on its own clock, and checks
 // the bytes to MUME and the packages for the frontend.
 //
-// This file includes the public header only (and zlib, to compress the second session).
+// This file includes the core's public header only (and zlib, to compress the second session, and
+// mumesync's packed map, to write a small one).
 
+#include "../../mumesync/tests/PackMap.h"
 #include "../src/core/MumeCore.h"
 
 #include <algorithm>
@@ -224,10 +226,23 @@ void echoTest()
 
 void positionTest()
 {
-    const std::string path = "TestMumeCore-sync.json";
-    std::ofstream{path} << R"({"rooms":[{"key":"20","name":"Common Room","id":20,"terrain":"building",)"
-                           R"("exits":{"n":{"to":[1]}}},{"key":"21","name":"Upstairs","id":21,)"
-                           R"("terrain":"building","exits":{"s":{"to":[0]}}}]})";
+    const std::string path = "TestMumeCore.sync";
+    mumesync::VectorMap map;
+    map.rooms.resize(2);
+    map.rooms[0].name = "Common Room";
+    map.rooms[0].serverId = 20;
+    map.rooms[1].name = "Upstairs";
+    map.rooms[1].serverId = 21;
+    for (mumesync::MapRoom &room : map.rooms) {
+        room.terrain = "building";
+    }
+    mumesync::ExitInfo &up = map.rooms[0].exits[static_cast<size_t>(mumesync::Dir::North)];
+    up.exists = true;
+    up.to = {1};
+    mumesync::ExitInfo &down = map.rooms[1].exits[static_cast<size_t>(mumesync::Dir::South)];
+    down.exists = true;
+    down.to = {0};
+    std::ofstream{path, std::ios::binary} << packMap(map, {"20", "21"});
     Session game;
     check(game.loadMap(path), "a small map loads");
     std::remove(path.c_str());

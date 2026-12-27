@@ -4,6 +4,8 @@
 
 add_library(mumesync STATIC
     src/mumesync/MapView.h
+    src/mumesync/PackedMap.cpp
+    src/mumesync/PackedMap.h
     src/mumesync/Sync.cpp
     src/mumesync/Sync.h
     src/mumesync/TextMatch.cpp

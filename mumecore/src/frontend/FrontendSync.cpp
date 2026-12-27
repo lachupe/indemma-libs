@@ -8,14 +8,12 @@
 
 #include <QFile>
 #include <QJsonArray>
-#include <QJsonDocument>
 
 namespace {
 
 /// How many candidates `sync.candidates` lists (best first).
 constexpr size_t SHOWN_CANDIDATES = 5;
 
-constexpr const char *DIR_KEYS[mumesync::NUM_DIRS] = {"n", "e", "s", "w", "u", "d"};
 /// MMapper's direction for each of mumesync's: ExitDirEnum counts N, S, E, W, U, D, mumesync N, E, S, W, U, D.
 constexpr ExitDirEnum EXIT_DIRS[mumesync::NUM_DIRS] = {ExitDirEnum::NORTH,
                                                        ExitDirEnum::EAST,
@@ -93,62 +91,19 @@ bool FrontendSync::load(const QString &path, QString &error)
         error = QStringLiteral("cannot read %1: %2").arg(path, file.errorString());
         return false;
     }
-    return loadJson(file.readAll(), error);
-}
-
-bool FrontendSync::loadJson(const QByteArray &json, QString &error)
-{
-    QJsonParseError parseError{};
-    const QJsonDocument doc = QJsonDocument::fromJson(json, &parseError);
-    if (doc.isNull() || !doc.isObject()) {
-        error = QStringLiteral("not a sync map: %1").arg(parseError.errorString());
+    std::string bytes(static_cast<size_t>(file.size()), '\0');
+    if (file.read(bytes.data(), file.size()) != file.size()) {
+        error = QStringLiteral("cannot read %1: %2").arg(path, file.errorString());
         return false;
     }
-    const QJsonArray rooms = doc.object().value("rooms").toArray();
-    auto map = std::make_unique<mumesync::VectorMap>();
-    std::vector<QString> keys;
-    map->rooms.reserve(static_cast<size_t>(rooms.size()));
-    keys.reserve(static_cast<size_t>(rooms.size()));
-    const auto count = static_cast<qint64>(rooms.size());
-    for (const QJsonValue &value : rooms) {
-        const QJsonObject r = value.toObject();
-        mumesync::MapRoom room;
-        room.name = utf8(r.value("name").toString());
-        room.description = utf8(r.value("desc").toString());
-        room.terrain = utf8(r.value("terrain").toString());
-        if (r.value("id").isDouble()) {
-            room.serverId = static_cast<mumesync::ServerId>(r.value("id").toInteger());
-        }
-        const QJsonObject exits = r.value("exits").toObject();
-        for (size_t i = 0; i < mumesync::NUM_DIRS; ++i) {
-            const QJsonValue v = exits.value(DIR_KEYS[i]);
-            if (!v.isObject()) {
-                continue;
-            }
-            const QJsonObject e = v.toObject();
-            mumesync::ExitInfo &exit = room.exits[i];
-            exit.exists = true;
-            exit.hidden = e.value("hidden").toBool();
-            exit.door = e.value("door").toBool();
-            exit.random = e.value("random").toBool();
-            for (const QJsonValue &to : e.value("to").toArray()) {
-                const qint64 index = to.toInteger(-1);
-                if (index < 0 || index >= count) {
-                    error = QStringLiteral("room %1: exit %2 leads to %3, out of range")
-                                .arg(keys.size())
-                                .arg(DIR_KEYS[i])
-                                .arg(index);
-                    return false;
-                }
-                exit.to.push_back(static_cast<mumesync::RoomIndex>(index));
-            }
-        }
-        map->rooms.push_back(std::move(room));
-        keys.push_back(r.value("key").toString());
+    std::string why;
+    auto map = mumesync::PackedMap::read(std::move(bytes), why);
+    if (!map) {
+        error = QString::fromStdString(why);
+        return false;
     }
     m_sync.reset();
     m_map = std::move(map);
-    m_keys = std::move(keys);
     m_sync = std::make_unique<mumesync::Sync>(*m_map);
     return true;
 }
@@ -160,7 +115,11 @@ std::optional<QJsonObject> FrontendSync::onPosition(const RoomPosition &position
     }
     const mumesync::Result &r = m_sync->onRoom(observationOf(position));
     const auto keyOf = [this](const mumesync::RoomIndex room) {
-        return room < m_keys.size() ? m_keys[room] : QString{};
+        if (room >= m_map->roomCount()) {
+            return QString{};
+        }
+        const std::string_view key = m_map->key(room);
+        return QString::fromUtf8(key.data(), static_cast<qsizetype>(key.size()));
     };
     QJsonObject obj;
     obj["how"] = QString::fromLatin1(mumesync::toString(r.how));
