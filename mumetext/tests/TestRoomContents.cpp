@@ -898,6 +898,93 @@ void TestRoomContents::keeperTellTest()
 
 QTEST_MAIN(TestRoomContents)
 
+void TestRoomContents::campfireTest()
+{
+    const QString torch = QStringLiteral("A large torch lies here among the dust.");
+    const QString burning = QStringLiteral(
+        "A small campfire burns here, its low flames giving off only a little light.");
+    const QString embers = QStringLiteral(
+        "A small campfire burns here, its embers barely giving off any light.");
+    const QString laid = QStringLiteral("A small campfire is here, ready to be lit.");
+    const QString madeAt131733 = QString::fromUtf8(
+        "Kwar\u00edn finishes gathering the wood into a pile and sets it on fire.");
+    const QString madeByYou = QStringLiteral(
+        "You finish gathering the wood into a pile and set it on fire.");
+    const XmlElement display = room(QStringLiteral("The Guard Room"),
+                                    {element(XmlTagEnum::OBJECT, QStringLiteral("torch"))});
+    const XmlElement withFire = room(QStringLiteral("The Guard Room"),
+                                     {element(XmlTagEnum::OBJECT, QStringLiteral("torch")),
+                                      element(XmlTagEnum::OBJECT, QStringLiteral("campfire"))});
+    RoomContentsTracker tracker;
+    const auto prompt = [&tracker]() {
+        return tracker.receive(element(XmlTagEnum::PROMPT), QString{}, QString{});
+    };
+    std::ignore = shown(tracker, display, torch);
+
+    tracker.receiveLine(QString::fromUtf8("Kwar\u00edn starts gathering wood for a campfire."));
+    QVERIFY(!prompt().has_value());
+    tracker.receiveLine(madeAt131733);
+    tracker.receiveLine(QStringLiteral("A warm fire lights the place."));
+    auto made = prompt();
+    QVERIFY(made.has_value());
+    QVERIFY(!made->entered);
+    QCOMPARE(made->objects.size(), size_t{2});
+    QCOMPARE(made->objects.back().line, burning);
+    QCOMPARE(made->objects.back().name, QStringLiteral("campfire"));
+    QCOMPARE(made->objects.back().keyword, QStringLiteral("campfire"));
+    QCOMPARE(made->objects.back().target, QStringLiteral("campfire"));
+
+    tracker.receiveLine(madeAt131733);
+    QVERIFY(!prompt().has_value());
+
+    const auto listed = shown(tracker, withFire, torch + QLatin1Char('\n') + burning);
+    QCOMPARE(listed.objects.size(), size_t{2});
+    QCOMPARE(listed.objects.back().line, made->objects.back().line);
+    QCOMPARE(listed.objects.back().name, made->objects.back().name);
+    QCOMPARE(listed.objects.back().keyword, made->objects.back().keyword);
+    QCOMPARE(listed.objects.back().target, made->objects.back().target);
+
+    tracker.receiveLine(QString::fromUtf8("\u00dcd\u00e2g covers a campfire."));
+    auto snapshot = prompt();
+    QVERIFY(snapshot.has_value());
+    QCOMPARE(snapshot->objects.size(), size_t{2});
+    QCOMPARE(snapshot->objects.back().line, embers);
+
+    tracker.receiveLine(QStringLiteral("A fire slowly decays into dust."));
+    QVERIFY(!prompt().has_value());
+    tracker.receiveLine(QStringLiteral("A campfire slowly decays into dust."));
+    snapshot = prompt();
+    QVERIFY(snapshot.has_value());
+    QCOMPARE(snapshot->objects.size(), size_t{1});
+    QCOMPARE(snapshot->objects.front().name, QStringLiteral("torch"));
+
+    tracker.receiveLine(madeByYou);
+    snapshot = prompt();
+    QVERIFY(snapshot.has_value());
+    QCOMPARE(snapshot->objects.size(), size_t{2});
+    QCOMPARE(snapshot->objects.back().name, QStringLiteral("campfire"));
+    tracker.receiveLine(QStringLiteral("The small campfire flickers and diminishes into ashes."));
+    snapshot = prompt();
+    QVERIFY(snapshot.has_value());
+    QCOMPARE(snapshot->objects.size(), size_t{1});
+
+    std::ignore = shown(tracker, withFire, torch + QLatin1Char('\n') + laid);
+    tracker.receiveLine(madeByYou);
+    snapshot = prompt();
+    QVERIFY(snapshot.has_value());
+    QCOMPARE(snapshot->objects.size(), size_t{2});
+    QCOMPARE(snapshot->objects.back().line, burning);
+    QCOMPARE(snapshot->objects.back().name, QStringLiteral("campfire"));
+
+    std::ignore = shown(tracker, display, torch);
+    tracker.receiveLine(QStringLiteral(
+        "Alice says 'Bob finishes gathering the wood into a pile and sets it on fire.'"));
+    tracker.receiveLine(QStringLiteral(
+        "[onsmiuxlha] Bob finishes gathering the wood into a pile and sets it on fire."));
+    tracker.receiveLine(QStringLiteral("You cover a campfire."));
+    QVERIFY(!prompt().has_value());
+}
+
 void TestRoomContents::refreshReplacesItemsTest()
 {
     RoomContentsTracker tracker;

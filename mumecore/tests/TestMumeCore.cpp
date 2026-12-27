@@ -623,6 +623,17 @@ int main()
           "the mushroom joins Room.Contents without a look");
     seen.clear();
 
+    core.feedFromMud("Kwarin finishes gathering the wood into a pile and sets it on fire.\r\n"
+                     "A warm fire lights the place.\r\n"
+                     "<prompt>* HP:Fine&gt;</prompt>"
+                     + bytes({IAC, GA}));
+    now += 400;
+    core.tick(now);
+    seen.take(core);
+    check(seen.has("MMapper.Room.Contents", "A small campfire burns here, its low flames"),
+          "a campfire made here joins Room.Contents at the prompt");
+    seen.clear();
+
     // A typed `stat` (Indemma FEAT.679): with the filter's key `stat` set, its lines stay out
     // of this frontend's terminal and MMapper.Char.Stat still comes; the prompt is sent.
     core.sendFromFrontend("MMapper.Terminal.Filter", R"({"stat":true})");
