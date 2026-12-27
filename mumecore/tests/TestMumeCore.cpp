@@ -180,7 +180,7 @@ public:
     std::string passQuietPeriod()
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(5100));
-        m_now += 5100;
+        m_now = std::max(m_now, m_core.nextTimerDueMs().value_or(m_now)) + 5100;
         m_core.tick(m_now);
         seen.take(m_core);
         return m_core.takeToMud();
