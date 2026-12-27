@@ -36,10 +36,13 @@
 #include "mumetext/TradeLines.h"
 #include "mumetext/WatchRoom.h"
 #include "mumetext/WeatherLines.h"
+#include "mumetext/WhoisLines.h"
 #include "mumetext/XmlElementTracker.h"
 
+#include <memory>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 #include <QByteArray>
 #include <QString>
@@ -111,6 +114,9 @@ private:
     /// The reply to the last `consider` sent, until its verdict comes (MMapper.Char.Consider).
     ConsiderReader m_considerReader;
     TrackReader m_trackReader;
+    WhoisReader m_whoisReader;
+    std::shared_ptr<bool> m_whoisHead;
+    std::vector<LineFacts> m_whoisHeadFacts;
     /// MUME's replies at shops, guilds and inns and to `trop`. See TradeLinesTracker.
     TradeLinesTracker m_tradeLines;
     /// What the chunk frame reports, passed on to the GameObserver.
@@ -180,6 +186,10 @@ private:
     void parseGmcpRoomInfo(const JsonObj &obj);
     /// Which room the room display is of, for keeping container state per room.
     NODISCARD QString roomKey() const;
+    NODISCARD WhoisLineEnum receiveWhoisLine(const QString &plain,
+                                             QuietTrafficEnum traffic,
+                                             const std::optional<CharNeedLine> &need);
+    void releaseWhoisHead();
     void readSpeech(const QString &plain, XmlTagEnum tag, bool keeper);
     void publishContainerEvents(const std::vector<ContainerEvent> &events);
     void publishItemBlocks(const std::vector<ItemBlock> &blocks);

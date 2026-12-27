@@ -82,6 +82,7 @@ void FrontendPublishers::registerPublishers()
     bindPublisher(o.sig2_charImproved, makeCharImproved);
     bindPublisher(o.sig2_charConsider, makeCharConsider);
     bindPublisher(o.sig2_charTrack, makeCharTrack);
+    bindPublisher(o.sig2_charWhois, makeCharWhois);
     bindPublisher(o.sig2_charRefused, makeCharRefused);
     bindPublisher(o.sig2_handRaised, makeRoomHandRaised);
     bindPublisher(o.sig2_roomEvent, makeRoomEvent);

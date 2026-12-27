@@ -822,6 +822,103 @@ void trackFlowTest()
           "found victim emits end event: " + game.lastPackage("MMapper.Char.Track"));
 }
 
+void whoisFlowTest()
+{
+    const std::string LOG = "MMapper.Log.Line";
+    const std::string WHOIS = "MMapper.Char.Whois";
+    const std::string PAGER_LINE
+        = "*** Return: continue, b: back one page, r: redisplay, q: quit (50%) *** \xff\xf9";
+    const auto has = [](const std::string &json, const std::string_view words) {
+        return json.find(words) != std::string::npos;
+    };
+    Game game;
+    game.enter();
+    std::ignore = game.input("who-1", "whois selwe");
+    game.feed("<tell>Orla tells you 'mind the kettle'</tell>\r\n" + PROMPT);
+    check(game.lastPackage(WHOIS).empty(), "a tell before the reply is no whois");
+    game.feed("Selwe the Mossy is a level sixty-seven Ent Beekeeper.\r\n"
+              "Is playing from *.example.\r\n"
+              "\r\n"
+              "   You are hungry for buttons\r\n"
+              "<tell>Orla tells you 'it boils'</tell>\r\n"
+              "<hit>You pound a grey rat's body hard and shatter it.</hit>\r\n"
+              "Last words of moss.\r\n"
+              + PROMPT);
+    const std::string whois = game.lastPackage(WHOIS);
+    check(has(whois, R"("name":"Selwe")") && has(whois, R"("level":67)")
+              && has(whois, R"("about":"Ent Beekeeper")")
+              && has(whois, R"("text":["   You are hungry for buttons","Last words of moss."])")
+              && has(whois, R"("complete":true)"),
+          "a tell and a blow amid the reply stay out of the whois: " + whois);
+    check(game.count(LOG, "it boils") == 1, "the tell amid the reply reaches the Log");
+    Game apart;
+    apart.enter();
+    apart.feed("<hit>You pound a grey rat's body hard and shatter it.</hit>\r\n" + PROMPT);
+    check(game.count("MMapper.Combat.Event", "a grey rat") == 1
+              && apart.count("MMapper.Combat.Event", "a grey rat") == 1
+              && game.count(LOG, "a grey rat") == apart.count(LOG, "a grey rat"),
+          "the blow amid the reply is told as it is without a whois");
+    check(game.count(LOG, "Selwe the Mossy") == 0 && game.count(LOG, "Is playing") == 0
+              && game.count(LOG, "buttons") == 0 && game.count(LOG, "of moss") == 0,
+          "no line of a whois reply reaches the Log");
+    game.clearPackages();
+    game.feed("Selwe the Mossy is an Ent.\r\n" + PROMPT);
+    check(game.lastPackage(WHOIS).empty() && game.count(LOG, "Selwe the Mossy") == 1,
+          "an answered whois claims no later line");
+
+    game.clearPackages();
+    std::ignore = game.input("who-2", "whois orla");
+    game.feed("Orla the Kettle is a Stone\xc3\xabn (Gardener) [Retired].\r\n" + PROMPT);
+    check(has(game.lastPackage(WHOIS), "(Gardener)")
+              && has(game.lastPackage(WHOIS), R"("retired":true)")
+              && game.count(LOG, "the Kettle") == 0,
+          "a role in brackets is read: " + game.lastPackage(WHOIS));
+
+    game.clearPackages();
+    std::ignore = game.input("who-3", "whois selwe");
+    game.feed("Selwe is a bit tired.\r\nAcorns fall.\r\n" + PROMPT);
+    check(game.lastPackage(WHOIS).empty() && game.count(LOG, "a bit tired") == 1
+              && game.count(LOG, "Acorns fall") == 1,
+          "a sentence that is no whois reaches the Log with the lines after it");
+
+    game.clearPackages();
+    std::ignore = game.input("who-4", "whois selwe");
+    game.feed("Selwe wanders in, humming\r\na tune.\r\nAcorns fall.\r\n" + PROMPT);
+    std::vector<std::string> logged;
+    for (const char *const words : {"humming", "a tune", "Acorns fall"}) {
+        logged.push_back(game.lastPackageContaining(LOG, words));
+    }
+    const auto seqOf = [](const std::string &json) {
+        const size_t at = json.find(R"("seq":)");
+        return at == std::string::npos ? -1 : std::stoi(json.substr(at + 6));
+    };
+    check(game.lastPackage(WHOIS).empty() && seqOf(logged[0]) > 0
+              && seqOf(logged[0]) < seqOf(logged[1]) && seqOf(logged[1]) < seqOf(logged[2]),
+          "a head that proves none is released to the Log in order");
+
+    game.clearPackages();
+    std::ignore = game.input("who-6", "whois selwe");
+    game.feed("Selwe wanders in, humming\r\nSelwe the Mossy is a level sixty-seven\r\n"
+              "    Ent Beekeeper.\r\n"
+              + PROMPT);
+    check(has(game.lastPackage(WHOIS), "Ent Beekeeper") && game.count(LOG, "humming") == 1
+              && game.count(LOG, "Mossy") == 0 && game.count(LOG, "Beekeeper") == 0,
+          "a wrapped head is held, and the line before it released");
+
+    game.clearPackages();
+    std::ignore = game.input("who-5", "whois selwe");
+    game.feed("Selwe is an Ent.\r\nFirst page.\r\n" + PAGER_LINE);
+    game.feed("You are hungry.\r\n");
+    check(game.lastPackage(WHOIS).empty(), "a whois waits for its next page");
+    game.feed("Second page.\r\n" + PROMPT);
+    const std::string paged = game.lastPackage(WHOIS);
+    check(has(paged, R"("text":["First page.","Second page."])") && has(paged, R"("complete":true)"),
+          "a paged whois is sent once, whole: " + paged);
+    check(game.count(WHOIS) == 1 && game.count(LOG, "You are hungry.") == 1
+              && game.count(LOG, "page.") == 0,
+          "a line between the pages reaches the Log and not the whois");
+}
+
 } // namespace
 
 int main()
@@ -839,6 +936,7 @@ int main()
     refusedCommandsTest();
     considerKeepsTargetTest();
     trackFlowTest();
+    whoisFlowTest();
     lookAcrossCombatPromptTest();
     itemOrderingAndExpiryTest();
     step4RulesTest();

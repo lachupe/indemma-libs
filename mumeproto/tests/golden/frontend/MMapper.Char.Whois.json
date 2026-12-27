@@ -1,0 +1,28 @@
+{
+    "package": "MMapper.Char.Whois",
+    "payload": {
+        "about": "Beorning",
+        "age": {
+            "days": 60,
+            "years": 43
+        },
+        "asked": "tolmir",
+        "complete": true,
+        "fullname": "Tolmir the Quiet",
+        "height": "nineteen feet one",
+        "level": 12,
+        "name": "Tolmir",
+        "resets": [
+            {
+                "what": "age reset",
+                "when": "now"
+            }
+        ],
+        "sex": "male",
+        "text": [
+            "He whistles at crows."
+        ],
+        "title": "the Quiet",
+        "weight": "twenty-two stone"
+    }
+}

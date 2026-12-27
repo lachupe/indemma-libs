@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <cctype>
 #include <list>
+#include <memory>
 #include <optional>
 #include <sstream>
 #include <tuple>
@@ -147,6 +148,7 @@ MumeXmlParser::MumeXmlParser(MumeClock &mc,
     m_readers.add(m_tradeLines);
     m_readers.add(m_considerReader);
     m_readers.add(m_trackReader);
+    m_readers.add(m_whoisReader);
     m_readers.add(m_containerTracker);
     m_readers.add(m_doorTracker);
     m_readers.add(m_exitLooks);
@@ -455,6 +457,7 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         m_itemTracker.receivePager(chunk.pager->percent);
         m_charTracker.receivePager(chunk.pager->percent);
         m_containerTracker.receivePager(chunk.pager->percent);
+        m_whoisReader.receivePager(chunk.pager->percent);
     }
     const bool isRealPrompt = chunk.kind == MudChunkKindEnum::PROMPT;
     m_chunkIsPager = chunk.kind == MudChunkKindEnum::PAGER;
@@ -474,6 +477,7 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         }
     }
     bool statLine = false;
+    WhoisLineEnum whoisLine = WhoisLineEnum::NONE;
     const bool keeper = spoken
                         && isKeeperTell(chunk.plain,
                                         elements,
@@ -611,7 +615,11 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                 if (const auto track = m_trackReader.receiveLine(plain)) {
                     m_observer.observeCharTrack(*track);
                 }
-                if (const auto need = parseNeedLine(plain)) {
+                const auto need = parseNeedLine(plain);
+                if (traffic != QuietTrafficEnum::OTHER) {
+                    whoisLine = receiveWhoisLine(plain, traffic, need);
+                }
+                if (need) {
                     m_observer.observeCharNeedLine(*need);
                 }
                 if (auto refused = refusalOfLine(plain, combatLine)) {
@@ -703,6 +711,9 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         }
         publishTradeReplies(m_observer, m_tradeLines.receivePrompt());
         publishAccountReplies(m_accountTracker.receivePrompt());
+        if (const auto whois = m_whoisReader.receivePrompt()) {
+            m_observer.observeCharWhois(*whois);
+        }
     }
 
     // Published after the terminal output of the line that closed them, so a client can
@@ -877,7 +888,15 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         for (const XmlTagEnum tag : m_xmlTracker.openTags()) {
             commOpen = commOpen || toXmlCategory(tag) == XmlCategoryEnum::COMMUNICATION;
         }
-        if (!chunk.held) {
+        if (whoisLine == WhoisLineEnum::NONE) {
+            m_whoisReader.giveUpHead();
+            releaseWhoisHead();
+        }
+        if (!chunk.held && whoisLine == WhoisLineEnum::HEAD) {
+            for (LineFacts &record : m_lineTagger.finish(std::move(facts), commOpen)) {
+                m_whoisHeadFacts.push_back(std::move(record));
+            }
+        } else if (!chunk.held && whoisLine == WhoisLineEnum::NONE) {
             for (const LineFacts &record : m_lineTagger.finish(std::move(facts), commOpen)) {
                 observeFacts(record);
             }
@@ -894,7 +913,9 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                                             plain = chunk.plain,
                                             elements = std::move(elements),
                                             firstElementFrom,
-                                            wantsFacts,
+                                            wantsFacts = wantsFacts
+                                                         && whoisLine != WhoisLineEnum::REPLY,
+                                            whoisHead = m_whoisHead,
                                             facts = std::move(facts),
                                             commOpen](const bool answer) {
                               if (answer) {
@@ -906,7 +927,7 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                                   sendToUser(SendToUserSourceEnum::FromMud, text, isGoAhead);
                               }
                               publishXml(elements, firstElementFrom);
-                              if (answer || !wantsFacts) {
+                              if (answer || !wantsFacts || (whoisHead && *whoisHead)) {
                                   return;
                               }
                               for (const LineFacts &record : m_lineTagger.finish(facts, commOpen)) {
@@ -916,6 +937,35 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
     }
     // Last of all: sig2_realPrompt, once every reader of this prompt has published.
     m_chunkFrame.end();
+}
+
+WhoisLineEnum MumeXmlParser::receiveWhoisLine(const QString &plain,
+                                              const QuietTrafficEnum traffic,
+                                              const std::optional<CharNeedLine> &need)
+{
+    const bool aside = (need && need->on)
+                       || (traffic == QuietTrafficEnum::UNSURE
+                           && (!m_whoisReader.headRead() || m_whoisReader.waiting()));
+    const WhoisLineEnum line = m_whoisReader.receiveLine(plain, aside);
+    if (line != WhoisLineEnum::NONE && m_whoisReader.atFirstLine()) {
+        releaseWhoisHead();
+    }
+    if (line == WhoisLineEnum::HEAD && m_whoisHead == nullptr) {
+        m_whoisHead = std::make_shared<bool>(false);
+    } else if (line == WhoisLineEnum::REPLY && m_whoisHead != nullptr) {
+        *m_whoisHead = true;
+        m_whoisHead.reset();
+        m_whoisHeadFacts.clear();
+    }
+    return line;
+}
+
+void MumeXmlParser::releaseWhoisHead()
+{
+    m_whoisHead.reset();
+    for (const LineFacts &record : std::exchange(m_whoisHeadFacts, {})) {
+        observeFacts(record);
+    }
 }
 
 QString MumeXmlParser::roomKey() const

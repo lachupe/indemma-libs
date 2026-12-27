@@ -36,13 +36,14 @@ NODISCARD QJsonValue idOrNull(const QString &id)
 /// What this MMapper sends of the packages (and package fields) a client may stop parsing MUME
 /// text for, named without the "MMapper." prefix; a field is "Package.field". Session.State's
 /// `packages`. A later slice adds its name here and nowhere else.
-const std::array<const char *, 9> g_sentPackages{
+const std::array<const char *, 10> g_sentPackages{
     "Account.Reply.prompt",
     "Char.Affects",
     "Char.Consider",
     "Char.Needs",
     "Char.Refused",
     "Char.Track",
+    "Char.Whois",
     "Comm.Group",
     "Room.Social",
     "Xml.Element.verb",
