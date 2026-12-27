@@ -760,6 +760,7 @@ void TestCommandList::heldStepsTest()
     QVERIFY(mume.list->drop(QStringLiteral("nobody")) == CommandList::DropEnum::UNKNOWN);
     QVERIFY(mume.list->drop(QStringLiteral("s#2")) == CommandList::DropEnum::TAKEN_BACK);
     QCOMPARE(mume.state("s#2"), QStringLiteral("dropped: taken back"));
+    QVERIFY(!mume.last("s#2").contains("wireSequence"));
     mume.wait(CommandList::STEP_TIMEOUT_MS);
     QCOMPARE(mume.last("s#1")["operation"].toObject()["unclear"].toInt(), 1);
     mume.deal(ShopDealKindEnum::SELL);

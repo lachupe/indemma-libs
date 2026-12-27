@@ -6,6 +6,7 @@
 #include "global/parserutils.h"
 #include "mumeproto/gameobserver.h"
 #include "mumetext/LineReader.h"
+#include "mumetext/MarkedInfo.h"
 
 #include <algorithm>
 #include <chrono>
@@ -149,7 +150,9 @@ GmcpMessage makeCommandState(const ListedCommand &command, const int64_t nowMs)
     const CommandRequest &request = command.request;
     QJsonObject obj;
     obj["id"] = request.id;
-    obj["text"] = request.text;
+    const bool marked = request.sender == QStringLiteral("read")
+                        && !marked_info::tokenOf(request.text).isEmpty();
+    obj["text"] = marked ? QStringLiteral("info") : request.text;
     obj["sender"] = request.sender;
     obj["source"] = request.source;
     obj["costs"] = command.traits.costs;
@@ -158,12 +161,13 @@ GmcpMessage makeCommandState(const ListedCommand &command, const int64_t nowMs)
     obj["mayHaveHappened"] = command.state == S::SENT || command.state == S::DONE
                              || command.state == S::UNCLEAR;
     obj["ground"] = groundName(command.ground);
-    obj["answer"] = QJsonArray::fromStringList(command.answer);
+    obj["answer"] = marked ? QJsonArray{} : QJsonArray::fromStringList(command.answer);
     if (command.answerCut) {
         obj["answerCut"] = true;
     }
     obj["ageMs"] = static_cast<qint64>(nowMs - command.askedAt);
     if (command.sentAt.has_value()) {
+        obj["wireSequence"] = static_cast<qint64>(command.wireSequence);
         obj["sentMs"] = static_cast<qint64>(*command.sentAt - command.askedAt);
     }
     if (command.answeredAt.has_value()) {
@@ -757,7 +761,7 @@ bool CommandList::hasHeldScript() const
 
 bool CommandList::quietBlocked() const
 {
-    return fightInRoom() || m_waitingFlag || m_bashedFlag || hasHeldScript()
+    return m_waitingFlag || m_bashedFlag || hasHeldScript()
            || std::any_of(m_commands.begin(), m_commands.end(), [](const Entry &entry) {
                   return entry->state == S::SENT
                          && entry->request.sender != QStringLiteral("read")
@@ -794,9 +798,13 @@ bool CommandList::hasUnanswered() const
     return oldestSent() != nullptr || hasLeaving() || hasHeldScript();
 }
 
-bool CommandList::isQuiet() const
+bool CommandList::isQuiet(const bool allowFight) const
 {
-    return !fightInRoom() && !m_waitingFlag && !m_bashedFlag && settled()
+    if (fightInRoom()
+        && (!allowFight || !listing() || hasUnanswered() || m_spinnerTurnedAt.has_value())) {
+        return false;
+    }
+    return !m_waitingFlag && !m_bashedFlag && settled()
            && (!m_quietFrom.has_value() || now() - *m_quietFrom >= QUIET_MS);
 }
 
@@ -931,6 +939,7 @@ QString CommandList::leave(const QString &line)
                                    m_commands.end(),
                                    [](const Entry &one) { return one->state == S::WAITING; }),
                       entry);
+    entry->wireSequence = ++m_wireSequence;
     entry->sentAt = now();
     entry->clockFrom = now();
     if (entry->request.sender != QStringLiteral("read")
@@ -1082,8 +1091,12 @@ void CommandList::onGmcp(const GmcpMessage &msg)
         }
     }
 
+    const bool fightEnded = wasFighting && !fightInRoom();
+    if (fightEnded) {
+        m_quietFrom = now();
+    }
     syncQuiet();
-    const bool clearedFlag = (wasFighting && !fightInRoom()) || (wasWaiting && !m_waitingFlag)
+    const bool clearedFlag = fightEnded || (wasWaiting && !m_waitingFlag)
                              || (wasBashed && !m_bashedFlag);
     if (!wasFighting && fightInRoom() && m_listener != nullptr) {
         m_listener->onFightStarted();

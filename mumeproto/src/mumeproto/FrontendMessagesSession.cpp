@@ -190,7 +190,7 @@ GmcpMessage makeSessionState(const bool upstreamConnected,
     obj["itemCommands"] = 8;
     obj["trade"] = 1;
     obj["commandState"] = 1;
-    obj["quiet"] = 1;
+    obj["quiet"] = 3;
     obj["hidden"] = 2;
     obj["log"] = 1;
     QJsonArray packages;

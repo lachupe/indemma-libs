@@ -36,6 +36,8 @@ private Q_SLOTS:
     static void quietPagerTest();
     static void quietOverlapTest();
     static void quietFailuresTest();
+    static void markedInfoTest();
+    static void markedCheckpointTest();
     static void quietWholeTest();
     void quietSpamTest_data();
     void quietSpamTest();
@@ -73,6 +75,7 @@ private Q_SLOTS:
     static void dialogHarmlessAndHarmfulTest();
     static void fightStopsDialogTest();
     static void queuedReadsRulesTest();
+    static void combatReadsTest();
     static void unclearCostlyCheckTest();
     static void checkEvictionTest();
     static void scriptLimitInteractionTest();

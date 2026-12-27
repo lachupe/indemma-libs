@@ -109,3 +109,24 @@ marked span) and the actions that fire with their captures. Three stages, in thi
 Each field has one answer: the later layer wins, within a layer the later row; `LineFate::decisions` names the winner of
 each field, `matched` every row that matched. Every matching action fires. `explain()` evaluates without counting hits.
 The client parses the layer files and hands the engine each rule as a `FateRuleSpec`; an action's commands are opaque here.
+
+## XML trees in the embedded core (Indemma FEAT.820)
+
+`MMapper.Xml.Element` carries a closed outer element with its attributes, text and ordered children.
+An unrecognized tag keeps its name and has category `unknown`. Text between tags still travels
+as terminal output. A movement inferred from plain text may have a synthetic mover. A recognized
+watched line wraps each completed tree in an outer `watch` element with category `unknown` and
+`attributes.label` set to the watch name. Its sole child is the original tree. This keeps remote
+objects, speech and combat out of the local top-level event channels. A continued tree keeps its
+original watch label.
+
+On XML loss, completed trees including a closed `xml` wrapper survive the reset. Unfinished roots
+are discarded. Disconnect clears both open and pending trees. The tracker limits nesting to 16,
+element text to 8192 UTF-16 units, children to 1024 per element, and pending completed trees to 256
+between drains. Exceeding the last limit drops newer trees. Other truncation propagates up the tree.
+The feed describes received markup only. It never echoes player passwords or reconstructs hidden
+commands. Quiet capture decides which response text reaches the terminal separately.
+
+A package's origin covers the contributing chunks. It does not identify a particular occurrence
+of a repeated word within joined or reflowed text. Per-match XML conditions need a source map
+through entity decoding, ANSI removal, trimming and joining before the line engine evaluates rules.

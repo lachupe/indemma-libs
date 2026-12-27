@@ -180,6 +180,7 @@ void TestCharLines::statVariantsTest()
         QVERIFY(!r.stats.front().neededXp.has_value());
         QVERIFY(!r.stats.front().neededTp.has_value());
         QCOMPARE(r.stats.front().gold, std::optional<int64_t>{519});
+        QVERIFY(r.stats.front().complete);
     }
     // Alert paranoid, a gold figure with a separator; two conditions.
     {
@@ -278,6 +279,7 @@ void TestCharLines::statBlankAndPromptTest()
                                 "Needed: 1,108,995 xp, 0 tp. Gold: 0. Alert: normal.",
                                 PROMPT});
     QCOMPARE(p.stats.size(), size_t{1});
+    QVERIFY(p.stats.front().complete);
 
     // A line that is no part of it ends it before the second line and is not swallowed.
     CharLinesTracker tracker;
@@ -287,6 +289,13 @@ void TestCharLines::statBlankAndPromptTest()
     QCOMPARE(cut.stats.size(), size_t{1});
     QCOMPARE(cut.scores.size(), size_t{1});
     QVERIFY(!cut.stats.front().neededXp.has_value());
+    QVERIFY(!cut.stats.front().complete);
+    QCOMPARE(cut.stats.front().ob, std::optional<int64_t>{7});
+
+    const CharReplies head = feed({"OB: 7%, DB: -45%, PB: 0%, Armour: 0%. Wimpy: 36. Mood: wimpy.",
+                                   PROMPT});
+    QCOMPARE(head.stats.size(), size_t{1});
+    QVERIFY(!head.stats.front().complete);
 }
 
 void TestCharLines::scoreLineTest()

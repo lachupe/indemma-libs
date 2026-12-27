@@ -560,7 +560,7 @@ void TestFrontend::sessionStateTest()
     QCOMPARE(payloadOf(connected)["trade"].toInt(), 1);
     QCOMPARE(payloadOf(connected)["commandState"].toInt(), 1);
     // And the quiet command, MMapper.Input.Quiet.
-    QCOMPARE(payloadOf(connected)["quiet"].toInt(), 1);
+    QCOMPARE(payloadOf(connected)["quiet"].toInt(), 3);
     // And MMapper.Terminal.Filter with MMapper.Terminal.Hidden.
     QCOMPARE(payloadOf(connected)["hidden"].toInt(), 2);
     QCOMPARE(payloadOf(connected)["viewer"].toString(), QStringLiteral("unknown"));
@@ -2183,6 +2183,15 @@ void TestFrontend::charWoundsTest()
              (QStringList{QStringLiteral("head: dirty"),
                           QStringLiteral("left foreleg: securely bound"),
                           QStringLiteral("body: clean")}));
+
+    QVERIFY(line("You bleed from open wounds.", 6000));
+    QVERIFY(line("You don't have any wounds to bind.", 6010));
+    QCOMPARE(states(), QStringList{QStringLiteral("left foreleg: securely bound")});
+    QVERIFY(!bleeding().has_value());
+    QVERIFY(!line("You don't have any wounds to bind.", 6020));
+    QVERIFY(tracker.receiveWounds(QStringList{QStringLiteral("a light wound at the head (clean)")}));
+    QVERIFY(line("You don't have any wounds to bind.", 6030));
+    QVERIFY(states().isEmpty());
 }
 
 void TestFrontend::charFollowersTest()

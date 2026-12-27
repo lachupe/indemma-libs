@@ -281,6 +281,27 @@ void listingTest()
     check(stat.has("MMapper.Char.Stat", R"("neededXp":1136776)"), "the stat goes on after a tell");
 }
 
+void wrappedTest()
+{
+    Game game;
+    game.feed("<tell>Bob tells you 'bring\r\nrope'</tell>\r\n" + PROMPT);
+    check(game.has("MMapper.Log.Line", R"(bring rope'\r\n")"),
+          "the rows of a wrapped tell are one line");
+    game.enter();
+    game.feed("<say>Bob says 'bring\r\nthe long\r\nrope'</say>\r\n" + PROMPT);
+    check(game.has("MMapper.Log.Line", R"(bring the long rope'\r\n")"),
+          "three rows of a say are one line");
+    game.enter();
+    game.feed("<say>Bob says 'bring\r\n\r\nrope'</say>\r\n" + PROMPT);
+    check(game.has("MMapper.Log.Line", R"(bring rope'\r\n")"),
+          "a blank row inside a say leaves no empty line in the Log");
+    game.enter();
+    game.feed("<tell>\x1b[32mBob tells you 'bring\x1b[0m\r\n\x1b[32mrope'\x1b[0m</tell>\r\n"
+              + PROMPT);
+    check(game.has("MMapper.Log.Line", R"('bring\u001b[0m \u001b[32mrope'\u001b[0m\r\n")"),
+          "a wrapped tell keeps the colours of its rows");
+}
+
 void unclosedTest()
 {
     Game game;
@@ -356,6 +377,7 @@ int main()
     communicationTest();
     colourTest();
     listingTest();
+    wrappedTest();
     unclosedTest();
     quietTest();
     colouredTellInQuietTest();

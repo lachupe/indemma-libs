@@ -346,9 +346,7 @@ using mumeproto::MapIdentity;
 /// "unknown" (nothing seen yet, or MUME not connected). MUME goes back to its menu after a rent
 /// or a quit with the connection open, so `upstream` alone cannot say the character has gone.
 ///
-/// `trade` is the version of the trade operations MMapper.Trade.Request runs (CommandRunner),
-/// 1 today, and `quiet` the version of the quiet command, MMapper.Input.Quiet, 1 as well: a
-/// frontend that finds no `quiet` is talking to an MMapper without it. `hidden` is the version
+/// `hidden` is the version
 /// of MMapper.Terminal.Filter and MMapper.Terminal.Hidden: 2 since the filter's key `stat`. `viewer` is MUME's
 /// `change viewer` setting as far as MMapper knows it: "external", "simple", "off" or "unknown"
 /// (CommandRunner::viewerState()).
