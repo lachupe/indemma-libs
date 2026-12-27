@@ -134,4 +134,5 @@ private:
     NODISCARD bool receiveBleed(int64_t now);
     NODISCARD bool receiveWoundLine(const QString &said, int64_t now);
     NODISCARD bool stopBleeding();
+    NODISCARD bool dropUnboundWounds();
 };
