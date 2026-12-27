@@ -11,10 +11,12 @@
 #include "../src/core/MumeCore.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <fstream>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <tuple>
 #include <vector>
 
@@ -175,6 +177,14 @@ public:
         std::ignore = m_core.takeToMud();
         seen.take(m_core);
     }
+    std::string passQuietPeriod()
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5100));
+        m_now += 5100;
+        m_core.tick(m_now);
+        seen.take(m_core);
+        return m_core.takeToMud();
+    }
     std::string request(const std::string &name, const std::string &json)
     {
         m_core.sendFromFrontend(name, json);
@@ -312,12 +322,14 @@ void markedInfoTest()
     const auto request = [&game]() {
         std::ignore = game.request("Core.Supports.Add", R"(["MMapper.Input 1"])");
         game.enter("Tester", LIT);
-        for (int i = 0; i < 15; ++i) {
-            game.feed("");
-        }
+        game.feed(gmcp(R"(Char.Vitals {"hp":100,"maxhp":105})")
+                  + gmcp(R"(Room.Chars.Set [])") + PROMPT);
         game.seen.clear();
-        const auto cmd = game.request("MMapper.Input.Quiet",
-                                      R"({"id":"marked","text":"info","sheet":true})");
+        const auto sent = game.request("MMapper.Input.Quiet",
+                                       R"({"id":"marked","text":"info","sheet":true})");
+        check(sent.empty() && game.seen.has("MMapper.Command.State", R"("reason":"not quiet")"),
+              "a marked read waits for quiet after entering a room");
+        const auto cmd = game.passQuietPeriod();
         const auto start = cmd.find("info I");
         const auto end = cmd.find('[');
         if (start == std::string::npos || end == std::string::npos || end <= start + 5) {
