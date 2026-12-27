@@ -126,7 +126,7 @@ std::optional<AccountChar> parseAccountCharRow(const QString &line,
     // Where the columns after the race stand: four further with a "Sub" column.
     const qsizetype d = c + (withSub ? SUB_SHIFT : 0);
     // Up to the deletion column at least; the host after it may be missing.
-    if (c < 2 || line.size() < d + DELETE_OFFSET + 4) {
+    if (c < 2 || line.size() < d + DELETE_OFFSET + 1) {
         return std::nullopt;
     }
     for (const qsizetype gap : {c - 1,
@@ -154,7 +154,8 @@ std::optional<AccountChar> parseAccountCharRow(const QString &line,
     row.rent = column(line, d + RENT_OFFSET, RENT_WIDTH);
     row.deletion = column(line, d + DELETE_OFFSET, DELETE_WIDTH);
 
-    static const QRegularExpression nameRe{QStringLiteral(R"(^\w+$)")};
+    static const QRegularExpression nameRe{QStringLiteral(R"(^\w+$)"),
+                                           QRegularExpression::UseUnicodePropertiesOption};
     // "h-e", the half-elves, has a dash.
     static const QRegularExpression raceRe{QStringLiteral(R"(^[a-z-]*$)")};
     // A subrace is letters, some not ASCII ("dún"): anything without a space or a digit.

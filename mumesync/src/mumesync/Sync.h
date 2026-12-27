@@ -3,7 +3,7 @@
 // Copyright (C) 2026 The MMapper Authors
 
 // mumesync::Sync: where the player is when MUME gives no room id (dark, blind, fog, rooms without
-// a number), and recovery after a portal, teleport, summon or unknown move (FEAT.414).
+// a number) or one the map lacks, and recovery after a portal, teleport, summon or unknown move (FEAT.414).
 //
 // From Pandora: a set of candidate rooms; each room display is evidence that filters it (present
 // evidence filters, missing evidence does not); a move advances every candidate through its exit
@@ -14,7 +14,11 @@
 //
 // Terrain ranks rooms and never takes one of a few out (the user, 2026-12-26); it filters only when
 // more than Params::maxCandidates are left. A followed room with one contradiction is a guess when
-// no single room fits better. An id the map lacks may be a room the map has without a number.
+// no single room fits better.
+//
+// A server id the map lacks (FIX.2063): the map holds rooms without a number, so the room is looked
+// for among those alone, and only by a description both sides have. Where the step did not lead to
+// it, it is a guess, which a look does not settle.
 //
 // Showing it (the user, 2026-11-29): one candidate is tracked; several are a guess, the one that
 // matched the most evidence shown first; more than Params::maxCandidates is searching.
@@ -128,8 +132,15 @@ private:
     /// For each room and direction, the rooms whose exit that way leads into it.
     std::vector<std::array<std::vector<RoomIndex>, NUM_DIRS>> m_incoming;
     std::vector<Candidate> m_possible;
-    /// The room was followed over a contradiction or found far off, and nothing has settled it since.
-    bool m_doubtful = false;
+    /// Why the room is in doubt, until evidence settles it.
+    enum class Doubt : uint8_t {
+        None,
+        /// Followed over a contradiction.
+        Contradicted,
+        /// An id the map lacks, found away from where the step led.
+        FarOff
+    };
+    Doubt m_doubt = Doubt::None;
     Result m_result;
 
 public:
@@ -162,8 +173,9 @@ private:
     bool sameTerrain(RoomIndex room, const Observation &seen) const;
     std::vector<Candidate> next(const Observation &seen, bool doubtful) const;
     std::vector<Candidate> search(const Observation &seen) const;
-    /// Whether `seen` ends the doubt: evidence that tells `room` from the room `before` it.
-    bool settles(RoomIndex room, RoomIndex before, const Observation &seen) const;
+    /// Ends the doubt if `seen` has evidence that tells `room` from the room `before` it.
+    void settle(RoomIndex room, RoomIndex before, const Observation &seen);
+    /// Of `found`, the rooms that may bear an id the map lacks.
     std::vector<Candidate> unnumbered(std::vector<Candidate> found, const Observation &seen) const;
     void decide(std::vector<Candidate> found, const Observation &seen);
 };

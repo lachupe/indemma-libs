@@ -94,7 +94,7 @@ Sync::Sync(const MapView &map, const Params params)
 void Sync::reset()
 {
     m_possible.clear();
-    m_doubtful = false;
+    m_doubt = Doubt::None;
     m_result = Result{};
 }
 
@@ -123,7 +123,8 @@ Sync::Fit Sync::fit(const RoomIndex room, const Observation &seen, const int all
             break;
         }
     };
-    against(!seen.serverId && seen.description && m_map.serverId(room));
+    const auto id = m_map.serverId(room);
+    against(id && (seen.serverId ? *seen.serverId != *id : seen.description.has_value()));
     out.score += sameTerrain(room, seen) ? 1 : 0;
     if (const auto name = visibleName(seen)) {
         texts(*name, m_names[room], m_params.namePercent);
@@ -277,27 +278,31 @@ void Sync::decide(std::vector<Candidate> found, const Observation &seen)
         return;
     }
     m_result.room = m_possible.front().room;
-    m_result.how = m_possible.size() == 1 && !m_doubtful ? How::Tracked : How::Guess;
+    m_result.how = m_possible.size() == 1 && m_doubt == Doubt::None ? How::Tracked : How::Guess;
     m_result.candidates = m_possible;
 }
 
-bool Sync::settles(const RoomIndex room, const RoomIndex before, const Observation &seen) const
+void Sync::settle(const RoomIndex room, const RoomIndex before, const Observation &seen)
 {
-    const Fit f = fit(room, seen, 0);
-    if (seen.move == Move::None || before == NO_ROOM) {
-        return f.proof;
+    if (m_doubt == Doubt::None) {
+        return;
     }
-    return f.exitId || (f.description && m_descriptions[room] != m_descriptions[before])
-           || (visibleName(seen) && m_names[room] != m_names[before]);
+    const Fit f = fit(room, seen, 0);
+    const bool settled = seen.move == Move::None
+                             // A look at a room found far off only repeats the words that found it.
+                             ? m_doubt == Doubt::Contradicted && f.proof
+                             : f.exitId || (f.description && m_descriptions[room] != m_descriptions[before])
+                                   || (visibleName(seen) && m_names[room] != m_names[before]);
+    if (settled) {
+        m_doubt = Doubt::None;
+    }
 }
 
 std::vector<Candidate> Sync::unnumbered(std::vector<Candidate> found, const Observation &seen) const
 {
     found.erase(std::remove_if(found.begin(),
                                found.end(),
-                               [&](const Candidate &c) {
-                                   return m_map.serverId(c.room) || !fit(c.room, seen, 0).proof;
-                               }),
+                               [&](const Candidate &c) { return !fit(c.room, seen, 0).description; }),
                 found.end());
     return found;
 }
@@ -307,30 +312,28 @@ const Result &Sync::onRoom(const Observation &seen)
     if (seen.serverId) {
         m_result.stepsSinceConfirmed = 0;
         if (const auto it = m_byServerId.find(*seen.serverId); it != m_byServerId.end()) {
-            m_doubtful = false;
+            m_doubt = Doubt::None;
             m_result.room = it->second;
             m_result.how = How::Confirmed;
             m_possible.assign(1, Candidate{it->second, CONFIRMED_SCORE});
             m_result.candidates = m_possible;
             return m_result;
         }
-        // An id the map lacks: only a room the map has without a number may be it.
+        // An id the map lacks: only a room without a number whose description agrees may be it.
         std::vector<Candidate> found;
         if (seen.move != Move::Unknown) {
             found = unnumbered(next(seen, false), seen);
         }
         if (!found.empty()) {
-            m_doubtful = m_doubtful && !settles(found.front().room, m_possible.front().room, seen);
+            settle(found.front().room, m_possible.front().room, seen);
         } else {
-            // Far off, its description must agree, and it stays a guess.
+            // Not where the step led: a guess. At a login or after a teleport no step speaks against it.
+            if (seen.move == Move::Unknown) {
+                m_doubt = Doubt::None;
+            } else if (seen.move != Move::None || !m_possible.empty()) {
+                m_doubt = Doubt::FarOff;
+            }
             found = unnumbered(search(seen), seen);
-            found.erase(std::remove_if(found.begin(),
-                                       found.end(),
-                                       [&](const Candidate &c) {
-                                           return !fit(c.room, seen, 0).description;
-                                       }),
-                        found.end());
-            m_doubtful = !found.empty();
         }
         decide(std::move(found), seen);
         return m_result;
@@ -344,17 +347,17 @@ const Result &Sync::onRoom(const Observation &seen)
         found = next(seen, false);
     }
     if (!found.empty()) {
-        m_doubtful = m_doubtful && !settles(found.front().room, m_possible.front().room, seen);
+        settle(found.front().room, m_possible.front().room, seen);
         decide(std::move(found), seen);
         return m_result;
     }
     found = search(seen);
-    m_doubtful = false;
+    m_doubt = Doubt::None;
     if (found.size() != 1 && seen.move != Move::Unknown) {
         // No room fits alone: the step itself outweighs one contradiction.
         std::vector<Candidate> followed = next(seen, true);
         if (!followed.empty()) {
-            m_doubtful = true;
+            m_doubt = Doubt::Contradicted;
             if (followed.size() + found.size() <= m_params.maxCandidates) {
                 for (const Candidate &c : found) {
                     if (std::none_of(followed.begin(), followed.end(), [&c](const Candidate &f) {
