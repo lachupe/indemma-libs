@@ -120,8 +120,8 @@ enum class NODISCARD LineAboutEnum : uint8_t { UNKNOWN, YOU, GROUP };
 /// lines is one LineFacts (LineTagger joins it).
 struct NODISCARD LineFacts final
 {
-    /// As the terminal was sent it, ANSI escapes kept; the lines of a joined message are joined
-    /// by a newline.
+    /// As the terminal was sent it, ANSI escapes kept; the lines of a joined message become one
+    /// line, joined by a blank.
     QString text;
     /// Colour removed, trimmed; the lines of a joined message are joined by a space.
     QString plain;

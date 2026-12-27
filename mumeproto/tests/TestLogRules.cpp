@@ -1020,6 +1020,32 @@ void TestLogRules::narrateJoinedTest()
     QCOMPARE(t.records.back().about, LineAboutEnum::GROUP);
 }
 
+void TestLogRules::wrappedRowsTest()
+{
+    const auto joined = [](const QStringList &rows) {
+        LineTagger tagger;
+        std::vector<LineFacts> out;
+        for (qsizetype i = 0; i < rows.size(); ++i) {
+            LineFacts facts;
+            facts.text = rows[i];
+            facts.plain = rows[i].trimmed();
+            out = tagger.finish(std::move(facts), i + 1 < rows.size());
+        }
+        return out.size() == 1 ? out.front() : LineFacts{};
+    };
+
+    const LineFacts two = joined({"\x1b[32mKili tells you 'bring\r\n", "rope'\x1b[0m\r\n"});
+    QCOMPARE(two.text, QStringLiteral("\x1b[32mKili tells you 'bring rope'\x1b[0m\r\n"));
+    QCOMPARE(two.plain, QStringLiteral("\x1b[32mKili tells you 'bring rope'\x1b[0m"));
+    QCOMPARE(joined({"Kili says 'one\r\n", "two\r\n", "three'\r\n"}).text,
+             QStringLiteral("Kili says 'one two three'\r\n"));
+    QCOMPARE(joined({"Kili says 'one\r\n", "\r\n", "two'\r\n"}).text,
+             QStringLiteral("Kili says 'one two'\r\n"));
+    QCOMPARE(joined({"Kili says 'one\n", "two'\n"}).text, QStringLiteral("Kili says 'one two'\n"));
+    QCOMPARE(joined({"Kili says 'one", "two", "three'"}).text,
+             QStringLiteral("Kili says 'one two three'"));
+}
+
 void TestLogRules::quietHiddenTest()
 {
     Tagging t;
