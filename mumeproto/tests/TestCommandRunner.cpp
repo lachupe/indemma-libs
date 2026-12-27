@@ -1579,10 +1579,11 @@ void TestCommandRunner::markedInfoTest()
     fight.observer.observeSentToUserGmcp(
         GmcpMessage::fromRawBytes(QByteArray{R"(Char.Vitals {"opponent":"orc"})"}));
     fight.requestQuiet(request);
-    QCOMPARE(fight.reason(), QStringLiteral("fight"));
+    QCOMPARE(fight.sent.size(), 1);
+    QVERIFY(fight.sent.front().startsWith(QStringLiteral("info I")));
     fight.requestQuiet(R"({"id":"x","text":"equipment","sheet":true})");
     QCOMPARE(fight.reason(), QStringLiteral("invalid arguments"));
-    QVERIFY(fight.sent.isEmpty());
+    QCOMPARE(fight.sent.size(), 1);
 }
 
 void TestCommandRunner::markedCheckpointTest()
@@ -3027,6 +3028,88 @@ void TestCommandRunner::fightStopsDialogTest()
     QCOMPARE(waitStep.last()["notSent"].toInt(), 3);
 }
 
+void TestCommandRunner::combatReadsTest()
+{
+    const auto fight = GmcpMessage::fromRawBytes(QByteArray{R"(Char.Vitals {"opponent":"orc"})"});
+    Mume game;
+    game.observer.observeSentToUserGmcp(fight);
+    for (const char *const text : {"score", "inf", "info %l", "info MMXP %l", "change language",
+                                   "inventory", "alias", "alias escape flee", "stat; flee"}) {
+        game.trade->requestQuiet(QJsonObject{{"id", "no"}, {"text", QString::fromUtf8(text)},
+                                             {"auto", true}},
+                                 Mume::context());
+        QCOMPARE(game.status(), QStringLiteral("refused"));
+        QVERIFY(game.sent.isEmpty());
+    }
+
+    const auto answer = [&game]() {
+        game.flush();
+        game.quietLine(QStringLiteral("A reply."));
+        game.quietPrompt();
+        game.clock += CommandList::SETTLE_MS;
+    };
+    game.requestQuiet(R"({"id":"a","text":"info","auto":true})");
+    QCOMPARE(game.sent, QStringList{"info"});
+    game.requestQuiet(R"({"id":"busy","text":"stat","auto":true})");
+    QCOMPARE(game.status(), QStringLiteral("refused"));
+    QCOMPARE(game.sent.size(), 1);
+    answer();
+    game.requestQuiet(R"({"id":"b","text":"stat","auto":true})");
+    QCOMPARE(game.sent.size(), 2);
+    answer();
+    game.requestQuiet(R"({"id":"c","text":"info MMXP %l %x %X %t %T","auto":true})");
+    QCOMPARE(game.sent.size(), 3);
+    answer();
+    game.requestQuiet(R"({"id":"four","text":"info","sheet":true})");
+    QCOMPARE(game.status(), QStringLiteral("refused"));
+    QCOMPARE(game.last()["id"].toString(), QStringLiteral("four"));
+    game.requestQuiet(R"({"id":"held","text":"stat","auto":true,"hold":true})");
+    QCOMPARE(stateOf(game, "held"), QStringLiteral("waiting: not quiet"));
+    game.clock += CommandRunner::INSTANT_WINDOW_MS - 3 * CommandList::SETTLE_MS - 1;
+    game.commands->expire();
+    QCOMPARE(game.sent.size(), 3);
+    ++game.clock;
+    game.commands->expire();
+    QCOMPARE(game.sent.size(), 4);
+    QCOMPARE(game.sent.back(), QStringLiteral("stat"));
+    game.flush();
+    QCOMPARE(stateOf(game, "held"), QStringLiteral("sent"));
+
+    Mume blocked;
+    blocked.observer.observeSentToUserGmcp(fight);
+    blocked.player(QStringLiteral("look"));
+    blocked.requestQuiet(R"({"id":"unsafe","text":"stat","auto":true})");
+    QCOMPARE(blocked.status(), QStringLiteral("refused"));
+    blocked.flush();
+    blocked.requestQuiet(R"({"id":"later","text":"info","auto":true,"hold":true})");
+    QCOMPARE(stateOf(blocked, "later"), QStringLiteral("waiting: earlier command"));
+    blocked.line(QStringLiteral("The Common Room"), MudLineMarkEnum::ROOM);
+    blocked.prompt();
+    blocked.clock += CommandList::QUIET_MS - 1;
+    blocked.commands->expire();
+    QCOMPARE(blocked.sent.size(), 1);
+    blocked.observer.observeSentToUserGmcp(
+        GmcpMessage::fromRawBytes(QByteArray{R"(Char.Vitals {"waiting":true,"bashed":true})"}));
+    blocked.clock += CommandList::QUIET_MS;
+    blocked.commands->expire();
+    QCOMPARE(blocked.sent.size(), 1);
+    blocked.observer.observeSentToUserGmcp(
+        GmcpMessage::fromRawBytes(QByteArray{R"(Char.Vitals {"waiting":false,"bashed":false})"}));
+    blocked.clock += CommandList::QUIET_MS;
+    blocked.commands->expire();
+    QCOMPARE(blocked.sent, (QStringList{"look", "info"}));
+
+    Mume pager;
+    pager.observer.observeSentToUserGmcp(fight);
+    pager.pager(40);
+    pager.requestQuiet(R"({"id":"p","text":"info","auto":true})");
+    QCOMPARE(pager.status(), QStringLiteral("refused"));
+    pager.prompt();
+    pager.clock += CommandList::QUIET_MS;
+    pager.commands->expire();
+    QVERIFY(pager.sent.isEmpty());
+}
+
 void TestCommandRunner::queuedReadsRulesTest()
 {
     Mume fast;
@@ -3102,7 +3185,7 @@ void TestCommandRunner::queuedReadsRulesTest()
     fightHold.requestQuiet(R"({"id":"f1","text":"prac","auto":true,"hold":false})");
     QCOMPARE(fightHold.status(), QStringLiteral("refused"));
     QCOMPARE(fightHold.reason(), QStringLiteral("fight"));
-    fightHold.requestQuiet(R"({"id":"f2","text":"stat","auto":true,"hold":true})");
+    fightHold.requestQuiet(R"({"id":"f2","text":"score","auto":true,"hold":true})");
     QCOMPARE(stateOf(fightHold, "f2"), QStringLiteral("waiting: fight"));
     fightHold.observer.observeSentToUserGmcp(
         GmcpMessage::fromRawBytes(QByteArray{R"(Char.Vitals {"opponent":""})"}));
@@ -3112,7 +3195,7 @@ void TestCommandRunner::queuedReadsRulesTest()
     QCOMPARE(stateOf(fightHold, "f2"), QStringLiteral("waiting: not quiet"));
     fightHold.clock += CommandList::QUIET_MS - CommandList::SETTLE_MS;
     fightHold.commands->expire();
-    QCOMPARE(fightHold.sent, QStringList{"stat"});
+    QCOMPARE(fightHold.sent, QStringList{"score"});
 
     Mume fightMid;
     fightMid.player(QStringLiteral("look"));
@@ -3125,7 +3208,7 @@ void TestCommandRunner::queuedReadsRulesTest()
     QCOMPARE(fightMid.last()["id"].toString(), QStringLiteral("d1"));
     QCOMPARE(fightMid.status(), QStringLiteral("stopped"));
     QCOMPARE(fightMid.reason(), QStringLiteral("fight"));
-    QCOMPARE(stateOf(fightMid, "h1"), QStringLiteral("waiting: fight"));
+    QCOMPARE(stateOf(fightMid, "h1"), QStringLiteral("waiting: earlier command"));
 
     Mume overtake;
     overtake.player(QStringLiteral("look"));

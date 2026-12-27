@@ -86,6 +86,8 @@ public:
     static constexpr int MAX_TEXT_CHARS = 1024;
     static constexpr int MAX_ARGUMENT_CHARS = 100;
     static constexpr size_t MAX_QUEUED_READS = 8;
+    static constexpr size_t MAX_INSTANT_READS = 3;
+    static constexpr int64_t INSTANT_WINDOW_MS = 5000;
 
     struct NODISCARD Context final
     {
@@ -111,6 +113,7 @@ private:
         SHOP_RESIZE,
         QUIET
     };
+    enum class NODISCARD ReadPolicy : uint8_t { MANUAL, AUTO, INSTANT };
     struct NODISCARD Operation final
     {
         TradeOperationState state;
@@ -124,6 +127,7 @@ private:
         QString item;
 
         int64_t readSequence = 0;
+        bool instantRead = false;
         bool replying = false;
         bool stepDispatched = false;
         bool stepCounted = false;
@@ -154,7 +158,7 @@ private:
         QString text;
         QString source;
         uint64_t serial = 0;
-        bool isAuto = false;
+        ReadPolicy policy = ReadPolicy::MANUAL;
         bool hold = false;
         bool internal = false;
         QString checkFor;
@@ -184,6 +188,7 @@ private:
 
     std::optional<Operation> m_op;
     std::deque<QueuedRead> m_queuedReads;
+    std::deque<int64_t> m_instantReads;
     uint64_t m_serial = 0;
     bool m_driving = false;
     std::optional<int64_t> m_lastCopper;
@@ -232,8 +237,8 @@ private:
 private:
     NODISCARD CommandRequest stepRequest(int step) const;
     NODISCARD bool isStep(const ListedCommand &command) const;
-    NODISCARD bool canStartQuiet(bool isAuto) const;
-    NODISCARD QString quietWaitReason(bool isAuto) const;
+    NODISCARD bool canStartQuiet(ReadPolicy policy) const;
+    NODISCARD QString quietWaitReason(ReadPolicy policy) const;
     void start(Operation op);
     void startStep();
     void nextStep();

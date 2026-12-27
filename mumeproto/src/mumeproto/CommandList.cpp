@@ -761,7 +761,7 @@ bool CommandList::hasHeldScript() const
 
 bool CommandList::quietBlocked() const
 {
-    return fightInRoom() || m_waitingFlag || m_bashedFlag || hasHeldScript()
+    return m_waitingFlag || m_bashedFlag || hasHeldScript()
            || std::any_of(m_commands.begin(), m_commands.end(), [](const Entry &entry) {
                   return entry->state == S::SENT
                          && entry->request.sender != QStringLiteral("read")
@@ -798,9 +798,13 @@ bool CommandList::hasUnanswered() const
     return oldestSent() != nullptr || hasLeaving() || hasHeldScript();
 }
 
-bool CommandList::isQuiet() const
+bool CommandList::isQuiet(const bool allowFight) const
 {
-    return !fightInRoom() && !m_waitingFlag && !m_bashedFlag && settled()
+    if (fightInRoom()
+        && (!allowFight || !listing() || hasUnanswered() || m_spinnerTurnedAt.has_value())) {
+        return false;
+    }
+    return !m_waitingFlag && !m_bashedFlag && settled()
            && (!m_quietFrom.has_value() || now() - *m_quietFrom >= QUIET_MS);
 }
 
@@ -1087,8 +1091,12 @@ void CommandList::onGmcp(const GmcpMessage &msg)
         }
     }
 
+    const bool fightEnded = wasFighting && !fightInRoom();
+    if (fightEnded) {
+        m_quietFrom = now();
+    }
     syncQuiet();
-    const bool clearedFlag = (wasFighting && !fightInRoom()) || (wasWaiting && !m_waitingFlag)
+    const bool clearedFlag = fightEnded || (wasWaiting && !m_waitingFlag)
                              || (wasBashed && !m_bashedFlag);
     if (!wasFighting && fightInRoom() && m_listener != nullptr) {
         m_listener->onFightStarted();

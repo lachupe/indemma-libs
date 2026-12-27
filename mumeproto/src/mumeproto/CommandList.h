@@ -198,14 +198,14 @@ public:
     NODISCARD int64_t wireSequence() const { return m_wireSequence; }
     NODISCARD bool settled() const;
     NODISCARD bool fightInRoom() const;
-    NODISCARD bool isQuiet() const;
+    NODISCARD int64_t now() const;
+    NODISCARD bool isQuiet(bool allowFight = false) const;
     NODISCARD bool hasUnanswered() const;
     NODISCARD bool echo() const;
     NODISCARD bool pagerOpen() const { return m_pagerOpen; }
     NODISCARD bool pagerOwned() const { return m_pagerOpen && m_pagerOwned; }
 
 private:
-    NODISCARD int64_t now() const;
     NODISCARD bool listing() const;
     NODISCARD bool isSending() const { return m_sending && m_sending(); }
     NODISCARD bool hasLeaving() const;

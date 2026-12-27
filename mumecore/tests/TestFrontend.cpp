@@ -559,7 +559,7 @@ void TestFrontend::sessionStateTest()
     QCOMPARE(payloadOf(connected)["trade"].toInt(), 1);
     QCOMPARE(payloadOf(connected)["commandState"].toInt(), 1);
     // And the quiet command, MMapper.Input.Quiet.
-    QCOMPARE(payloadOf(connected)["quiet"].toInt(), 2);
+    QCOMPARE(payloadOf(connected)["quiet"].toInt(), 3);
     // And MMapper.Terminal.Filter with MMapper.Terminal.Hidden.
     QCOMPARE(payloadOf(connected)["hidden"].toInt(), 2);
     QCOMPARE(payloadOf(connected)["viewer"].toString(), QStringLiteral("unknown"));

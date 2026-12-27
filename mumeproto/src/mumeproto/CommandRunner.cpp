@@ -548,12 +548,16 @@ void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &cont
         return refuse("invalid arguments");
     }
     const bool isAuto = *sheet || *isAutoOpt;
+    const bool instant = text == QStringLiteral("info") || text == QStringLiteral("stat")
+                         || text == QStringLiteral("info MMXP %l %x %X %t %T");
+    const auto policy = !isAuto ? ReadPolicy::MANUAL
+                                : instant ? ReadPolicy::INSTANT : ReadPolicy::AUTO;
     const bool hold = *holdOpt;
     const QString source = sourceValue.isString()
                                ? sourceValue.toString().left(CommandList::MAX_ID_CHARS)
                                : QString{};
 
-    if (isAuto && !hold && m_commands.fightInRoom()) {
+    if (isAuto && !hold && m_commands.fightInRoom() && !canStartQuiet(policy)) {
         return refuse("fight");
     }
 
@@ -570,14 +574,14 @@ void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &cont
                                            return !read.internal && sameRead(read.text);
                                        });
     if (existing != m_queuedReads.end()) {
-        existing->isAuto = existing->isAuto && isAuto;
+        if (!isAuto) {
+            existing->policy = ReadPolicy::MANUAL;
+        }
         existing->hold = existing->hold || hold;
-        const uint64_t serial = existing->serial;
-        const bool mergedAuto = existing->isAuto;
-        if (!m_op.has_value() && canStartQuiet(mergedAuto)) {
+        if (canStartQuiet(existing->policy)) {
             tryStartQueuedRead();
         } else {
-            m_commands.setWaitingReason(serial, 1, quietWaitReason(mergedAuto));
+            m_commands.setWaitingReason(existing->serial, 1, quietWaitReason(existing->policy));
         }
         return refuse("already queued");
     }
@@ -587,9 +591,10 @@ void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &cont
     }
 
     const QString wire = *sheet ? marked_info::command() : text;
-    if (canStartQuiet(isAuto)) {
+    if (canStartQuiet(policy)) {
         Operation op;
         op.kind = KindEnum::QUIET;
+        op.instantRead = policy == ReadPolicy::INSTANT;
         op.state.id = refused.id;
         op.state.action = wire;
         op.state.step = 1;
@@ -603,6 +608,9 @@ void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &cont
         return;
     }
 
+    if (isAuto && !hold && m_commands.fightInRoom()) {
+        return refuse("fight");
+    }
     const auto userQueued = static_cast<size_t>(
         std::count_if(m_queuedReads.begin(), m_queuedReads.end(), [](const QueuedRead &read) {
             return !read.internal;
@@ -616,7 +624,7 @@ void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &cont
     read.text = wire;
     read.source = source;
     read.serial = ++m_serial;
-    read.isAuto = isAuto;
+    read.policy = policy;
     read.hold = hold;
     CommandRequest request;
     request.id = read.id;
@@ -626,20 +634,28 @@ void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &cont
     request.owner = read.serial;
     request.step = 1;
     m_queuedReads.push_back(read);
-    m_commands.hold(request, quietWaitReason(isAuto));
+    m_commands.hold(request, quietWaitReason(policy));
 }
 
-bool CommandRunner::canStartQuiet(const bool isAuto) const
+bool CommandRunner::canStartQuiet(const ReadPolicy policy) const
 {
     if (m_op.has_value()) {
         return false;
     }
-    return isAuto ? m_commands.isQuiet() : m_commands.settled();
+    if (policy == ReadPolicy::MANUAL) {
+        return m_commands.settled();
+    }
+    const bool instant = policy == ReadPolicy::INSTANT;
+    if (instant && m_instantReads.size() >= MAX_INSTANT_READS
+        && m_commands.now() - m_instantReads.front() < INSTANT_WINDOW_MS) {
+        return false;
+    }
+    return m_commands.isQuiet(instant);
 }
 
-QString CommandRunner::quietWaitReason(const bool isAuto) const
+QString CommandRunner::quietWaitReason(const ReadPolicy policy) const
 {
-    if (isAuto && m_commands.fightInRoom()) {
+    if (policy == ReadPolicy::AUTO && m_commands.fightInRoom()) {
         return QStringLiteral("fight");
     }
     if (m_op.has_value()) {
@@ -663,7 +679,7 @@ void CommandRunner::tryStartQueuedRead()
     const auto it = std::find_if(m_queuedReads.begin(),
                                  m_queuedReads.end(),
                                  [this](const QueuedRead &read) {
-                                     return canStartQuiet(read.isAuto);
+                                     return canStartQuiet(read.policy);
                                  });
     if (it == m_queuedReads.end()) {
         updateQueuedReasons();
@@ -680,6 +696,7 @@ void CommandRunner::tryStartQueuedRead()
     op.commands << read.text;
     op.serial = read.serial;
     op.internal = read.internal;
+    op.instantRead = read.policy == ReadPolicy::INSTANT;
     op.checkFor = read.checkFor;
     m_op.emplace(std::move(op));
     if (read.internal) {
@@ -698,7 +715,7 @@ void CommandRunner::updateQueuedReasons()
 {
     const std::deque<QueuedRead> snapshot = m_queuedReads;
     for (const QueuedRead &read : snapshot) {
-        m_commands.setWaitingReason(read.serial, 1, quietWaitReason(read.isAuto));
+        m_commands.setWaitingReason(read.serial, 1, quietWaitReason(read.policy));
     }
 }
 
@@ -925,6 +942,17 @@ void CommandRunner::noteSettings(const QString &line)
 
 void CommandRunner::onCommandLeft(const ListedCommand &command)
 {
+    const auto &request = command.request;
+    const bool automaticAlias = request.text == QStringLiteral("alias")
+                                && (request.sender == QStringLiteral("read")
+                                    || request.sender == QStringLiteral("action")
+                                    || request.sender == QStringLiteral("script"));
+    if ((isStep(command) && m_op->instantRead) || automaticAlias) {
+        if (m_instantReads.size() >= MAX_INSTANT_READS) {
+            m_instantReads.pop_front();
+        }
+        m_instantReads.push_back(*command.sentAt);
+    }
     captureBaseline(command);
     if (isStep(command)) {
         m_op->replying = true;
@@ -1254,7 +1282,7 @@ void CommandRunner::enqueueCheckRead(const QString &commandId, const QString &te
     read.id = QStringLiteral("check-%1").arg(read.serial);
     read.text = text;
     read.source = QStringLiteral("check");
-    read.isAuto = true;
+    read.policy = ReadPolicy::AUTO;
     read.hold = true;
     read.internal = true;
     read.checkFor = commandId;
@@ -1266,7 +1294,7 @@ void CommandRunner::enqueueCheckRead(const QString &commandId, const QString &te
     request.owner = read.serial;
     request.step = 1;
     m_queuedReads.push_back(read);
-    m_commands.hold(request, quietWaitReason(true));
+    m_commands.hold(request, quietWaitReason(read.policy));
 }
 
 void CommandRunner::cancelPendingCheck(const QString &commandId)
@@ -1438,10 +1466,13 @@ void CommandRunner::onFightStarted()
     }
     const std::deque<QueuedRead> snapshot = m_queuedReads;
     for (const QueuedRead &read : snapshot) {
-        if (read.isAuto && !read.hold) {
+        if (read.policy == ReadPolicy::MANUAL) {
+            continue;
+        }
+        if (!read.hold) {
             m_commands.dropHeld(read.serial, QStringLiteral("fight"));
-        } else if (read.isAuto && read.hold) {
-            m_commands.setWaitingReason(read.serial, 1, QStringLiteral("fight"));
+        } else {
+            m_commands.setWaitingReason(read.serial, 1, quietWaitReason(read.policy));
         }
     }
 }
