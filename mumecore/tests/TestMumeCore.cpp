@@ -575,6 +575,97 @@ void xmlCoverageTest()
           "the same healing words outside a watch remain a local event");
 }
 
+QString xmlPlaces(const std::string &json, const QString &key)
+{
+    const QJsonObject obj = QJsonDocument::fromJson(QByteArray::fromStdString(json)).object();
+    QString text = obj[key].toString();
+    text.remove(QStringLiteral("\x1b[31m")).remove(QStringLiteral("\x1b[0m"));
+    QStringList out;
+    for (const QJsonValue &value : obj["xml"].toArray()) {
+        const QJsonObject at = value.toObject();
+        const int start = at["start"].toInt();
+        const int end = at["end"].toInt();
+        out.append(QStringLiteral("%1@%2:%3%4%5")
+                       .arg(at["tag"].toString())
+                       .arg(start)
+                       .arg(text.mid(start, end - start).trimmed(),
+                            at["continued"].toBool() ? QStringLiteral("<") : QString{},
+                            at["open"].toBool() ? QStringLiteral(">") : QString{}));
+    }
+    return out.join(QStringLiteral("|"));
+}
+
+void xmlRangesTest()
+{
+    const std::string say = "\xc3\xa9 gold &lt;\x1b[31m <say>Kili says 'gold <future_tag>gold\x1b[0m"
+                            "</future_tag>'</say> gold\r\n";
+    const std::string tellFirst = "<tell>Gandalf tells you 'one\r\n";
+    const std::string tellLast = "one'</tell> one\r\n";
+    const std::string whole = bytes({IAC, WILL, GMCP}) + PROMPT + say + tellFirst + tellLast
+                              + "gold\r\n" + PROMPT;
+    const auto placesOf = [](const Placed &placed, const char *const name, const char *const words) {
+        for (const auto &package : placed.made) {
+            if (package.name == name && contains(package.json, words)) {
+                return xmlPlaces(package.json,
+                                 std::string_view(name) == "MMapper.Log.Line"
+                                     ? QStringLiteral("plain")
+                                     : QStringLiteral("text"));
+            }
+        }
+        return QStringLiteral("no package");
+    };
+    const QString sayPlaces = QStringLiteral("say@9:Kili says 'gold gold'|future_tag@25:gold");
+    for (size_t cut = 0; cut <= whole.size(); ++cut) {
+        Placed placed;
+        placed.feed(std::string_view(whole).substr(0, cut));
+        placed.feed(std::string_view(whole).substr(cut));
+        const bool ok = placesOf(placed, "MMapper.Terminal.Output", "Kili says") == sayPlaces
+                        && placesOf(placed, "MMapper.Terminal.Output", "Gandalf")
+                               == QStringLiteral("tell@0:Gandalf tells you 'one>")
+                        && placesOf(placed, "MMapper.Terminal.Output", "one' one")
+                               == QStringLiteral("tell@0:one'<")
+                        && placesOf(placed, "MMapper.Terminal.Output", R"("text":"gold)").isEmpty()
+                        && placesOf(placed, "MMapper.Log.Line", "Gandalf")
+                               == QStringLiteral("tell@0:Gandalf tells you 'one one'");
+        if (!ok) {
+            check(false, "exact tag ranges (cut at " + std::to_string(cut) + ")");
+        }
+    }
+    Placed placed;
+    placed.feed(whole);
+    check(placesOf(placed, "MMapper.Log.Line", "Kili says") == sayPlaces,
+          "the Log's line has the ranges of its plain text");
+    QJsonObject tree;
+    QJsonObject line;
+    for (const auto &package : placed.made) {
+        const auto obj = QJsonDocument::fromJson(QByteArray::fromStdString(package.json)).object();
+        if (package.name == "MMapper.Xml.Element" && obj["tag"] == QStringLiteral("say")) {
+            tree = obj;
+        } else if (package.name == "MMapper.Terminal.Output"
+                   && contains(package.json, "Kili says")) {
+            line = obj;
+        }
+    }
+    const QJsonArray places = line["xml"].toArray();
+    check(places.size() == 2 && tree["id"].toInteger() > 0 && places.at(0)["id"] == tree["id"]
+              && places.at(1)["id"] == tree["children"].toArray().at(0)["id"]
+              && places.at(1)["parent"] == tree["id"],
+          "a range names the element of the tree it belongs to");
+
+    placed.made.clear();
+    placed.feed("<em>lost</xml> gold\r\n<object>gold</object> gold\r\n" + PROMPT);
+    check(placesOf(placed, "MMapper.Terminal.Output", "lost gold") == QStringLiteral("em@0:lost")
+              && placesOf(placed, "MMapper.Terminal.Output", "gold gold")
+                     == QStringLiteral("object@0:gold"),
+          "an XML loss ends the range where it was and the next line starts clean");
+
+    placed.made.clear();
+    placed.feed("You feel aware of this room.\r\n[remote] <say>gold</say> gold\r\n" + PROMPT);
+    check(placesOf(placed, "MMapper.Terminal.Output", "[remote]") == QStringLiteral("say@9:gold")
+              && placesOf(placed, "MMapper.Log.Line", "gold gold") == QStringLiteral("say@0:gold"),
+          "a watched line's ranges count from its own words");
+}
+
 void originTest()
 {
     const std::string blow = "<hit>A cave troll bashes you!</hit>\r\n";
@@ -966,6 +1057,7 @@ int main()
     rentOfferTest();
     xmlCoverageTest();
     originTest();
+    xmlRangesTest();
 
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

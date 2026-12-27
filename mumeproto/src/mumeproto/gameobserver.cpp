@@ -64,6 +64,7 @@ void GameObserver::observeSentToUserTerminal(const SendToUserSourceEnum source,
         if (m_pendingSpans->text == text) {
             out.roomDescription = std::move(m_pendingSpans->roomDescription);
             out.stat = m_pendingSpans->stat;
+            out.xml = std::move(m_pendingSpans->xml);
         }
         m_pendingSpans.reset();
     }
@@ -72,9 +73,10 @@ void GameObserver::observeSentToUserTerminal(const SendToUserSourceEnum source,
 
 void GameObserver::observeTerminalSpans(const QString &text,
                                         std::vector<TerminalSpan> roomDescription,
-                                        const bool stat)
+                                        const bool stat,
+                                        std::vector<XmlSpan> xml)
 {
-    m_pendingSpans = PendingSpans{text, std::move(roomDescription), stat};
+    m_pendingSpans = PendingSpans{text, std::move(roomDescription), stat, std::move(xml)};
 }
 
 void GameObserver::observeSentToUserGmcp(const GmcpMessage &m)

@@ -4,6 +4,7 @@
 
 #include "global/macros.h"
 #include "mumeproto/WildcardPattern.h"
+#include "mumetext/XmlSpans.h"
 
 #include <array>
 #include <optional>
@@ -46,6 +47,6 @@ public:
                                                      std::array<PowwowSpan, 10> *spans) const;
 };
 
-NODISCARD QString cleanLine(const QString &plain);
+NODISCARD QString cleanLine(const QString &plain, std::vector<XmlSpan> *xml = nullptr);
 
 } // namespace mumeproto

@@ -269,6 +269,8 @@ std::vector<LineFacts> LineTagger::finish(LineFacts facts, const bool commOpen)
         while (held.text.endsWith(QLatin1Char('\n')) || held.text.endsWith(QLatin1Char('\r'))) {
             held.text.chop(1);
         }
+        const qsizetype joint = facts.plain.isEmpty() || held.plain.isEmpty() ? 0 : 1;
+        joinXmlSpans(held.xml, std::move(facts.xml), held.plain.size() + joint);
         if (!facts.plain.isEmpty()) {
             held.text += QLatin1Char(' ');
             held.plain = held.plain.isEmpty() ? facts.plain

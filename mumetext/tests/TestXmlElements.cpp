@@ -3,8 +3,11 @@
 
 #include "TestXmlElements.h"
 
+#include "mumetext/LineTags.h"
+#include "mumetext/LineText.h"
 #include "mumetext/XmlElement.h"
 #include "mumetext/XmlElementTracker.h"
+#include "mumetext/XmlSpans.h"
 
 #include <tuple>
 
@@ -518,6 +521,227 @@ void TestXmlElements::promptEndsSpeechTest()
     QCOMPARE(elements[0].children[0].tag, XmlTagEnum::TELL);
     QVERIFY(elements[0].children[0].truncated);
     QCOMPARE(elements[0].children[1].tag, XmlTagEnum::PROMPT);
+}
+
+namespace {
+
+struct NODISCARD SpannedLine final
+{
+    QString line;
+    std::vector<XmlSpan> spans;
+
+    NODISCARD QString words(const size_t index) const
+    {
+        const XmlSpan &span = spans.at(index);
+        return line.mid(span.start, span.end - span.start);
+    }
+};
+
+NODISCARD SpannedLine feedLine(XmlElementTracker &tracker, const QString &document)
+{
+    SpannedLine out;
+    qsizetype at = 0;
+    const auto text = [&](const qsizetype end) {
+        const QString run = document.mid(at, end - at);
+        out.line += run;
+        tracker.setLinePosition(out.line.size());
+        tracker.receiveText(run);
+    };
+    for (qsizetype open = document.indexOf(QLatin1Char('<')); open >= 0;
+         open = document.indexOf(QLatin1Char('<'), at)) {
+        text(open);
+        const qsizetype close = document.indexOf(QLatin1Char('>'), open);
+        tracker.receiveTag(document.mid(open + 1, close - open - 1));
+        at = close + 1;
+    }
+    text(document.size());
+    out.spans = tracker.takeSpans();
+    return out;
+}
+
+} // namespace
+
+void TestXmlElements::spanRepeatedWordsTest()
+{
+    XmlElementTracker tracker;
+    const SpannedLine got
+        = feedLine(tracker,
+                   QStringLiteral(
+                       "\u00e9\u4e2d\U0001F600 gold <say>gold <future a=1>gold</future></say> gold "
+                       "<say>gold</say><exit dir=north/>"));
+    QCOMPARE(got.spans.size(), size_t{3});
+    QCOMPARE(got.spans[0].start, qsizetype{10});
+    QCOMPARE(got.words(0), QStringLiteral("gold gold"));
+    QCOMPARE(got.spans[1].start, qsizetype{15});
+    QCOMPARE(got.words(1), QStringLiteral("gold"));
+    QCOMPARE(got.spans[1].name, std::string{"future"});
+    QCOMPARE(got.spans[1].parent, got.spans[0].element);
+    QCOMPARE(got.spans[2].start, qsizetype{25});
+    QCOMPARE(got.words(2), QStringLiteral("gold"));
+    QCOMPARE(innermostXmlSpan(got.spans, 5, 9), nullptr);
+    QCOMPARE(innermostXmlSpan(got.spans, 10, 14)->element, got.spans[0].element);
+    QCOMPARE(innermostXmlSpan(got.spans, 15, 19)->element, got.spans[1].element);
+    QCOMPARE(innermostXmlSpan(got.spans, 20, 24), nullptr);
+    QCOMPARE(innermostXmlSpan(got.spans, 25, 29)->element, got.spans[2].element);
+
+    const std::vector<XmlElement> trees = tracker.take();
+    QCOMPARE(trees.size(), size_t{3});
+    QCOMPARE(trees[0].id, got.spans[0].element);
+    QCOMPARE(trees[0].children.front().id, got.spans[1].element);
+    QCOMPARE(trees[1].id, got.spans[2].element);
+}
+
+void TestXmlElements::spanLinesTest()
+{
+    XmlElementTracker tracker;
+    const SpannedLine first = feedLine(tracker, QStringLiteral("one <tell>one <em>one\r\n"));
+    const SpannedLine middle = feedLine(tracker, QStringLiteral("one\r\n"));
+    const SpannedLine last = feedLine(tracker, QStringLiteral("one</em> one</tell> one\r\n"));
+    const SpannedLine after = feedLine(tracker, QStringLiteral("one\r\n"));
+    QCOMPARE(first.spans.size(), size_t{2});
+    QCOMPARE(first.words(0), QStringLiteral("one one\r\n"));
+    QVERIFY(!first.spans[0].continued && first.spans[0].open);
+    QCOMPARE(middle.spans.size(), size_t{2});
+    QCOMPARE(middle.words(1), QStringLiteral("one\r\n"));
+    QVERIFY(middle.spans[1].continued && middle.spans[1].open);
+    QCOMPARE(last.words(0), QStringLiteral("one one"));
+    QCOMPARE(last.words(1), QStringLiteral("one"));
+    QVERIFY(last.spans[0].continued && !last.spans[0].open && !last.spans[0].truncated);
+    QCOMPARE(last.spans[1].element, first.spans[1].element);
+    QCOMPARE(last.spans[1].parent, first.spans[0].element);
+    QVERIFY(after.spans.empty());
+}
+
+void TestXmlElements::spanLossTest()
+{
+    XmlElementTracker tracker;
+    const SpannedLine implicit = feedLine(tracker, QStringLiteral("<say>a <em>b</say> b</em>"));
+    QCOMPARE(implicit.words(0), QStringLiteral("a b"));
+    QCOMPARE(implicit.words(1), QStringLiteral("b"));
+    QVERIFY(implicit.spans[0].truncated && implicit.spans[1].truncated);
+
+    tracker.setLinePosition(0);
+    tracker.receiveTag(QStringLiteral("em"));
+    tracker.receiveText(QStringLiteral("lost"));
+    tracker.setLinePosition(4);
+    tracker.discardOpen();
+    tracker.receiveText(QStringLiteral(" kept"));
+    tracker.setLinePosition(9);
+    const std::vector<XmlSpan> lost = tracker.takeSpans();
+    QCOMPARE(lost.size(), size_t{1});
+    QCOMPARE(lost[0].end, qsizetype{4});
+    QVERIFY(lost[0].truncated && !lost[0].open);
+
+    std::ignore = feedLine(tracker, QStringLiteral("<tell>open"));
+    tracker.reset();
+    const SpannedLine fresh = feedLine(tracker, QStringLiteral("a <say>b</say>"));
+    QCOMPARE(fresh.spans.size(), size_t{1});
+    QCOMPARE(fresh.words(0), QStringLiteral("b"));
+    QVERIFY(!fresh.spans[0].continued);
+    QVERIFY(fresh.spans[0].element > lost[0].element);
+}
+
+void TestXmlElements::spanLimitsTest()
+{
+    XmlElementTracker tracker;
+    const QString body(XmlElementTracker::MAX_TEXT_LENGTH + 100, QLatin1Char('x'));
+    const SpannedLine longText = feedLine(tracker,
+                                          QStringLiteral("<say>") + body
+                                              + QStringLiteral("</say><em>y</em>"));
+    QCOMPARE(longText.words(0), body);
+    QVERIFY(longText.spans[0].truncated);
+    QCOMPARE(longText.words(1), QStringLiteral("y"));
+    QVERIFY(!longText.spans[1].truncated);
+
+    const int deep = static_cast<int>(XmlElementTracker::MAX_DEPTH) + 3;
+    const SpannedLine nested = feedLine(tracker,
+                                        QStringLiteral("<em>").repeated(deep) + QStringLiteral("z")
+                                            + QStringLiteral("</em>").repeated(deep)
+                                            + QStringLiteral("z"));
+    QCOMPARE(nested.spans.size(), XmlElementTracker::MAX_DEPTH);
+    for (size_t i = 0; i < nested.spans.size(); ++i) {
+        QCOMPARE(nested.words(i), QStringLiteral("z"));
+        QVERIFY(nested.spans[i].truncated);
+    }
+}
+
+void TestXmlElements::spanAnsiTest()
+{
+    XmlElementTracker tracker;
+    const QString red = QStringLiteral("\x1b[31m");
+    const QString link = QStringLiteral("\x1b]8;;http://a.b\x1b\\");
+    const SpannedLine got = feedLine(tracker,
+                                     red + QStringLiteral("gold ") + link
+                                         + QStringLiteral(
+                                             "<say>gold\x1b[0m</say>\x1b[3<em>2mgold</em> ")
+                                         + red + QStringLiteral("gold"));
+    const std::vector<XmlSpan> spans = plainXmlSpans(got.spans, got.line);
+    const QString plain = line_text::plainOf(got.line);
+    QCOMPARE(plain, QStringLiteral("gold goldgold gold"));
+    QCOMPARE(spans.size(), size_t{2});
+    QCOMPARE(spans[0].start, qsizetype{5});
+    QCOMPARE(spans[0].end, qsizetype{9});
+    QCOMPARE(spans[1].start, qsizetype{9});
+    QCOMPARE(spans[1].end, qsizetype{13});
+}
+
+void TestXmlElements::spanTailTest()
+{
+    XmlElementTracker tracker;
+    const SpannedLine got
+        = feedLine(tracker,
+                   QStringLiteral("<em>pager</em>  <say>gold </say>gold \r\n<em>x</em> \r\n"));
+    const std::vector<XmlSpan> spans = tailXmlSpans(got.spans, got.line, 13);
+    QCOMPARE(spans.size(), size_t{3});
+    QVERIFY(spans[0].empty());
+    QCOMPARE(spans[1].start, qsizetype{0});
+    QCOMPARE(spans[1].end, qsizetype{5});
+    QCOMPARE(spans[2].start, qsizetype{12});
+    QCOMPARE(spans[2].end, qsizetype{13});
+}
+
+void TestXmlElements::spanJoinTest()
+{
+    const auto join = [](const std::vector<const char *> &rows) {
+        XmlElementTracker tracker;
+        SpannedLine held;
+        for (const char *const row : rows) {
+            const SpannedLine line = feedLine(tracker, QString::fromUtf8(row));
+            const QString plain = line.line.trimmed();
+            const qsizetype shift = held.line.isEmpty() ? 0 : held.line.size() + 1;
+            joinXmlSpans(held.spans, tailXmlSpans(line.spans, line.line, plain.size()), shift);
+            held.line += held.line.isEmpty() ? plain : QLatin1Char(' ') + plain;
+        }
+        return held;
+    };
+    const SpannedLine joined = join({"Kili <tell>gold <em>gold\r\n",
+                                     "gold</em> gold\r\n",
+                                     "<object>gold</object></tell> gold\r\n"});
+    QCOMPARE(joined.line, QStringLiteral("Kili gold gold gold gold gold gold"));
+    QCOMPARE(joined.spans.size(), size_t{3});
+    QCOMPARE(joined.spans[0].start, qsizetype{5});
+    QCOMPARE(joined.spans[0].end, qsizetype{29});
+    QVERIFY(!joined.spans[0].open && !joined.spans[0].continued);
+    QCOMPARE(joined.spans[1].start, qsizetype{10});
+    QCOMPARE(joined.spans[1].end, qsizetype{19});
+    QCOMPARE(joined.spans[2].start, qsizetype{25});
+    QCOMPARE(joined.spans[2].end, qsizetype{29});
+
+    const SpannedLine closedFirst = join({"<tell>gold gold\r\n", "</tell>gold\r\n"});
+    QCOMPARE(closedFirst.words(0), QStringLiteral("gold gold"));
+    QVERIFY(!closedFirst.spans[0].open);
+    const SpannedLine openedLast = join({"<tell>gold<em>\r\n", "gold</em> gold</tell>\r\n"});
+    QCOMPARE(openedLast.words(0), QStringLiteral("gold gold gold"));
+    QCOMPARE(openedLast.spans[1].start, qsizetype{5});
+    QCOMPARE(openedLast.words(1), QStringLiteral("gold"));
+}
+
+void TestXmlElements::spanUnrecordedTest()
+{
+    XmlElementTracker tracker;
+    feed(tracker, QStringLiteral("<say>gold <em>gold</em></say><tell>open"));
+    QVERIFY(tracker.takeSpans().empty());
+    QCOMPARE(tracker.take().size(), size_t{1});
 }
 
 QTEST_MAIN(TestXmlElements)

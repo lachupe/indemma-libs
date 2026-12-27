@@ -315,6 +315,7 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                 // and sees the same text the user does -- including the parts characters()
                 // routes elsewhere rather than returning, such as the exits block.
                 appendToLine(m_tempCharacters);
+                m_xmlTracker.setLinePosition(m_lineToUser.size());
                 m_xmlTracker.receiveText(m_tempCharacters);
                 m_tempCharacters.clear();
 
@@ -330,11 +331,13 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         m_xmlTracker.receiveText(m_tempCharacters);
         m_tempCharacters.clear();
     }
+    m_xmlTracker.setLinePosition(m_lineToUser.size());
     if (data.type == TelnetDataEnum::Prompt
         && !parsePagerLine(line_text::plainOf(m_lineToUser)).has_value()) {
         m_xmlTracker.endSpeech();
     }
     const ChunkSpeech speech = m_xmlTracker.takeSpeech();
+    std::vector<XmlSpan> xmlSpans = m_xmlTracker.takeSpans();
     const bool spoken = speech.spoken && !isGoAhead;
     if (!isGoAhead && !spoken
         && (m_lineToUser.contains(QStringLiteral("MMXP "))
@@ -364,6 +367,7 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                               }));
             m_lineToUser.clear();
             m_descriptionSpans.clear();
+            xmlSpans.clear();
         }
     }
     // What the chunk is, decided once for every reader: a line, MUME's pager line (on a GA, but
@@ -404,6 +408,10 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
     }
     if (remote) {
         m_observer.observeMudLine(MudLine{chunkText, MudLineMarkEnum::OTHER});
+        LineFacts watched = placedFacts(remoteLineFacts(*remote, m_lineToUser));
+        watched.xml = tailXmlSpans(plainXmlSpans(xmlSpans, m_lineToUser),
+                                   chunkText,
+                                   watched.plain.size());
         m_chunkFrame.hold(chunkText,
                           QuietTrafficEnum::OTHER,
                           mud_origin::kept([this,
@@ -411,8 +419,11 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                                             isGoAhead,
                                             elements = std::move(elements),
                                             firstElementFrom,
-                                            facts = placedFacts(
-                                                remoteLineFacts(*remote, m_lineToUser))](bool) {
+                                            xmlSpans = std::move(xmlSpans),
+                                            facts = std::move(watched)](bool) {
+                              if (!xmlSpans.empty()) {
+                                  m_observer.observeTerminalSpans(text, {}, false, xmlSpans);
+                              }
                               sendToUser(SendToUserSourceEnum::FromMud, text, isGoAhead);
                               publishXml(elements, firstElementFrom);
                               for (const LineFacts &record : m_lineTagger.finish(facts, false)) {
@@ -506,8 +517,11 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         }
         statLine = charLineKind == CharLineKindEnum::STAT;
         if (!chunk.hidden && !chunk.held) {
-            if (!m_descriptionSpans.empty() || statLine) {
-                m_observer.observeTerminalSpans(m_lineToUser, m_descriptionSpans, statLine);
+            if (!m_descriptionSpans.empty() || statLine || !xmlSpans.empty()) {
+                m_observer.observeTerminalSpans(m_lineToUser,
+                                                m_descriptionSpans,
+                                                statLine,
+                                                xmlSpans);
             }
             sendToUser(SendToUserSourceEnum::FromMud, m_lineToUser, isGoAhead);
         }
@@ -872,6 +886,9 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         tagElements(facts, elements);
         facts.text = m_lineToUser;
         facts.plain = chunk.plain.trimmed();
+        facts.xml = tailXmlSpans(plainXmlSpans(xmlSpans, m_lineToUser),
+                                 chunkText,
+                                 facts.plain.size());
         facts.from = data.from;
         facts.to = data.to;
         for (const XmlTagEnum tag : m_xmlTracker.openTags()) {
@@ -889,6 +906,7 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                           mud_origin::kept([this,
                                             text = m_lineToUser,
                                             spans = m_descriptionSpans,
+                                            xmlSpans = std::move(xmlSpans),
                                             statLine,
                                             isGoAhead,
                                             plain = chunk.plain,
@@ -900,8 +918,11 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                               if (answer) {
                                   m_observer.observeQuietLine(plain);
                               } else if (!text.isEmpty()) {
-                                  if (!spans.empty() || statLine) {
-                                      m_observer.observeTerminalSpans(text, spans, statLine);
+                                  if (!spans.empty() || statLine || !xmlSpans.empty()) {
+                                      m_observer.observeTerminalSpans(text,
+                                                                      spans,
+                                                                      statLine,
+                                                                      xmlSpans);
                                   }
                                   sendToUser(SendToUserSourceEnum::FromMud, text, isGoAhead);
                               }

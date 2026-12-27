@@ -7,6 +7,8 @@
 #include "mumeproto/LogRules.h"
 #include "mumeproto/PowwowPattern.h"
 
+#include <tuple>
+
 #include <QElapsedTimer>
 #include <QFile>
 #include <QtTest/QtTest>
@@ -587,6 +589,73 @@ void TestLineEngine::kindIdSyntaxTest()
     QVERIFY(!LineEngine::isKindId(QStringLiteral("the sun.rises")));
     QVERIFY(!LineEngine::isKindId(QStringLiteral("^a.b")));
     QVERIFY(!LineEngine::isKindId(QString()));
+}
+
+namespace {
+
+NODISCARD XmlSpan span(const int64_t element,
+                       const char *const name,
+                       const qsizetype start,
+                       const qsizetype end)
+{
+    XmlSpan made;
+    made.element = element;
+    made.name = name;
+    made.start = start;
+    made.end = end;
+    return made;
+}
+
+NODISCARD QString under(const LineFate &fate, const size_t index)
+{
+    const XmlSpan &at = fate.xml.at(index);
+    return fate.cleaned.mid(at.start, at.end - at.start);
+}
+
+} // namespace
+
+void TestLineEngine::xmlRangesTest()
+{
+    LineEngine engine;
+    std::ignore = engine.setRules({action(QStringLiteral("a"), QStringLiteral("^$1 says '$2 $3'"))});
+    LineInput input = plainLine(QStringLiteral("gold says 'gold gold'"));
+    input.xml = {span(7, "say", 5, 21), span(8, "em", 11, 15)};
+    const LineFate fate = engine.evaluate(input);
+    QCOMPARE(fate.actions.size(), size_t{1});
+    const auto around = [&fate](const size_t slot) -> int64_t {
+        const PowwowSpan at = fate.actions.front().spans.at(slot);
+        const XmlSpan *const found = innermostXmlSpan(fate.xml, at.start, at.end);
+        return found == nullptr ? 0 : found->element;
+    };
+    QCOMPARE(fate.actions.front().captures[1], QStringLiteral("gold"));
+    QCOMPARE(fate.actions.front().captures[2], QStringLiteral("gold"));
+    QCOMPARE(fate.actions.front().captures[3], QStringLiteral("gold"));
+    QCOMPARE(around(1), int64_t{0});
+    QCOMPARE(around(2), int64_t{8});
+    QCOMPARE(around(3), int64_t{7});
+    QVERIFY(engine.evaluate(plainLine(input.plain)).xml.empty());
+}
+
+void TestLineEngine::xmlRangesThroughCleaningTest()
+{
+    const LineEngine engine;
+    LineInput input = plainLine(QStringLiteral("  *> o> gold\r \u201cgold\u201d \r\n"));
+    input.xml = {span(1, "prompt", 0, 4),
+                 span(2, "say", 8, 20),
+                 span(3, "em", 15, 19),
+                 span(4, "object", 8, 12)};
+    const LineFate fate = engine.evaluate(input);
+    QCOMPARE(fate.cleaned, QStringLiteral("gold \"gold\""));
+    QVERIFY(fate.xml.at(0).empty());
+    QCOMPARE(under(fate, 1), fate.cleaned);
+    QCOMPARE(under(fate, 2), QStringLiteral("gold"));
+    QCOMPARE(fate.xml.at(2).start, qsizetype{6});
+    QCOMPARE(under(fate, 3), QStringLiteral("gold"));
+    QCOMPARE(fate.xml.at(3).start, qsizetype{0});
+
+    LineInput blank = plainLine(QStringLiteral(" \r\n"));
+    blank.xml = {span(1, "em", 0, 3)};
+    QVERIFY(engine.evaluate(blank).xml.front().empty());
 }
 
 void TestLineEngine::performanceTest()

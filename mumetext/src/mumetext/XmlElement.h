@@ -4,6 +4,7 @@
 
 #include "support/macros.h"
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -128,6 +129,7 @@ struct NODISCARD XmlElement final
     /// arrived", "arrives", or another third-person verb followed by the way ("swims", "flies") --
     /// or empty when the line has another shape. Filled in by completeMovementElement().
     QString verb;
+    int64_t id = 0;
 };
 
 NODISCARD QString plainTextOf(const XmlElement &element);

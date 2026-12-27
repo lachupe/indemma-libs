@@ -10,10 +10,12 @@
 #include <string>
 #include <string_view>
 
+#include <QRegularExpression>
 #include <QString>
 
 namespace mumetext::text {
 
+NODISCARD const QRegularExpression &ansiMarks();
 /// MUME's ANSI colour marks taken out (MMapper's ParserUtils::removeAnsiMarksInPlace).
 QString &removeAnsiMarksInPlace(QString &str);
 QString &foldTypographyInPlace(QString &str);

@@ -48,6 +48,50 @@ const std::array<const char *, 9> g_sentPackages{
     "Xml.Element.verb",
 };
 
+void putXmlSpans(QJsonObject &obj, const std::vector<XmlSpan> &spans)
+{
+    QJsonArray places;
+    for (const XmlSpan &span : spans) {
+        if (span.empty()) {
+            continue;
+        }
+        QJsonObject place;
+        place["tag"] = mmqt::toQStringUtf8(span.name);
+        place["id"] = static_cast<qint64>(span.element);
+        if (span.parent > 0) {
+            place["parent"] = static_cast<qint64>(span.parent);
+        }
+        place["start"] = static_cast<qint64>(span.start);
+        place["end"] = static_cast<qint64>(span.end);
+        if (span.continued) {
+            place["continued"] = true;
+        }
+        if (span.open) {
+            place["open"] = true;
+        }
+        if (span.truncated) {
+            place["truncated"] = true;
+        }
+        places.append(place);
+    }
+    if (!places.isEmpty()) {
+        obj["xml"] = places;
+    }
+}
+
+NODISCARD QJsonObject terminalOutput(const SendToUserSourceEnum source,
+                                     const QString &text,
+                                     const bool goAhead)
+{
+    QJsonObject obj;
+    obj["text"] = text;
+    obj["format"] = QStringLiteral("ansi");
+    obj["encoding"] = QStringLiteral("utf-8");
+    obj["source"] = mmqt::toQStringUtf8(frontend_messages::toProtocolString(source));
+    obj["goAhead"] = goAhead;
+    return obj;
+}
+
 } // namespace
 
 namespace frontend_messages {
@@ -141,9 +185,10 @@ std::optional<GmcpMessage> makeTerminalOutput(const TerminalOutput &out,
         return std::nullopt;
     }
     if (!filter.roomDescriptions || out.roomDescription.empty()) {
-        return makeTerminalOutput(out.source, out.text, out.goAhead);
+        return makeTerminalOutput(out);
     }
     QString rest;
+    RemovedRanges spared;
     qsizetype at = 0;
     for (const TerminalSpan &span : out.roomDescription) {
         // Cut to the text, and to what is left of it: the parts are the parser's, in order.
@@ -151,6 +196,7 @@ std::optional<GmcpMessage> makeTerminalOutput(const TerminalOutput &out,
         const qsizetype start = std::clamp<qsizetype>(span.start, at, size);
         const qsizetype end = std::clamp<qsizetype>(span.start + span.length, start, size);
         rest += out.text.mid(at, start - at);
+        spared.remove(start, end - start);
         at = end;
     }
     rest += out.text.mid(at);
@@ -160,20 +206,28 @@ std::optional<GmcpMessage> makeTerminalOutput(const TerminalOutput &out,
     if (plain.trimmed().isEmpty()) {
         return std::nullopt;
     }
-    return makeTerminalOutput(out.source, rest, out.goAhead);
+    TerminalOutput left;
+    left.source = out.source;
+    left.text = rest;
+    left.goAhead = out.goAhead;
+    left.xml = out.xml;
+    spared.applyTo(left.xml);
+    return makeTerminalOutput(left);
+}
+
+GmcpMessage makeTerminalOutput(const TerminalOutput &out)
+{
+    QJsonObject obj = terminalOutput(out.source, out.text, out.goAhead);
+    putXmlSpans(obj, plainXmlSpans(out.xml, out.text));
+    return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_TERMINAL_OUTPUT, toGmcpJson(obj)};
 }
 
 GmcpMessage makeTerminalOutput(const SendToUserSourceEnum source,
                                const QString &text,
                                const bool goAhead)
 {
-    QJsonObject obj;
-    obj["text"] = text;
-    obj["format"] = QStringLiteral("ansi");
-    obj["encoding"] = QStringLiteral("utf-8");
-    obj["source"] = mmqt::toQStringUtf8(toProtocolString(source));
-    obj["goAhead"] = goAhead;
-    return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_TERMINAL_OUTPUT, toGmcpJson(obj)};
+    return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_TERMINAL_OUTPUT,
+                       toGmcpJson(terminalOutput(source, text, goAhead))};
 }
 
 GmcpMessage makeSessionState(const bool upstreamConnected,
@@ -252,7 +306,8 @@ GmcpMessage makeLogLine(const int64_t seq,
                         const QStringList &tags,
                         const QString &about,
                         const QString &ruleId,
-                        const QString &watch)
+                        const QString &watch,
+                        const std::vector<XmlSpan> &xml)
 {
     QJsonObject obj;
     obj["seq"] = static_cast<qint64>(seq);
@@ -266,6 +321,7 @@ GmcpMessage makeLogLine(const int64_t seq,
     if (!watch.isEmpty()) {
         obj["watch"] = watch;
     }
+    putXmlSpans(obj, xml);
     return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_LOG_LINE, toGmcpJson(obj)};
 }
 

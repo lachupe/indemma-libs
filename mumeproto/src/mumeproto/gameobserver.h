@@ -34,6 +34,7 @@
 #include "mumetext/TradeLines.h"
 #include "mumetext/WeatherLines.h"
 #include "mumetext/XmlElement.h"
+#include "mumetext/XmlSpans.h"
 
 #include <cstdint>
 #include <optional>
@@ -89,6 +90,7 @@ struct NODISCARD TerminalOutput final
     /// The chunk is a line of the reply to a `stat` the player typed (CharLinesTracker's STAT);
     /// a frontend may ask to be spared it (MMapper.Terminal.Filter `stat`).
     bool stat = false;
+    std::vector<XmlSpan> xml;
 };
 
 class NODISCARD GameObserver final
@@ -258,6 +260,7 @@ private:
         QString text;
         std::vector<TerminalSpan> roomDescription;
         bool stat = false;
+        std::vector<XmlSpan> xml;
     };
     std::optional<PendingSpans> m_pendingSpans;
 
@@ -274,7 +277,8 @@ public:
     /// user's telnet has to know of it.
     void observeTerminalSpans(const QString &text,
                               std::vector<TerminalSpan> roomDescription,
-                              bool stat);
+                              bool stat,
+                              std::vector<XmlSpan> xml = {});
     void observeSentToUserGmcp(const GmcpMessage &m);
     void observeSentToUserXml(const XmlElement &element);
     void observeSentToUserCombat(const CombatEvent &event);

@@ -34,4 +34,12 @@ private Q_SLOTS:
     static void plainMovementTest();
     static void speechTest();
     static void promptEndsSpeechTest();
+    static void spanRepeatedWordsTest();
+    static void spanLinesTest();
+    static void spanLossTest();
+    static void spanLimitsTest();
+    static void spanAnsiTest();
+    static void spanTailTest();
+    static void spanJoinTest();
+    static void spanUnrecordedTest();
 };

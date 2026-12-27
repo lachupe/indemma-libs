@@ -566,14 +566,12 @@ void FrontendServer::handleFilter(Client &client, const GmcpMessage &msg)
 void FrontendServer::publishTerminal(const TerminalOutput &out)
 {
     if (out.roomDescription.empty() && !out.stat) {
-        publish(frontend_messages::makeTerminalOutput(out.source, out.text, out.goAhead));
+        publish(frontend_messages::makeTerminalOutput(out));
         return;
     }
     // A chunk with a room's description in it, or a line of `stat`'s reply: whole for most, and
     // without what a frontend's filter spares it for the others.
-    const GmcpMessage whole = frontend_messages::makeTerminalOutput(out.source,
-                                                                    out.text,
-                                                                    out.goAhead);
+    const GmcpMessage whole = frontend_messages::makeTerminalOutput(out);
     for (Client &client : m_clients) {
         const bool spares = (client.filter.roomDescriptions && !out.roomDescription.empty())
                             || (client.filter.stat && out.stat);

@@ -6,6 +6,7 @@
 #include "LineText.h"
 #include "support/Text.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace {
@@ -99,6 +100,76 @@ void XmlElementTracker::reset()
     discardOpen();
     m_completed.clear();
     m_speech = {};
+    m_spans.clear();
+    m_lineAt = 0;
+}
+
+void XmlElementTracker::discardOpen()
+{
+    while (!m_openSpans.empty()) {
+        closeSpan(true);
+    }
+    m_open.clear();
+    m_suppressed = 0;
+}
+
+std::vector<XmlSpan> XmlElementTracker::takeSpans()
+{
+    for (size_t i = 0; i < m_openSpans.size(); ++i) {
+        if (m_openSpans[i] != NO_SPAN) {
+            XmlSpan &span = m_spans[m_openSpans[i]];
+            span.end = m_lineAt;
+            span.truncated = m_open[i].truncated;
+        }
+    }
+    std::vector<XmlSpan> taken = std::exchange(m_spans, {});
+    m_lineAt = 0;
+    m_openSpans.clear();
+    int64_t parent = 0;
+    for (const XmlElement &element : m_open) {
+        openSpan(true, element, parent);
+        parent = element.id;
+    }
+    taken.erase(std::remove_if(taken.begin(),
+                               taken.end(),
+                               [](const XmlSpan &span) {
+                                   return span.empty() && !span.continued && !span.open;
+                               }),
+                taken.end());
+    return taken;
+}
+
+void XmlElementTracker::openSpan(const bool continued,
+                                 const XmlElement &element,
+                                 const int64_t parent)
+{
+    if (!m_recordsSpans) {
+        m_openSpans.push_back(NO_SPAN);
+        return;
+    }
+    XmlSpan span;
+    span.element = element.id;
+    span.parent = parent;
+    span.name = element.name;
+    span.start = m_lineAt;
+    span.end = m_lineAt;
+    span.continued = continued;
+    span.open = true;
+    m_openSpans.push_back(m_spans.size());
+    m_spans.push_back(std::move(span));
+}
+
+void XmlElementTracker::closeSpan(const bool truncated)
+{
+    const size_t index = m_openSpans.back();
+    m_openSpans.pop_back();
+    if (index == NO_SPAN) {
+        return;
+    }
+    XmlSpan &span = m_spans[index];
+    span.end = m_lineAt;
+    span.open = false;
+    span.truncated = truncated;
 }
 
 ChunkSpeech XmlElementTracker::takeSpeech()
@@ -145,6 +216,8 @@ void XmlElementTracker::openElement(const QString &tagBody, const QString &name)
     element.name = mumetext::text::toStdStringUtf8(name);
     element.tag = toXmlTag(element.name);
     element.attributes = parseXmlAttributes(tagBody);
+    element.id = ++m_lastId;
+    openSpan(false, element, m_open.empty() ? 0 : m_open.back().id);
     m_open.emplace_back(std::move(element));
 }
 
@@ -186,6 +259,7 @@ void XmlElementTracker::popTop(const bool implicit)
     if (implicit) {
         element.truncated = true;
     }
+    closeSpan(element.truncated);
     // Complete now, children and all, so its line can be read for who went and which way.
     completeMovementElement(element);
 

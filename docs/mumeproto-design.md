@@ -128,5 +128,45 @@ The feed describes received markup only. It never echoes player passwords or rec
 commands. Quiet capture decides which response text reaches the terminal separately.
 
 A package's origin covers the contributing chunks. It does not identify a particular occurrence
-of a repeated word within joined or reflowed text. Per-match XML conditions need a source map
-through entity decoding, ANSI removal, trimming and joining before the line engine evaluates rules.
+of a repeated word within joined or reflowed text. The ranges below do.
+
+### Where each element stands in a line
+
+`MMapper.Terminal.Output` and `MMapper.Log.Line` carry an optional `xml` list, one entry per element
+that covers text of that line, in the order the elements opened (an outer one before its children):
+
+```json
+{"plain": "gold says 'gold gold'",
+ "xml": [{"tag": "say", "id": 41, "start": 5, "end": 21},
+         {"tag": "em", "id": 42, "parent": 41, "start": 11, "end": 15}]}
+```
+
+- **Unit.** `start` and `end` count UTF-16 code units, `end` excluded, as `LineMark`, `PowwowSpan`, `TerminalSpan`
+  and the tracker's text limit do. Godot counts code points: the same number up to the first character
+  beyond U+FFFF, which is two units here. `LineEngine` takes the ranges as they came.
+- **Text they count in.** For `Log.Line` it is `plain`. For `Terminal.Output` it is `text` with the escape sequences
+  taken out (CSI, and OSC up to BEL or ESC `\`) and nothing else: the line end is counted. Entities are
+  decoded, tags are gone. A client that joins chunks adds the length of what it already holds.
+- **Element.** `id` numbers the occurrences in the order they opened and is never used twice in one run of the core.
+  The same `id` is on the element in `MMapper.Xml.Element`, children included, which brings its attributes when
+  the outer element closes. `parent` is the element around it, absent for an outermost one.
+  An element MMapper made itself (a watch wrapper, a movement or a mover read from plain words) has no `id`.
+- **Several lines.** `continued` says the element opened on an earlier line, `open` that it had not closed at the end
+  of this one. A joined message in the Log has one range per element over all its lines.
+- **`truncated`** is the tree's flag as far as it is known at this line: closed without its own tag, nested too deep, or cut
+  by the text limit. The range itself stays exact. Elements dropped at an XML loss end where the loss was,
+  `truncated`, and no tree follows for them.
+- An element without text in the line (`<exit dir=north/>`, the exits, which MMapper writes itself) is not listed. The
+  list is absent when it would be empty. No other field changed, so a client that does not know `xml` reads on.
+
+`XmlElementTracker` notes the position when a tag is consumed; nothing is found by searching for words. The parser
+tells it the length of the line so far (`setLinePosition`) and takes the ranges once per chunk (`takeSpans`).
+A host that never calls `setLinePosition` records nothing and pays nothing. `XmlSpans.h` moves ranges through what
+is taken out of a line (escape sequences, a spared room description, a glued pager or prompt, the trim).
+`LineInput::xml` takes ranges in `plain`; `LineFate::xml` gives them in `cleaned`, where `LineMark` and
+`FiredAction::spans` count too; `innermostXmlSpan` names the element around a range. No rule asks for an element yet.
+
+Cost per line: none without markup but an empty list. With it, one entry per element, one pass over the
+line's escape sequences where it has any, and a binary search per position. No tree is copied.
+Measured without the JSON (release build, desktop, 2026-12-27): 16 ns more on a plain line, 0.1 us on a tell, 0.9 us on
+a coloured blow with two inner elements, 0.8 ms on a made-up line of 2,000 coloured elements.

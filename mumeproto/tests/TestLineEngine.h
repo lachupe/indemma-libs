@@ -42,5 +42,7 @@ private Q_SLOTS:
     static void givenRecognitionTest();
     static void wantedPartsTest();
     static void kindIdSyntaxTest();
+    static void xmlRangesTest();
+    static void xmlRangesThroughCleaningTest();
     static void performanceTest();
 };

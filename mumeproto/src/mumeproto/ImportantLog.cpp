@@ -118,7 +118,8 @@ void ImportantLog::receiveFacts(const LineFacts &facts)
                                                  facts.tags.names(),
                                                  QStringLiteral("other"),
                                                  QString{},
-                                                 facts.watch));
+                                                 facts.watch,
+                                                 facts.xml));
         return;
     }
     LogLine line;
@@ -144,7 +145,9 @@ void ImportantLog::receiveFacts(const LineFacts &facts)
                                              route,
                                              facts.tags.names(),
                                              line.about,
-                                             ruleId));
+                                             ruleId,
+                                             QString{},
+                                             facts.xml));
 }
 
 void ImportantLog::receivePrompt()

@@ -394,6 +394,37 @@ void TestFrontend::terminalFilterTest()
     QCOMPARE(payloadOf(*frontend_messages::makeTerminalOutput(shared, on))["text"].toString(),
              QStringLiteral("A Cave: Exits: north.\n"));
 
+    shared.text = QStringLiteral("\x1b[32mA Cave\x1b[0m: Dark and damp. Exits: north.\n");
+    shared.roomDescription.front() = TerminalSpan{17, 15};
+    XmlSpan name;
+    name.element = 1;
+    name.name = "name";
+    name.start = 5;
+    name.end = 11;
+    XmlSpan description = name;
+    description.element = 2;
+    description.name = "description";
+    description.start = 17;
+    description.end = 32;
+    XmlSpan exits = name;
+    exits.element = 3;
+    exits.name = "exits";
+    exits.start = 32;
+    exits.end = 45;
+    exits.open = true;
+    shared.xml = {name, description, exits};
+    const auto places = [&shared](const frontend_messages::TerminalFilter &filter) {
+        return payloadOf(*frontend_messages::makeTerminalOutput(shared, filter))["xml"].toArray();
+    };
+    QCOMPARE(places(on).size(), 2);
+    QCOMPARE(places(on).at(0)["end"].toInt(), 6);
+    QCOMPARE(places(on).at(1)["tag"].toString(), QStringLiteral("exits"));
+    QCOMPARE(places(on).at(1)["start"].toInt(), 8);
+    QCOMPARE(places(on).at(1)["end"].toInt(), 21);
+    QCOMPARE(places(off).size(), 3);
+    QCOMPARE(places(off).at(2)["start"].toInt(), 23);
+    QVERIFY(places(off).at(2)["open"].toBool());
+
     // A line of `stat`'s reply (Indemma FEAT.679): gone for a frontend that set the key `stat`,
     // whole for one that did not, the room's filter or not.
     TerminalOutput statLine;

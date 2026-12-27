@@ -6,7 +6,9 @@
 #include "mumeproto/LogRules.h"
 #include "mumeproto/PowwowPattern.h"
 #include "mumetext/LineTags.h"
+#include "mumetext/XmlSpans.h"
 
+#include <array>
 #include <optional>
 #include <unordered_map>
 #include <vector>
@@ -59,6 +61,7 @@ struct NODISCARD LineInput final
     std::optional<LineGiven> given;
     bool wantFate = true;
     bool wantActions = true;
+    std::vector<XmlSpan> xml;
 };
 
 struct NODISCARD LineMark final
@@ -84,6 +87,7 @@ struct NODISCARD FiredAction final
 {
     QString id;
     PowwowCaptures captures;
+    std::array<PowwowSpan, 10> spans;
 };
 
 struct NODISCARD LineFate final
@@ -98,6 +102,7 @@ struct NODISCARD LineFate final
     std::vector<FiredAction> actions;
     std::vector<FateDecision> decisions;
     std::vector<FateDecision> matched;
+    std::vector<XmlSpan> xml;
 
     NODISCARD bool gagged() const { return level == 0; }
     NODISCARD const FateDecision *decisionOf(const QString &field) const;

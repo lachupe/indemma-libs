@@ -148,31 +148,52 @@ std::optional<PowwowCaptures> PowwowPattern::captures(const QString &line,
     return out;
 }
 
-QString cleanLine(const QString &plain)
+QString cleanLine(const QString &plain, std::vector<XmlSpan> *const xml)
 {
     QString line = plain;
     mumetext::text::foldTypographyInPlace(line);
+    const bool placed = xml != nullptr && !xml->empty();
+    if (placed) {
+        RemovedRanges returns;
+        for (qsizetype at = line.indexOf(QLatin1Char('\r')); at >= 0;
+             at = line.indexOf(QLatin1Char('\r'), at + 1)) {
+            returns.remove(at, 1);
+        }
+        returns.applyTo(*xml);
+    }
     line.remove(QLatin1Char('\r'));
+    qsizetype skipped = 0;
+    if (placed) {
+        while (skipped < line.size() && line[skipped].isSpace()) {
+            ++skipped;
+        }
+    }
     line = line.trimmed();
-    if (line.isEmpty()) {
+    const auto finish = [&]() {
+        if (placed) {
+            clipXmlSpans(*xml, skipped, line.size());
+        }
         return line;
+    };
+    if (line.isEmpty()) {
+        return finish();
     }
     const QChar first = line[0];
     if (first != QLatin1Char('*') && first != QLatin1Char('o') && first != QLatin1Char('!')
         && first != QLatin1Char(')')) {
-        return line;
+        return finish();
     }
     QRegularExpressionMatch found = promptPattern().match(line);
     while (found.hasMatch() && found.capturedEnd() < line.size()) {
-        line = line.mid(found.capturedEnd());
-        int skip = 0;
-        while (skip < line.size() && line[skip].isSpace()) {
-            ++skip;
+        qsizetype cut = found.capturedEnd();
+        while (cut < line.size() && line[cut].isSpace()) {
+            ++cut;
         }
-        line = line.mid(skip);
+        skipped += cut;
+        line = line.mid(cut);
         found = promptPattern().match(line);
     }
-    return line;
+    return finish();
 }
 
 } // namespace mumeproto

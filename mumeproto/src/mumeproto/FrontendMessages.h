@@ -323,6 +323,7 @@ NODISCARD std::optional<GmcpMessage> makeTerminalOutput(const TerminalOutput &ou
 /// The text is exactly what a telnet client would have received, ANSI escapes included
 /// and telnet framing excluded. A chunk is not necessarily a whole line: when goAhead is
 /// true the chunk ends at a telnet GO-AHEAD and is a prompt rather than a finished line.
+NODISCARD GmcpMessage makeTerminalOutput(const TerminalOutput &out);
 NODISCARD GmcpMessage makeTerminalOutput(SendToUserSourceEnum source,
                                          const QString &text,
                                          bool goAhead);
@@ -532,7 +533,8 @@ NODISCARD GmcpMessage makeLogLine(int64_t seq,
                                   const QStringList &tags,
                                   const QString &about,
                                   const QString &ruleId,
-                                  const QString &watch = QString{});
+                                  const QString &watch = QString{},
+                                  const std::vector<XmlSpan> &xml = {});
 
 /// MMapper.Log.Rules -- the rules as they stand: `version`, `file` (the user's rule file; GUI only),
 /// `user` (the user's rules in full), `disabled` (default rules switched off), `defaults` (how

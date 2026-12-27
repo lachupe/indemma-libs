@@ -33,6 +33,10 @@ NODISCARD QJsonObject toJson(const XmlElement &element)
     obj["category"] = mmqt::toQStringUtf8(to_string_view(toXmlCategory(element.tag)));
     obj["text"] = element.text;
 
+    if (element.id > 0) {
+        obj["id"] = static_cast<qint64>(element.id);
+    }
+
     if (!element.attributes.empty()) {
         QJsonObject attributes;
         for (const auto &attribute : element.attributes) {

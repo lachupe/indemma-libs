@@ -127,7 +127,8 @@ LineFate LineEngine::evaluate(const QString &plain, const QString &ansi) const
 LineFate LineEngine::run(const LineInput &input, const bool count) const
 {
     LineFate fate;
-    fate.cleaned = cleanLine(input.plain);
+    fate.xml = input.xml;
+    fate.cleaned = cleanLine(input.plain, &fate.xml);
 
     FateDecision shippedDecision;
     shippedDecision.field = FIELD_LEVEL;
@@ -233,7 +234,7 @@ LineFate LineEngine::run(const LineInput &input, const bool count) const
             }
             fate.matched.push_back(matchedRow);
             hit(rule);
-            fate.actions.push_back(FiredAction{spec.id, *found});
+            fate.actions.push_back(FiredAction{spec.id, *found, spans});
             break;
         }
         case FateRuleKindEnum::LEVEL: {

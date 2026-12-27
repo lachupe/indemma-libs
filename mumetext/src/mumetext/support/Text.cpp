@@ -7,11 +7,16 @@
 
 namespace mumetext::text {
 
-QString &removeAnsiMarksInPlace(QString &str)
+const QRegularExpression &ansiMarks()
 {
     static const QRegularExpression ansi(
         R"(\x1B\[[0-9;:]*[A-Za-z]|\x1B\][^\x07\x1B]*(?:\x07|\x1B\\))");
-    str.remove(ansi);
+    return ansi;
+}
+
+QString &removeAnsiMarksInPlace(QString &str)
+{
+    str.remove(ansiMarks());
     return str;
 }
 

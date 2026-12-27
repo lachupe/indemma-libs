@@ -5,6 +5,7 @@
 #include "CombatLines.h"
 #include "LineReader.h"
 #include "XmlElement.h"
+#include "XmlSpans.h"
 #include "support/macros.h"
 
 #include <cstdint>
@@ -134,6 +135,7 @@ struct NODISCARD LineFacts final
     /// The place of its bytes in what MUME sent, over all lines of a joined message; -1 unknown.
     int64_t from = -1;
     int64_t to = -1;
+    std::vector<XmlSpan> xml;
 };
 
 /// Communication kinds, from MUME's elements (`<tell>`, `<narrate>`, ...). A `<tell>` to the

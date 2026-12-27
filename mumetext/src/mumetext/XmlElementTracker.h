@@ -3,9 +3,11 @@
 // Copyright (C) 2026 The MMapper Authors
 
 #include "XmlElement.h"
+#include "XmlSpans.h"
 #include "support/macros.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 #include <QString>
@@ -55,6 +57,12 @@ private:
     /// their closing tags can be swallowed too and the stack stays in step.
     size_t m_suppressed = 0;
     ChunkSpeech m_speech;
+    static constexpr const size_t NO_SPAN = static_cast<size_t>(-1);
+    std::vector<XmlSpan> m_spans;
+    std::vector<size_t> m_openSpans;
+    qsizetype m_lineAt = 0;
+    bool m_recordsSpans = false;
+    int64_t m_lastId = 0;
 
 public:
     /// Feeds one tag: what stood between < and >, with the angle brackets removed. Handles
@@ -68,11 +76,14 @@ public:
     /// inside another are not returned separately; they are inside their parent.
     NODISCARD std::vector<XmlElement> take();
 
-    void discardOpen()
+    void setLinePosition(qsizetype at)
     {
-        m_open.clear();
-        m_suppressed = 0;
+        m_lineAt = at;
+        m_recordsSpans = true;
     }
+    NODISCARD std::vector<XmlSpan> takeSpans();
+
+    void discardOpen();
 
     void reset();
 
@@ -98,4 +109,6 @@ private:
     void openElement(const QString &tagBody, const QString &name);
     void closeElement(const QString &name);
     void popTop(bool implicit);
+    void openSpan(bool continued, const XmlElement &element, int64_t parent);
+    void closeSpan(bool truncated);
 };
