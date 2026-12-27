@@ -1449,6 +1449,107 @@ void TestCommandRunner::quietFailuresTest()
     QCOMPARE(released.quiet, (QStringList{"begin", "end"}));
 }
 
+void TestCommandRunner::markedInfoTest()
+{
+    const char *request = R"({"id":"sheet","text":"info","sheet":true})";
+    Whole game;
+    game.requestQuiet(request);
+    game.flush();
+    QCOMPARE(game.sent.size(), 1);
+    const QString command = game.sent.first();
+    QVERIFY(command.size() <= CommandRunner::MAX_ARGUMENT_CHARS);
+    const QString token = command.section(QLatin1Char(' '), 1, 1).chopped(1);
+    QVERIFY(!token.isEmpty());
+    QCOMPARE(command,
+             QStringLiteral("info ") + token
+                 + QStringLiteral(
+                     "[ %c | %K | %P | %O | %D | %k | %A | %y | %z | %Z | %e | %E | %j | %J ]")
+                 + token);
+    const QString start = token
+                          + QStringLiteral("[ GoblinTown | warlord (19) | 1,234 | -12 | 42 |");
+    const QString end = QStringLiteral("45 | 66 | 22 | xxx | 200 | 0 | 0 | 91 | 105 ]") + token;
+    const QString spoof = start + QLatin1Char(' ') + end + QLatin1Char('\n');
+    game.chunk(false, spoof, QuietTrafficEnum::OTHER);
+    game.lines({"A bell rings."});
+    game.chunk(false, start + QLatin1Char('\n'));
+    game.chunk(false, end + QLatin1Char('\n'));
+    game.other("A pony leaves.");
+    game.prompt();
+    QVERIFY(!game.replies.empty());
+    QCOMPARE(game.status(), QStringLiteral("done"));
+    QVERIFY(game.last()["complete"].toBool());
+    QVERIFY(game.replyLines().isEmpty());
+    QCOMPARE(game.last()["text"].toString(), QStringLiteral("info"));
+    QVERIFY(!game.states.empty());
+    QCOMPARE(game.states.back()["text"].toString(), QStringLiteral("info"));
+    QCOMPARE(game.states.back()["state"].toString(), QStringLiteral("done"));
+    QVERIFY(game.states.back()["answer"].toArray().isEmpty());
+    const auto sheet = game.last()["sheet"].toObject();
+    QCOMPARE(sheet["citizen"].toString(), QStringLiteral("GoblinTown"));
+    QCOMPARE(sheet["warFame"].toString(), QStringLiteral("warlord (19)"));
+    QCOMPARE(sheet["playedHours"].toInt(), 1234);
+    QCOMPARE(sheet["ob"].toInt(), -12);
+    QCOMPARE(sheet["db"].toInt(), 42);
+    QCOMPARE(sheet["pb"].toInt(), 45);
+    QCOMPARE(sheet["armour"].toInt(), 66);
+    QCOMPARE(sheet["wimpy"].toInt(), 22);
+    QVERIFY(!sheet.contains("hp"));
+    QCOMPARE(sheet["maxhp"].toInt(), 200);
+    QCOMPARE(sheet["mana"].toInt(-1), 0);
+    QCOMPARE(sheet["maxmana"].toInt(-1), 0);
+    QCOMPARE(sheet["mp"].toInt(), 91);
+    QCOMPARE(sheet["maxmp"].toInt(), 105);
+    QCOMPARE(game.shown,
+             (QStringList{spoof, "A bell rings.\n", "A pony leaves.\n", "o W C Mana:Hot>"}));
+
+    for (const QString &invalid : {QStringLiteral("wrong count"),
+                                   QStringLiteral("interrupted"),
+                                   QStringLiteral("truncated"),
+                                   QStringLiteral("bad number")}) {
+        Whole miss;
+        miss.requestQuiet(request);
+        miss.flush();
+        QCOMPARE(miss.sent.size(), 1);
+        const auto next = miss.sent.front().section(QLatin1Char(' '), 1, 1).chopped(1);
+        QVERIFY(next != token);
+        miss.chunk(false, spoof);
+        QString first = start;
+        first.replace(token, next);
+        if (invalid == QStringLiteral("bad number")) {
+            first.replace(QStringLiteral("-12"), QStringLiteral("bad"));
+        }
+        miss.chunk(false, first + QLatin1Char('\n'));
+        if (invalid == QStringLiteral("interrupted")) {
+            miss.other("A stranger speaks.");
+        }
+        if (invalid != QStringLiteral("truncated")) {
+            QString last = end;
+            if (invalid == QStringLiteral("wrong count")) {
+                last.remove(QStringLiteral("45 |"));
+            }
+            miss.chunk(false, last.replace(token, next) + QLatin1Char('\n'));
+        }
+        miss.prompt();
+        QVERIFY(!miss.replies.empty());
+        QCOMPARE(miss.status(), QStringLiteral("failed"));
+        QVERIFY(!miss.last().contains("sheet"));
+        QVERIFY(miss.shown.contains(spoof));
+        QVERIFY(miss.shown.contains(first + QLatin1Char('\n')));
+        if (invalid == QStringLiteral("interrupted")) {
+            QVERIFY(miss.shown.contains(QStringLiteral("A stranger speaks.\n")));
+        }
+    }
+
+    Mume fight;
+    fight.observer.observeSentToUserGmcp(
+        GmcpMessage::fromRawBytes(QByteArray{R"(Char.Vitals {"opponent":"orc"})"}));
+    fight.requestQuiet(request);
+    QCOMPARE(fight.reason(), QStringLiteral("fight"));
+    fight.requestQuiet(R"({"id":"x","text":"equipment","sheet":true})");
+    QCOMPARE(fight.reason(), QStringLiteral("invalid arguments"));
+    QVERIFY(fight.sent.isEmpty());
+}
+
 void TestCommandRunner::quietWholeTest()
 {
     // The readers and the runner together, as in MMapper: a short `prac`. Nothing of it

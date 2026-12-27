@@ -36,6 +36,7 @@ private Q_SLOTS:
     static void quietPagerTest();
     static void quietOverlapTest();
     static void quietFailuresTest();
+    static void markedInfoTest();
     static void quietWholeTest();
     void quietSpamTest_data();
     void quietSpamTest();

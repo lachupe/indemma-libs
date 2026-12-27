@@ -6,6 +6,7 @@
 #include "global/parserutils.h"
 #include "mumeproto/gameobserver.h"
 #include "mumetext/LineReader.h"
+#include "mumetext/MarkedInfo.h"
 
 #include <algorithm>
 #include <chrono>
@@ -149,7 +150,9 @@ GmcpMessage makeCommandState(const ListedCommand &command, const int64_t nowMs)
     const CommandRequest &request = command.request;
     QJsonObject obj;
     obj["id"] = request.id;
-    obj["text"] = request.text;
+    const bool marked = request.sender == QStringLiteral("read")
+                        && !marked_info::tokenOf(request.text).isEmpty();
+    obj["text"] = marked ? QStringLiteral("info") : request.text;
     obj["sender"] = request.sender;
     obj["source"] = request.source;
     obj["costs"] = command.traits.costs;
@@ -158,7 +161,7 @@ GmcpMessage makeCommandState(const ListedCommand &command, const int64_t nowMs)
     obj["mayHaveHappened"] = command.state == S::SENT || command.state == S::DONE
                              || command.state == S::UNCLEAR;
     obj["ground"] = groundName(command.ground);
-    obj["answer"] = QJsonArray::fromStringList(command.answer);
+    obj["answer"] = marked ? QJsonArray{} : QJsonArray::fromStringList(command.answer);
     if (command.answerCut) {
         obj["answerCut"] = true;
     }

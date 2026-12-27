@@ -306,6 +306,56 @@ void logTest()
           "40 hit points after another's 400 are no loss");
 }
 
+void markedInfoTest()
+{
+    Session game;
+    const auto request = [&game]() {
+        std::ignore = game.request("Core.Supports.Add", R"(["MMapper.Input 1"])");
+        game.enter("Tester", LIT);
+        for (int i = 0; i < 15; ++i) {
+            game.feed("");
+        }
+        game.seen.clear();
+        const auto cmd = game.request("MMapper.Input.Quiet",
+                                      R"({"id":"marked","text":"info","sheet":true})");
+        const auto start = cmd.find("info I");
+        const auto end = cmd.find('[');
+        if (start == std::string::npos || end == std::string::npos || end <= start + 5) {
+            check(false, "marked sheet was sent");
+            return std::string{};
+        }
+        const auto token = cmd.substr(start + 5, end - start - 5);
+        return token
+               + "[ Bree | known (5) | 301 | \x1b[32m51\x1b[0m | 29 | 15 | 22 |\r\n"
+                 "8 | 99 | 105 | 24 | 50 | 91 | 120 ]"
+               + token + "\r\n";
+    };
+    const auto old = request();
+    if (old.empty()) {
+        return;
+    }
+    game.feed(old.substr(0, 5));
+    game.lose();
+    game.connect();
+    const auto reply = request();
+    if (reply.empty()) {
+        return;
+    }
+    game.feed(old);
+    game.feed("<say>A stranger says 'wait'.</say>\r\n");
+    game.feed(reply.substr(0, 3));
+    game.feed(reply.substr(3, reply.size() - 9));
+    game.feed(reply.substr(reply.size() - 6) + "A bell rings.\r\n" + PROMPT);
+    check(game.seen.has("MMapper.Input.Reply", R"("sheet":{)")
+              && game.seen.has("MMapper.Input.Reply", R"("ob":51)"),
+          "split marked reply reaches the frontend as typed fields");
+    check(game.seen.has("MMapper.Terminal.Output", old.substr(0, 11))
+              && !game.seen.has("MMapper.Terminal.Output", reply.substr(0, 11))
+              && game.seen.has("MMapper.Terminal.Output", "A bell rings.")
+              && game.seen.has("MMapper.Terminal.Output", "A stranger"),
+          "late and unrelated lines remain visible around a hidden sheet");
+}
+
 void markupTest()
 {
     Session link;
@@ -775,6 +825,7 @@ int main()
     echoTest();
     positionTest();
     logTest();
+    markedInfoTest();
     markupTest();
     rentOfferTest();
     originTest();

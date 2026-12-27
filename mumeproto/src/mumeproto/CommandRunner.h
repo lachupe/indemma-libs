@@ -62,6 +62,7 @@ struct NODISCARD QuietReplyState final
     QStringList lines;
     bool paged = false;
     bool complete = false;
+    QJsonObject sheet;
 };
 
 NODISCARD GmcpMessage makeQuietReply(const QuietReplyState &state);

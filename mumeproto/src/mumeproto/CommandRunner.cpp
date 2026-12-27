@@ -6,6 +6,7 @@
 #include "mumeproto/FrontendSubscriptions.h"
 #include "mumeproto/TradeMessages.h"
 #include "mumeproto/gameobserver.h"
+#include "mumetext/MarkedInfo.h"
 
 #include <algorithm>
 #include <cmath>
@@ -209,6 +210,9 @@ GmcpMessage makeQuietReply(const QuietReplyState &state)
     obj["lines"] = QJsonArray::fromStringList(state.lines);
     obj["paged"] = state.paged;
     obj["complete"] = state.complete;
+    if (state.complete && !state.sheet.isEmpty()) {
+        obj["sheet"] = state.sheet;
+    }
     const QByteArray json = QJsonDocument{obj}.toJson(QJsonDocument::Compact);
     return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_INPUT_REPLY, GmcpJson{QString::fromUtf8(json)}};
 }
@@ -526,6 +530,11 @@ void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &cont
         }
         return value.toBool();
     };
+    const auto sheet = boolOption(payload, "sheet");
+    if (!sheet.has_value() || (*sheet && text != QStringLiteral("info"))
+        || !marked_info::tokenOf(text).isEmpty()) {
+        return refuse("invalid arguments");
+    }
     const auto isAutoOpt = boolOption(payload, "auto");
     const auto holdOpt = boolOption(payload, "hold");
     const QJsonValue sourceValue = payload.value("source");
@@ -533,7 +542,7 @@ void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &cont
         || (!sourceValue.isUndefined() && !sourceValue.isNull() && !sourceValue.isString())) {
         return refuse("invalid arguments");
     }
-    const bool isAuto = *isAutoOpt;
+    const bool isAuto = *sheet || *isAutoOpt;
     const bool hold = *holdOpt;
     const QString source = sourceValue.isString()
                                ? sourceValue.toString().left(CommandList::MAX_ID_CHARS)
@@ -543,14 +552,17 @@ void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &cont
         return refuse("fight");
     }
 
-    if (quiet() && !m_op->internal && m_op->state.action == text) {
+    const auto sameRead = [&](const QString &wire) {
+        return *sheet ? !marked_info::tokenOf(wire).isEmpty() : wire == text;
+    };
+    if (quiet() && !m_op->internal && sameRead(m_op->state.action)) {
         return refuse("already queued");
     }
 
     const auto existing = std::find_if(m_queuedReads.begin(),
                                        m_queuedReads.end(),
-                                       [&text](const QueuedRead &read) {
-                                           return !read.internal && read.text == text;
+                                       [&sameRead](const QueuedRead &read) {
+                                           return !read.internal && sameRead(read.text);
                                        });
     if (existing != m_queuedReads.end()) {
         existing->isAuto = existing->isAuto && isAuto;
@@ -569,14 +581,15 @@ void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &cont
         tryStartQueuedRead();
     }
 
+    const QString wire = *sheet ? marked_info::command() : text;
     if (canStartQuiet(isAuto)) {
         Operation op;
         op.kind = KindEnum::QUIET;
         op.state.id = refused.id;
-        op.state.action = text;
+        op.state.action = wire;
         op.state.step = 1;
         op.source = source;
-        op.commands << text;
+        op.commands << wire;
         op.serial = ++m_serial;
         m_op.emplace(std::move(op));
         updateQueuedReasons();
@@ -595,7 +608,7 @@ void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &cont
 
     QueuedRead read;
     read.id = refused.id;
-    read.text = text;
+    read.text = wire;
     read.source = source;
     read.serial = ++m_serial;
     read.isAuto = isAuto;
@@ -786,8 +799,24 @@ void CommandRunner::finish(const TradeStatusEnum status,
         }
         reply.paged = op.pages > 0;
         reply.complete = status == TradeStatusEnum::DONE && !op.truncated;
+        const QString token = marked_info::tokenOf(reply.text);
+        if (!token.isEmpty()) {
+            reply.text = QStringLiteral("info");
+            if (reply.complete) {
+                reply.sheet = marked_info::parse(token,
+                                                 reply.lines.join(QLatin1Char(' ')).trimmed());
+                if (reply.sheet.isEmpty()) {
+                    reply.complete = false;
+                    reply.status = TradeStatusEnum::FAILED;
+                    reply.reason = QStringLiteral("invalid marked info");
+                }
+            }
+        }
         if (!reply.lines.isEmpty()) {
             m_publish(makeQuietHidden(reply));
+        }
+        if (!token.isEmpty()) {
+            reply.lines.clear();
         }
         if (op.internal) {
             evaluateCheckRead(op, status);
@@ -951,7 +980,8 @@ void CommandRunner::onCommandChanged(const ListedCommand &command)
             }
             QuietReplyState reply;
             reply.id = dropped.id;
-            reply.text = dropped.text;
+            reply.text = marked_info::tokenOf(dropped.text).isEmpty() ? dropped.text
+                                                                      : QStringLiteral("info");
             reply.status = TradeStatusEnum::STOPPED;
             reply.reason = command.reason;
             m_publish(makeQuietReply(reply));

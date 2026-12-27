@@ -3,6 +3,8 @@
 
 #include "QuietCapture.h"
 
+#include "MarkedInfo.h"
+
 #include <algorithm>
 #include <array>
 #include <tuple>
@@ -74,7 +76,8 @@ NODISCARD KnownCommand knownCommand(const QString &line)
             return {};
         }
         if (hasArguments && known.answer == A::INFO
-            && (command.args.startsWith(QStringLiteral("MMXP "))
+            && (!marked_info::tokenOf(text).isEmpty()
+                || command.args.startsWith(QStringLiteral("MMXP "))
                 || command.args.startsWith(QStringLiteral("MMAB ")))) {
             return {true, A::FORMAT};
         }
@@ -216,6 +219,7 @@ void QuietCapture::receiveCommand(const QuietCommandEnum what, const QString &li
         reset();
         m_open = true;
         m_command = line;
+        m_sheetToken = marked_info::tokenOf(line);
         m_reader = QuietAnswerReader{line};
         break;
     case QuietCommandEnum::FOREIGN:
@@ -235,6 +239,7 @@ void QuietCapture::reset()
     m_foreign = false;
     m_pagerPercent.reset();
     m_command.clear();
+    m_sheetToken.clear();
     m_reader = QuietAnswerReader{};
     startBlock();
     for (Held &held : m_held) {
@@ -260,10 +265,15 @@ void QuietCapture::hold(const QString &plain, const QuietTrafficEnum traffic, Re
         held.kind = blank                                 ? HeldEnum::BLANK
                     : traffic == QuietTrafficEnum::UNSURE ? HeldEnum::UNSURE
                                                           : HeldEnum::TEXT;
-        held.answer = m_reader.receiveLine(plain);
+        if (m_sheetToken.isEmpty()) {
+            held.answer = m_reader.receiveLine(plain);
+        }
         if (!m_leadingBlank.has_value()) {
             m_leadingBlank = blank;
         }
+    }
+    if (!m_sheetToken.isEmpty()) {
+        readMarkedLine(plain, held);
     }
     const HeldEnum kind = held.kind;
     m_held.push_back(std::move(held));
@@ -277,6 +287,33 @@ void QuietCapture::hold(const QString &plain, const QuietTrafficEnum traffic, Re
     });
     if (nothingToJudge) {
         releaseHeld();
+    }
+}
+
+void QuietCapture::readMarkedLine(const QString &plain, Held &held)
+{
+    if (held.kind != HeldEnum::TEXT) {
+        m_sheetStart.reset();
+        return;
+    }
+    const QString line = plain.trimmed();
+    if (!m_sheetSeen && line.startsWith(m_sheetToken + QLatin1Char('['))) {
+        m_sheetStart = m_held.size();
+        m_sheetSeen = true;
+    }
+    if (!m_sheetStart.has_value()) {
+        return;
+    }
+    if (m_held.size() - *m_sheetStart >= 32) {
+        m_sheetStart.reset();
+        return;
+    }
+    if (marked_info::append(m_sheetToken, m_sheetAnswer, line)) {
+        for (size_t i = *m_sheetStart; i < m_held.size(); ++i) {
+            m_held[i].answer = true;
+        }
+        held.answer = true;
+        m_sheetStart.reset();
     }
 }
 
@@ -333,6 +370,9 @@ void QuietCapture::judgeBlanks()
 void QuietCapture::startBlock()
 {
     m_leadingBlank.reset();
+    m_sheetAnswer.clear();
+    m_sheetStart.reset();
+    m_sheetSeen = false;
 }
 
 void QuietCapture::releaseHeld()
@@ -378,7 +418,7 @@ QuietCapture::Verdict QuietCapture::receivePrompt()
     judgeText(false);
     judgeBlanks();
     m_replied = m_replied || hasAnswer();
-    verdict.ended = m_replied || (m_foreign && inTurn());
+    verdict.ended = m_replied || m_sheetSeen || (m_foreign && inTurn());
     const bool replied = m_replied;
     bool shown = m_shown;
     for (const Held &held : m_held) {

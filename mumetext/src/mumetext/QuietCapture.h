@@ -96,6 +96,10 @@ private:
     std::optional<int> m_pagerPercent;
     QString m_command;
     QuietAnswerReader m_reader;
+    QString m_sheetToken;
+    QString m_sheetAnswer;
+    std::optional<size_t> m_sheetStart;
+    bool m_sheetSeen = false;
     std::vector<Held> m_held;
 
 public:
@@ -108,6 +112,7 @@ public:
     void reset();
 
 private:
+    void readMarkedLine(const QString &plain, Held &held);
     void judgeText(bool repeatedPager);
     void judgeBlanks();
     NODISCARD bool hasAnswer() const;

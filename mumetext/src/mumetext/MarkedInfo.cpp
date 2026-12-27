@@ -1,0 +1,116 @@
+#include "MarkedInfo.h"
+
+#include <array>
+
+#include <QRandomGenerator>
+#include <QRegularExpression>
+
+namespace {
+struct Field final
+{
+    const char *name;
+    char code;
+};
+constexpr std::array<Field, 14> fields{{{"citizen", 'c'},
+                                        {"warFame", 'K'},
+                                        {"playedHours", 'P'},
+                                        {"ob", 'O'},
+                                        {"db", 'D'},
+                                        {"pb", 'k'},
+                                        {"armour", 'A'},
+                                        {"wimpy", 'y'},
+                                        {"hp", 'z'},
+                                        {"maxhp", 'Z'},
+                                        {"mana", 'e'},
+                                        {"maxmana", 'E'},
+                                        {"mp", 'j'},
+                                        {"maxmp", 'J'}}};
+
+QString format(const QString &token)
+{
+    QStringList codes;
+    for (const Field &field : fields) {
+        codes << (QLatin1Char('%') + QString(QLatin1Char(field.code)));
+    }
+    return QStringLiteral("info ") + token + QStringLiteral("[ ")
+           + codes.join(QStringLiteral(" | ")) + QStringLiteral(" ]") + token;
+}
+}
+
+QString marked_info::command()
+{
+    const auto id = QRandomGenerator::system()->generate64() & 0xffffffffffULL;
+    return format(QStringLiteral("I%1").arg(id, 10, 16, QLatin1Char('0')));
+}
+
+QString marked_info::tokenOf(const QString &command)
+{
+    if (!command.startsWith(QStringLiteral("info I"))) {
+        return {};
+    }
+    const QString token = command.mid(5, 11);
+    return command == format(token) ? token : QString{};
+}
+
+bool marked_info::append(const QString &token, QString &answer, const QString &plain)
+{
+    const QString line = plain.trimmed();
+    if (answer.isEmpty() && !line.startsWith(token + QLatin1Char('['))) {
+        return false;
+    }
+    if (line.isEmpty() || answer.size() + line.size() > 1024) {
+        answer.clear();
+        return false;
+    }
+    if (!answer.isEmpty()) {
+        answer += QLatin1Char(' ');
+    }
+    answer += line;
+    return line.endsWith(QLatin1Char(']') + token) && !parse(token, answer).isEmpty();
+}
+
+QJsonObject marked_info::parse(const QString &token, const QString &answer)
+{
+    const QString start = token + QLatin1Char('[');
+    const QString end = QLatin1Char(']') + token;
+    if (token.isEmpty() || !answer.startsWith(start) || !answer.endsWith(end)) {
+        return {};
+    }
+    const auto parts = answer.mid(start.size(), answer.size() - start.size() - end.size())
+                           .split(QLatin1Char('|'));
+    if (parts.size() != static_cast<qsizetype>(fields.size())) {
+        return {};
+    }
+    QJsonObject obj;
+    for (size_t i = 0; i < fields.size(); ++i) {
+        const auto &field = fields[i];
+        QString value = parts.at(static_cast<qsizetype>(i)).trimmed();
+        if (value.isEmpty() || value == QStringLiteral("xxx") || value == QStringLiteral("?")) {
+            continue;
+        }
+        const QString key = QString::fromLatin1(field.name);
+        if (field.code == 'c' || field.code == 'K') {
+            static const QRegularExpression names{
+                QStringLiteral(R"(^[\p{L}][\p{L} ,'.-]*(?: \(-?\d[\d,]*\))?$)")};
+            if (!names.match(value).hasMatch()) {
+                return {};
+            }
+            obj.insert(key, value);
+            continue;
+        }
+        if (field.code == 'P') {
+            static const QRegularExpression hours{QStringLiteral(R"(^(?:\d{1,3}(?:,\d{3})+|\d+)$)")};
+            if (!hours.match(value).hasMatch()) {
+                return {};
+            }
+            value.remove(QLatin1Char(','));
+        }
+        bool ok = false;
+        const int number = value.toInt(&ok);
+        if (!ok) {
+            return {};
+        }
+        obj.insert(key, number);
+    }
+    return obj;
+}

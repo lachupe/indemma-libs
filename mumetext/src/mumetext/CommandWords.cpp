@@ -6,6 +6,7 @@
 #include "CombatLines.h"
 #include "LineReader.h"
 #include "LineText.h"
+#include "MarkedInfo.h"
 #include "QuietCapture.h"
 
 #include <algorithm>
@@ -220,6 +221,18 @@ NODISCARD AnswerFit fitKeeperReply(const AnswerBlock &block, const ShopDealKindE
 
 NODISCARD AnswerFit fitRead(const QString &command, const AnswerBlock &block)
 {
+    const QString token = marked_info::tokenOf(command);
+    if (!token.isEmpty()) {
+        QString answer;
+        for (const auto &line : block.lines) {
+            if (line.mark != MudLineMarkEnum::PLAIN) {
+                answer.clear();
+            } else if (marked_info::append(token, answer, line.text)) {
+                return done();
+            }
+        }
+        return {};
+    }
     QuietAnswerReader reader{command};
     auto pager = block.pagers.begin();
     bool claimed = false;
