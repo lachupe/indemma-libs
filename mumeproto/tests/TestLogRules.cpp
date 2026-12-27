@@ -985,9 +985,32 @@ void TestLogRules::narrateJoinedTest()
     QCOMPARE(record.tags.names(),
              (QStringList{QStringLiteral("comm"), QStringLiteral("comm.narrate")}));
     QCOMPARE(record.names, QStringList{QStringLiteral("Kili")});
-    QVERIFY(record.text.contains(QLatin1Char('\n')));
+    QCOMPARE(record.text,
+             QStringLiteral(
+                 "Kili narrates 'the orcs are at the ford, come quickly and bring rope'\n"));
 
-    // A group tell.
+    for (const int width : {20, 40, 60}) {
+        Tagging wrapped;
+        QString rest = QStringLiteral("Gandalf says 'The wise have long suspected that he is one "
+                                      "of the Nazgul, but my heart fears something darker.'");
+        const QString whole = rest;
+        while (rest.size() > width) {
+            const qsizetype cut = rest.lastIndexOf(QLatin1Char(' '), width);
+            wrapped.chunk(false,
+                          rest.left(cut) + QStringLiteral("\x1b[0m\r\n"),
+                          false,
+                          false,
+                          {},
+                          true);
+            rest = rest.mid(cut + 1);
+        }
+        wrapped.chunk(false, rest + QStringLiteral("\r\n"), false, false, {}, false);
+        QCOMPARE(wrapped.records.size(), size_t{1});
+        QString shown = wrapped.records.front().text;
+        shown.remove(QStringLiteral("\x1b[0m"));
+        QCOMPARE(shown, whole + QStringLiteral("\r\n"));
+    }
+
     XmlElement gtell;
     gtell.tag = XmlTagEnum::TELL;
     gtell.text = QStringLiteral("Kili tells the group 'heal'");
