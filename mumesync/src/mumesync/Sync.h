@@ -173,8 +173,8 @@ private:
     bool sameTerrain(RoomIndex room, const Observation &seen) const;
     std::vector<Candidate> next(const Observation &seen, bool doubtful) const;
     std::vector<Candidate> search(const Observation &seen) const;
-    /// Ends the doubt if `seen` has evidence that tells `room` from the room `before` it.
-    void settle(RoomIndex room, RoomIndex before, const Observation &seen);
+    /// Ends the doubt if `seen` has evidence that tells every room `found` from every room before it.
+    void settle(const std::vector<Candidate> &found, const Observation &seen);
     /// Of `found`, the rooms that may bear an id the map lacks.
     std::vector<Candidate> unnumbered(std::vector<Candidate> found, const Observation &seen) const;
     void decide(std::vector<Candidate> found, const Observation &seen);

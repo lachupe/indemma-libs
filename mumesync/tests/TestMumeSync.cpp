@@ -410,6 +410,63 @@ void testALookDoesNotSettleAFarRoom()
           "a step that leads where the map says does");
 }
 
+void testDoubtEndsForEveryRoomOrNone()
+{
+    for (const bool swapped : {false, true}) {
+        VectorMap map;
+        const RoomIndex a = addRoom(map, "Square", "city", 1);
+        const RoomIndex p = addRoom(map, "Hall", "cavern", 2);
+        const RoomIndex q = addRoom(map, "Hall", "cavern", 3);
+        link(map, a, Dir::North, swapped ? q : p, false);
+        link(map, a, Dir::North, swapped ? p : q, false);
+        const RoomIndex x = addRoom(map, "Hall", "cavern", 4);
+        const RoomIndex y = addRoom(map, "Hall", "cavern", 5);
+        link(map, p, Dir::East, x, false);
+        link(map, q, Dir::East, y, false);
+        link(map, x, Dir::South, addRoom(map, "Yard", "city", 50), false);
+        link(map, y, Dir::South, addRoom(map, "Yard", "city", std::nullopt), false);
+        const RoomIndex end = addRoom(map, "Pit", "cavern", 6);
+        link(map, y, Dir::North, end, false);
+        map.rooms[y].exits[ix(Dir::North)].hidden = true;
+        Sync sync{map};
+        sync.onRoom(lit(map, a, Move::None));
+        Observation contradicted = dim(map, p, Move::North);
+        contradicted.exits[ix(Dir::Up)].shown = true;
+        check(sync.onRoom(contradicted).how == How::Guess && sync.result().candidates.size() == 2,
+              "two followed over a contradiction: a guess");
+        Observation seen = dim(map, x, Move::East);
+        seen.exits[ix(Dir::South)].to = 50;
+        check(sync.onRoom(seen).candidates.size() == 2, "the id behind an exit tells one of the two");
+        check(sync.onRoom(dark(map, end, Move::North)).how == How::Guess && sync.result().room == end,
+              swapped ? "the other, left alone in the dark, stays in doubt (second target first)"
+                      : "the other, left alone in the dark, stays in doubt (first target first)");
+    }
+}
+
+void testDoubtComparesWithEveryRoomBefore()
+{
+    VectorMap map;
+    const RoomIndex a = addRoom(map, "Square", "city", 1);
+    const RoomIndex p = addRoom(map, "Hall", "cavern", 2);
+    const RoomIndex q = addRoom(map, "Hall", "cavern", 3);
+    link(map, a, Dir::North, p, false);
+    link(map, a, Dir::North, q, false);
+    const RoomIndex cave = addRoom(map, "Cave", "cavern", 4);
+    const RoomIndex glade = addRoom(map, "Glade", "cavern", 5);
+    const RoomIndex next = addRoom(map, "Glade", "cavern", 6);
+    link(map, p, Dir::East, cave, false);
+    link(map, q, Dir::East, glade, false);
+    link(map, glade, Dir::East, next, false);
+    Sync sync{map};
+    sync.onRoom(lit(map, a, Move::None));
+    Observation contradicted = dim(map, p, Move::North);
+    contradicted.exits[ix(Dir::Up)].shown = true;
+    sync.onRoom(contradicted);
+    check(sync.onRoom(dark(map, glade, Move::East)).candidates.size() == 2, "the dark keeps both in doubt");
+    check(sync.onRoom(dim(map, next, Move::East)).how == How::Guess && sync.result().room == next,
+          "the name of a room it may have come from settles nothing");
+}
+
 void testDarkWalk()
 {
     VectorMap map;
@@ -684,6 +741,8 @@ int main()
     testNumberTheMapLacks();
     testNewNumberAndOtherTerrain();
     testALookDoesNotSettleAFarRoom();
+    testDoubtEndsForEveryRoomOrNone();
+    testDoubtComparesWithEveryRoomBefore();
     testDimWalk();
     testDimEvidenceFilters();
     testFullDisplayWithoutIdDoubtsNumbered();

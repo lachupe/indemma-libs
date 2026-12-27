@@ -282,17 +282,28 @@ void Sync::decide(std::vector<Candidate> found, const Observation &seen)
     m_result.candidates = m_possible;
 }
 
-void Sync::settle(const RoomIndex room, const RoomIndex before, const Observation &seen)
+void Sync::settle(const std::vector<Candidate> &found, const Observation &seen)
 {
     if (m_doubt == Doubt::None) {
         return;
     }
-    const Fit f = fit(room, seen, 0);
-    const bool settled = seen.move == Move::None
-                             // A look at a room found far off only repeats the words that found it.
-                             ? m_doubt == Doubt::Contradicted && f.proof
-                             : f.exitId || (f.description && m_descriptions[room] != m_descriptions[before])
-                                   || (visibleName(seen) && m_names[room] != m_names[before]);
+    const bool looked = seen.move == Move::None;
+    if (looked && m_doubt == Doubt::FarOff) {
+        // A look at a room found far off only repeats the words that found it.
+        return;
+    }
+    const bool named = visibleName(seen).has_value();
+    // Any of `found` may be the one left later, and any room before may be where it came from.
+    const bool settled = std::all_of(found.begin(), found.end(), [&](const Candidate &c) {
+        const Fit f = fit(c.room, seen, 0);
+        if (looked || f.exitId) {
+            return f.proof;
+        }
+        return std::all_of(m_possible.begin(), m_possible.end(), [&](const Candidate &before) {
+            return (f.description && m_descriptions[c.room] != m_descriptions[before.room])
+                   || (named && m_names[c.room] != m_names[before.room]);
+        });
+    });
     if (settled) {
         m_doubt = Doubt::None;
     }
@@ -325,7 +336,7 @@ const Result &Sync::onRoom(const Observation &seen)
             found = unnumbered(next(seen, false), seen);
         }
         if (!found.empty()) {
-            settle(found.front().room, m_possible.front().room, seen);
+            settle(found, seen);
         } else {
             // Not where the step led: a guess. At a login or after a teleport no step speaks against it.
             if (seen.move == Move::Unknown) {
@@ -347,7 +358,7 @@ const Result &Sync::onRoom(const Observation &seen)
         found = next(seen, false);
     }
     if (!found.empty()) {
-        settle(found.front().room, m_possible.front().room, seen);
+        settle(found, seen);
         decide(std::move(found), seen);
         return m_result;
     }
