@@ -96,9 +96,8 @@ std::vector<XmlElement> XmlElementTracker::take()
 
 void XmlElementTracker::reset()
 {
-    m_open.clear();
+    discardOpen();
     m_completed.clear();
-    m_suppressed = 0;
     m_speech = {};
 }
 

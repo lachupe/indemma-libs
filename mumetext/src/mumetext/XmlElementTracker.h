@@ -68,8 +68,12 @@ public:
     /// inside another are not returned separately; they are inside their parent.
     NODISCARD std::vector<XmlElement> take();
 
-    /// Drops everything, open and completed alike. For a new session, or when XML mode goes
-    /// away and whatever was open will never be closed.
+    void discardOpen()
+    {
+        m_open.clear();
+        m_suppressed = 0;
+    }
+
     void reset();
 
     NODISCARD ChunkSpeech takeSpeech();
