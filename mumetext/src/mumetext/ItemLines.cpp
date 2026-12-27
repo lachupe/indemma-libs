@@ -3,6 +3,7 @@
 
 #include "ItemLines.h"
 
+#include "CombatLines.h"
 #include "ContainerLines.h"
 #include "LineText.h"
 #include "support/Text.h"
@@ -907,6 +908,20 @@ std::vector<ItemCommandObservation> ItemCommandTracker::finish(const bool prompt
     return result;
 }
 
+NODISCARD static bool breaksIntoLook(const QString &action, const QString &text)
+{
+    if (action != QStringLiteral("look") && action != QStringLiteral("examine")) {
+        return false;
+    }
+    const std::optional<CombatEvent> event = parseCombatLine(text);
+    if (!event.has_value() || event->kind == CombatKindEnum::REFUSED) {
+        return false;
+    }
+    const bool state = event->kind == CombatKindEnum::CONDITION
+                       || event->kind == CombatKindEnum::AFFECT;
+    return !state || event->actor == QStringLiteral("you");
+}
+
 void ItemCommandTracker::receiveLine(const QString &line)
 {
     if (m_pending.empty()) {
@@ -969,7 +984,7 @@ void ItemCommandTracker::receiveLine(const QString &line)
         }
         return;
     }
-    if (turnPending != nullptr) {
+    if (turnPending != nullptr && !breaksIntoLook(turnPending->observation.action, text)) {
         appendText(turnPending->observation);
     }
 }

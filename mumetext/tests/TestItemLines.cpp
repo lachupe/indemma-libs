@@ -860,6 +860,28 @@ void TestItemLines::commandObservationTest()
     commands.pop();
 }
 
+void TestItemLines::lookBesideOwnStateTest()
+{
+    const auto textOf = [](const char *const command, const QStringList &lines) {
+        ItemCommandTracker tracker;
+        FakeCommandList commands;
+        commands.attach(tracker);
+        std::ignore = tracker.accept(commands.add(command));
+        for (const QString &line : lines) {
+            tracker.receiveLine(line);
+        }
+        return tracker.finish(true).front().text;
+    };
+    const QStringList tick{QStringLiteral("You are hungry."), QStringLiteral("You are thirsty.")};
+    const QString path = QStringLiteral("A narrow path winds up the hill.");
+    const QString healthy = QStringLiteral("An orc is in excellent condition.");
+
+    QCOMPARE(textOf("look south", tick), QStringList{});
+    QCOMPARE(textOf("look south", tick + QStringList{path}), QStringList{path});
+    QCOMPARE(textOf("examine orc", QStringList{path, healthy} + tick), (QStringList{path, healthy}));
+    QCOMPARE(textOf("drink water", tick), tick);
+}
+
 void TestItemLines::queryAndTimeoutTest()
 {
     for (const QString &verb : {QStringLiteral("eat"),
