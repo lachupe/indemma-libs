@@ -413,9 +413,13 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
     const bool isRealPrompt = chunk.kind == MudChunkKindEnum::PROMPT;
     m_chunkIsPager = chunk.kind == MudChunkKindEnum::PAGER;
     LineFacts facts;
+    const auto openTags = m_xmlTracker.openTags();
+    const bool commOpen = std::any_of(openTags.begin(), openTags.end(), [](const XmlTagEnum tag) {
+        return toXmlCategory(tag) == XmlCategoryEnum::COMMUNICATION;
+    });
     const bool wantsFacts = !m_lineToUser.isEmpty() && !chunk.hidden
                             && chunk.kind != MudChunkKindEnum::TWIDDLER
-                            && !chunk.plain.trimmed().isEmpty();
+                            && (commOpen || !chunk.plain.trimmed().isEmpty());
     if (chunk.kind == MudChunkKindEnum::PROMPT) {
         facts.tags.insert(LineTagEnum::PROMPT);
     } else if (chunk.kind == MudChunkKindEnum::PAGER) {
@@ -820,16 +824,12 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
     }
     // The Log's record of the chunk, now that every reader has read it; a message of
     // communication MUME wraps over several lines is held until its element closes.
-    bool commOpen = false;
     if (wantsFacts) {
         tagElements(facts, elements);
         facts.text = m_lineToUser;
         facts.plain = chunk.plain.trimmed();
         facts.from = data.from;
         facts.to = data.to;
-        for (const XmlTagEnum tag : m_xmlTracker.openTags()) {
-            commOpen = commOpen || toXmlCategory(tag) == XmlCategoryEnum::COMMUNICATION;
-        }
         if (!chunk.held) {
             for (const LineFacts &record : m_lineTagger.finish(std::move(facts), commOpen)) {
                 observeFacts(record);

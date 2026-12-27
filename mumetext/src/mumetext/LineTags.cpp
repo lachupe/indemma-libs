@@ -266,7 +266,10 @@ std::vector<LineFacts> LineTagger::finish(LineFacts facts, const bool commOpen)
     }
     if (m_pending.has_value()) {
         LineFacts &held = *m_pending;
-        held.text += QLatin1Char('\n') + facts.text;
+        if (!held.text.endsWith(QLatin1Char('\n'))) {
+            held.text += QLatin1Char('\n');
+        }
+        held.text += facts.text;
         if (!facts.plain.isEmpty()) {
             held.plain = held.plain.isEmpty() ? facts.plain
                                               : held.plain + QLatin1Char(' ') + facts.plain;

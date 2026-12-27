@@ -41,6 +41,7 @@ private Q_SLOTS:
     static void shopAcrossPagerTest();
     static void statBlockTest();
     static void narrateJoinedTest();
+    static void wrappedRowsTest();
     static void quietHiddenTest();
     static void examineEquipmentTest();
 };
