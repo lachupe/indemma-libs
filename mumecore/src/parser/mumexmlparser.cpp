@@ -64,6 +64,17 @@ void appendCodepoint(QString &qs, char32_t c)
     }
 }
 
+NODISCARD XmlElement watchedTree(const QString &label, XmlElement element)
+{
+    XmlElement tree;
+    tree.name = "watch";
+    tree.attributes.emplace_back("label", mmqt::toStdStringUtf8(label));
+    tree.text = element.text;
+    tree.truncated = element.truncated;
+    tree.children.emplace_back(std::move(element));
+    return tree;
+}
+
 NODISCARD LineFacts placedFacts(LineFacts facts)
 {
     facts.from = mud_origin::current().from;
@@ -176,7 +187,7 @@ void MumeXmlParser::receiveSent(const QString &text)
 void MumeXmlParser::resetReaders(const ResetReason reason)
 {
     if (reason == ResetReason::XML_LOST) {
-        m_xmlTracker.reset();
+        m_xmlTracker.discardOpen();
     } else if (reason == ResetReason::CONNECTED || reason == ResetReason::DISCONNECTED) {
         forgetMarkup();
         forgetRoom();
@@ -189,6 +200,7 @@ void MumeXmlParser::resetReaders(const ResetReason reason)
 void MumeXmlParser::forgetMarkup()
 {
     m_xmlTracker.reset();
+    m_watchedElement.clear();
     m_xmlMode = XmlModeEnum::NONE;
     m_lineFlags.clear();
     m_readingTag = false;
@@ -258,6 +270,16 @@ void MumeXmlParser::observeFacts(const LineFacts &facts)
 {
     const mud_origin::Scope scope{mud_origin::placed(facts.from, facts.to)};
     m_observer.observeLineFacts(facts);
+}
+
+void MumeXmlParser::publishXml(const std::vector<XmlElement> &elements,
+                               const int64_t firstElementFrom)
+{
+    for (const XmlElement &xml : elements) {
+        const auto from = &xml == &elements.front() ? firstElementFrom : mud_origin::current().from;
+        const mud_origin::Scope scope{mud_origin::placed(from, mud_origin::current().to)};
+        m_observer.observeSentToUserXml(xml);
+    }
 }
 
 void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
@@ -357,23 +379,47 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
     if (!elementWasOpen || closesEarlier) {
         m_elementFrom = data.from;
     }
-    if (!isGoAhead && !m_lineToUser.isEmpty() && (!spoken || speech.begins)) {
-        if (const auto remote = m_watchRoom.receiveLine(chunkText)) {
-            m_observer.observeMudLine(MudLine{chunkText, MudLineMarkEnum::OTHER});
-            m_chunkFrame.hold(chunkText,
-                              QuietTrafficEnum::OTHER,
-                              mud_origin::kept([this,
-                                                text = m_lineToUser,
-                                                isGoAhead,
-                                                facts = placedFacts(
-                                                    remoteLineFacts(*remote, m_lineToUser))](bool) {
-                                  sendToUser(SendToUserSourceEnum::FromMud, text, isGoAhead);
-                                  for (const LineFacts &record : m_lineTagger.finish(facts, false)) {
-                                      observeFacts(record);
-                                  }
-                              }));
-            return;
+    const QString earlierWatch = m_watchedElement;
+    std::optional<RemoteLine> remote;
+    if (!isGoAhead && !m_lineToUser.isEmpty()) {
+        if (!spoken || speech.begins) {
+            remote = m_watchRoom.receiveLine(chunkText);
         }
+    }
+    if (!m_xmlTracker.hasOpenElements()) {
+        m_watchedElement.clear();
+    } else if (!elementWasOpen || closesEarlier) {
+        m_watchedElement = remote ? remote->label : QString{};
+    }
+    if (closesEarlier && !earlierWatch.isEmpty()) {
+        elements.front() = watchedTree(earlierWatch, std::move(elements.front()));
+    }
+    if (remote) {
+        const size_t first = closesEarlier && !earlierWatch.isEmpty() ? 1 : 0;
+        for (size_t i = first; i < elements.size(); ++i) {
+            elements[i] = watchedTree(remote->label, std::move(elements[i]));
+        }
+    } else if (!isGoAhead && !earlierWatch.isEmpty()) {
+        remote = RemoteLine{earlierWatch, chunkText.trimmed()};
+    }
+    if (remote) {
+        m_observer.observeMudLine(MudLine{chunkText, MudLineMarkEnum::OTHER});
+        m_chunkFrame.hold(chunkText,
+                          QuietTrafficEnum::OTHER,
+                          mud_origin::kept([this,
+                                            text = m_lineToUser,
+                                            isGoAhead,
+                                            elements = std::move(elements),
+                                            firstElementFrom,
+                                            facts = placedFacts(
+                                                remoteLineFacts(*remote, m_lineToUser))](bool) {
+                              sendToUser(SendToUserSourceEnum::FromMud, text, isGoAhead);
+                              publishXml(elements, firstElementFrom);
+                              for (const LineFacts &record : m_lineTagger.finish(facts, false)) {
+                                  observeFacts(record);
+                              }
+                          }));
+        return;
     }
     // A room display is being read: its lines are nobody's reply.
     const bool inRoom = m_lineFlags.isRoom()
@@ -858,14 +904,7 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                                   }
                                   sendToUser(SendToUserSourceEnum::FromMud, text, isGoAhead);
                               }
-                              for (const XmlElement &xml : elements) {
-                                  const mud_origin::Scope scope{
-                                      mud_origin::placed(&xml == &elements.front()
-                                                             ? firstElementFrom
-                                                             : mud_origin::current().from,
-                                                         mud_origin::current().to)};
-                                  m_observer.observeSentToUserXml(xml);
-                              }
+                              publishXml(elements, firstElementFrom);
                               if (answer || !wantsFacts) {
                                   return;
                               }

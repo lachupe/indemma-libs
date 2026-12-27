@@ -1,14 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
-// The core library with no QCoreApplication and no event loop: a plain main() feeds it a
-// recorded MUME session (telnet negotiation with GMCP, Room.Info with an id, an XML room, a
-// prompt, a group tell; then a second connection, MCCP-compressed) on its own clock, and checks
-// the bytes to MUME and the packages for the frontend.
-//
-// This file includes the public header only (and zlib, to compress the second session).
-
 #include "../src/core/MumeCore.h"
+#include "mumetext/XmlElement.h"
 
 #include <algorithm>
 #include <chrono>
@@ -19,6 +13,10 @@
 #include <thread>
 #include <tuple>
 #include <vector>
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 
 #ifndef MMAPPER_NO_ZLIB
 #include <zlib.h>
@@ -419,7 +417,7 @@ struct Placed final
         core.sendFromFrontend("Core.Supports.Set",
                               R"(["Char 1","Comm 1","Room 1","MMapper.Terminal 1","MMapper.Log 1",)"
                               R"("MMapper.Xml 1","MMapper.Command 1","MMapper.Char 1",)"
-                              R"("MMapper.Session 1","MMapper.Input 1"])");
+                              R"("MMapper.Session 1","MMapper.Input 1","MMapper.Combat 1"])");
         core.keepFromMud(true);
         core.connected();
         take();
@@ -461,6 +459,101 @@ struct Placed final
         return "no package";
     }
 };
+
+void xmlCoverageTest()
+{
+#define XML_NAME(upper, name, category) name,
+    const char *names[] = {XFOREACH_XML_TAG(XML_NAME) "future_tag"};
+#undef XML_NAME
+    Placed placed;
+    placed.feed(bytes({IAC, WILL, GMCP}) + PROMPT);
+    for (const std::string name : names) {
+        placed.made.clear();
+        const std::string line = "<" + name
+                                 + " test=\"probe\">same <probe_child>same</probe_child></" + name
+                                 + ">\r\n";
+        const size_t split = line.size() / 2;
+        placed.feed(std::string_view(line).substr(0, split));
+        placed.feed(line.substr(split) + PROMPT);
+        int trees = 0;
+        for (const auto &pkg : placed.made) {
+            if (pkg.name != "MMapper.Xml.Element" || !contains(pkg.json, "probe_child")) {
+                continue;
+            }
+            ++trees;
+            const auto obj = QJsonDocument::fromJson(QByteArray::fromStdString(pkg.json)).object();
+            const auto children = obj["children"].toArray();
+            check(obj["tag"].toString().toStdString() == name
+                      && obj["attributes"].toObject()["test"] == QStringLiteral("probe")
+                      && obj["text"] == QStringLiteral("same same") && children.size() == 1
+                      && children.at(0)["tag"] == QStringLiteral("probe_child")
+                      && children.at(0)["text"] == QStringLiteral("same"),
+                  "nested XML survives as one tree for " + name);
+        }
+        check(trees == 1 && placed.bytesOf("MMapper.Xml.Element", "probe_child") == line,
+              "one XML origin across split input for " + name);
+    }
+
+    placed.made.clear();
+    placed.feed("<object>closed</object><em>orphan</xml>\r\n<object>next</object>\r\n" + PROMPT);
+    check(placed.bytesOf("MMapper.Xml.Element", "closed") != "no package"
+              && placed.bytesOf("MMapper.Xml.Element", "orphan") == "no package"
+              && placed.bytesOf("MMapper.Xml.Element", "next") == "<object>next</object>\r\n",
+          "XML loss drops unfinished elements and keeps completed and subsequent ones");
+
+    placed.made.clear();
+    const std::string remote = "[remote] <object>special probe</object>\r\n";
+    const std::string first = "[remote] <tell>wrapped\r\n";
+    const std::string last = "words</tell>\r\n";
+    placed.feed("You feel aware of this room.\r\n" + remote + first + last
+                + "<object>local probe</object>\r\n" + PROMPT);
+    int watched = 0;
+    for (const auto &pkg : placed.made) {
+        if (pkg.name != "MMapper.Xml.Element") {
+            continue;
+        }
+        const auto obj = QJsonDocument::fromJson(QByteArray::fromStdString(pkg.json)).object();
+        if (contains(pkg.json, "local probe")) {
+            check(obj["tag"] == QStringLiteral("object"), "a local object remains local");
+        } else if (contains(pkg.json, "special probe") || contains(pkg.json, "wrapped")) {
+            ++watched;
+            const auto tag = contains(pkg.json, "wrapped") ? QStringLiteral("tell")
+                                                           : QStringLiteral("object");
+            check(obj["tag"] == QStringLiteral("watch")
+                      && obj["category"] == QStringLiteral("unknown")
+                      && obj["attributes"].toObject()["label"] == QStringLiteral("remote")
+                      && obj["children"].toArray().at(0)["tag"] == tag,
+                  "remote XML appears only under its watch label");
+        }
+    }
+    check(watched == 2 && placed.bytesOf("MMapper.Xml.Element", "special probe") == remote
+              && placed.bytesOf("MMapper.Xml.Element", "wrapped") == first + last
+              && placed.bytesOf("MMapper.Xml.Element", "local probe")
+                     == "<object>local probe</object>\r\n",
+          "watched trees keep their own sources over wrapped speech and release the next line");
+
+    placed.made.clear();
+    const std::string watchedHeal = "[remote] <em>start\r\n*a Man* heals *an Elf*.\r\nend</em>\r\n";
+    const std::string watchedMove = "[remote] <em>start\r\nA pony has arrived from the east.\r\n"
+                                    "end</em><object>next local</object>\r\n";
+    placed.feed(watchedHeal + watchedMove + "<object>still local</object>\r\n" + PROMPT);
+    check(placed.bytesOf("MMapper.Xml.Element", "heals") == watchedHeal
+              && placed.bytesOf("MMapper.Xml.Element", "A pony") == watchedMove
+              && placed.bytesOf("MMapper.Combat.Event", "heal") == "no package"
+              && placed.bytesOf("MMapper.Xml.Element", R"("tag":"move_in")") == "no package",
+          "middle lines of watched markup produce no local combat or movement");
+    int locals = 0;
+    for (const auto &pkg : placed.made) {
+        if (pkg.name == "MMapper.Xml.Element" && contains(pkg.json, "local")
+            && !contains(pkg.json, R"("tag":"watch")")) {
+            ++locals;
+        }
+    }
+    check(locals == 2, "local markup resumes immediately after the watched closing tag");
+    placed.feed("*a Man* heals *an Elf*.\r\n" + PROMPT);
+    check(placed.bytesOf("MMapper.Combat.Event", "heal") != "no package",
+          "the same healing words outside a watch remain a local event");
+}
 
 void originTest()
 {
@@ -840,6 +933,7 @@ int main()
     markedInfoTest();
     markupTest();
     rentOfferTest();
+    xmlCoverageTest();
     originTest();
 
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
