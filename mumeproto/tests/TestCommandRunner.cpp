@@ -1463,15 +1463,16 @@ void TestCommandRunner::markedInfoTest()
     QCOMPARE(command,
              QStringLiteral("info ") + token
                  + QStringLiteral(
-                     "[ %c | %K | %P | %O | %D | %k | %A | %y | %z | %Z | %e | %E | %j | %J ]")
+                     "[ %c| %K| %P | %O | %D | %k | %A | %y | %z | %Z | %e | %E | %j | %J ]")
                  + token);
     const QString start = token
-                          + QStringLiteral("[ GoblinTown | warlord (19) | 1,234 | -12 | 42 |");
+                          + QStringLiteral("[ GoblinTown| warlord (19)| 1,234 | -12 | 42 |");
     const QString end = QStringLiteral("45 | 66 | 22 | xxx | 200 | 0 | 0 | 91 | 105 ]") + token;
     const QString spoof = start + QLatin1Char(' ') + end + QLatin1Char('\n');
     game.chunk(false, spoof, QuietTrafficEnum::OTHER);
     game.lines({"A bell rings."});
-    game.chunk(false, start + QLatin1Char('\n'));
+    game.chunk(false, start.section(QStringLiteral(" ("), 0, 0) + QLatin1Char('\n'));
+    game.chunk(false, start.mid(start.indexOf(QLatin1Char('('))) + QLatin1Char('\n'));
     game.chunk(false, end + QLatin1Char('\n'));
     game.other("A pony leaves.");
     game.prompt();
@@ -1538,6 +1539,33 @@ void TestCommandRunner::markedInfoTest()
         if (invalid == QStringLiteral("interrupted")) {
             QVERIFY(miss.shown.contains(QStringLiteral("A stranger speaks.\n")));
         }
+    }
+
+    for (const bool overflow : {false, true}) {
+        Whole mixed;
+        mixed.requestQuiet(request);
+        mixed.flush();
+        QCOMPARE(mixed.sent.size(), 1);
+        const auto fresh = mixed.sent.front().section(QLatin1Char(' '), 1, 1).chopped(1);
+        const QString first = fresh + QStringLiteral("[ Bree\n");
+        mixed.chunk(false, first);
+        if (overflow) {
+            mixed.chunk(false, QString(1025, QLatin1Char('x')) + QLatin1Char('\n'));
+        }
+        mixed.lines({"A bell rings."});
+        QString rest = spoof;
+        rest.replace(token, fresh);
+        if (!overflow) {
+            rest = rest.mid(rest.indexOf(QLatin1Char('|')));
+        }
+        mixed.chunk(false, rest);
+        mixed.prompt();
+        QVERIFY(!mixed.replies.empty());
+        QCOMPARE(mixed.status(), QStringLiteral("failed"));
+        QVERIFY(!mixed.last().contains("sheet"));
+        QVERIFY(mixed.shown.contains(first));
+        QVERIFY(mixed.shown.contains(QStringLiteral("A bell rings.\n")));
+        QVERIFY(mixed.shown.contains(rest));
     }
 
     Mume fight;

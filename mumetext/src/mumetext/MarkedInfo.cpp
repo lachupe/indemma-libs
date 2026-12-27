@@ -33,7 +33,8 @@ QString format(const QString &token)
         codes << (QLatin1Char('%') + QString(QLatin1Char(field.code)));
     }
     return QStringLiteral("info ") + token + QStringLiteral("[ ")
-           + codes.join(QStringLiteral(" | ")) + QStringLiteral(" ]") + token;
+           + codes.mid(0, 2).join(QStringLiteral("| ")) + QStringLiteral("| ")
+           + codes.mid(2).join(QStringLiteral(" | ")) + QStringLiteral(" ]") + token;
 }
 }
 
@@ -58,15 +59,26 @@ bool marked_info::append(const QString &token, QString &answer, const QString &p
     if (answer.isEmpty() && !line.startsWith(token + QLatin1Char('['))) {
         return false;
     }
-    if (line.isEmpty() || answer.size() + line.size() > 1024) {
+    const bool closing = line.endsWith(QLatin1Char(']') + token);
+    if (line.isEmpty() || answer.size() + line.size() + (answer.isEmpty() ? 0 : 1) > 1024) {
         answer.clear();
         return false;
     }
     if (!answer.isEmpty()) {
+        const auto separators = answer.count(QLatin1Char('|'));
+        const bool atField = answer.endsWith(QLatin1Char('|')) || answer.endsWith(QLatin1Char('['));
+        const bool atSeparator = line.startsWith(QLatin1Char('|'))
+                                 || line.startsWith(QLatin1Char(']'));
+        const bool points = separators == 1 && line.startsWith(QLatin1Char('('));
+        if ((!atField && !atSeparator && !points)
+            || (separators < 2 && !line.contains(QLatin1Char('|')) && !points)) {
+            answer.clear();
+            return false;
+        }
         answer += QLatin1Char(' ');
     }
     answer += line;
-    return line.endsWith(QLatin1Char(']') + token) && !parse(token, answer).isEmpty();
+    return closing && !parse(token, answer).isEmpty();
 }
 
 QJsonObject marked_info::parse(const QString &token, const QString &answer)
@@ -90,9 +102,10 @@ QJsonObject marked_info::parse(const QString &token, const QString &answer)
         }
         const QString key = QString::fromLatin1(field.name);
         if (field.code == 'c' || field.code == 'K') {
-            static const QRegularExpression names{
-                QStringLiteral(R"(^[\p{L}][\p{L} ,'.-]*(?: \(-?\d[\d,]*\))?$)")};
-            if (!names.match(value).hasMatch()) {
+            static const QRegularExpression citizen{QStringLiteral(R"(^[\p{L}][\p{L} ,'-]*$)")};
+            static const QRegularExpression fame{
+                QStringLiteral(R"(^[\p{L}][\p{L} '-]* \(-?\d[\d,]*\)$)")};
+            if (!(field.code == 'c' ? citizen : fame).match(value).hasMatch()) {
                 return {};
             }
             obj.insert(key, value);

@@ -314,6 +314,8 @@ void QuietCapture::readMarkedLine(const QString &plain, Held &held)
         }
         held.answer = true;
         m_sheetStart.reset();
+    } else if (m_sheetAnswer.isEmpty()) {
+        m_sheetStart.reset();
     }
 }
 

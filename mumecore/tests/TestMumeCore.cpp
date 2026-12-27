@@ -338,7 +338,7 @@ void markedInfoTest()
         }
         const auto token = cmd.substr(start + 5, end - start - 5);
         return token
-               + "[ Bree | known (5) | 301 | \x1b[32m51\x1b[0m | 29 | 15 | 22 |\r\n"
+               + "[ Bree| known (5)| 301 | \x1b[32m51\x1b[0m | 29 | 15 | 22 |\r\n"
                  "8 | 99 | 105 | 24 | 50 | 91 | 120 ]"
                + token + "\r\n";
     };
