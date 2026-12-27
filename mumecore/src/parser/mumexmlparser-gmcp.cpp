@@ -217,9 +217,9 @@ NODISCARD static RoomInfoExits getExits(const JsonObj &obj, const ServerRoomId r
 
         const JsonObj &exit = *optExit;
         const auto optTo = exit.getInt("id");
-        if (room != INVALID_SERVER_ROOMID && optTo) {
+        if (optTo) {
             const JsonInt &to = *optTo;
-            if (verbose_debugging) {
+            if (verbose_debugging && room != INVALID_SERVER_ROOMID) {
                 qInfo().noquote() << "EXIT from" << room.asUint32() << dir << "to"
                                   << asServerId(to).asUint32();
             }

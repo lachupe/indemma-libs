@@ -128,10 +128,13 @@ void testDimEvidenceFilters()
     sync.onRoom(lit(map, a, Move::None));
     Observation extraExit = dim(map, b, Move::North);
     extraExit.exits[ix(Dir::West)].shown = true;
-    check(sync.onRoom(extraExit).how == How::Searching, "dim: an exit the map lacks filters");
+    check(sync.onRoom(extraExit).how == How::Guess && sync.result().room == b,
+          "dim: an exit the map lacks makes the followed room a guess");
+    check(sync.onRoom(dark(map, b, Move::None)).how == How::Guess, "the dark takes no doubt away");
+    check(sync.onRoom(dim(map, b, Move::None)).how == How::Tracked, "a room that agrees does");
 }
 
-void testFullDisplayWithoutIdRejectsNumbered()
+void testFullDisplayWithoutIdDoubtsNumbered()
 {
     VectorMap map;
     const RoomIndex a = addRoom(map, "Square", "city", 1, "A wide square.");
@@ -141,7 +144,147 @@ void testFullDisplayWithoutIdRejectsNumbered()
     sync.onRoom(lit(map, a, Move::None));
     Observation full = lit(map, b, Move::North);
     full.serverId.reset();
-    check(sync.onRoom(full).how == How::Searching, "full display without an id is not a numbered room");
+    check(sync.onRoom(full).how == How::Guess && sync.result().room == b,
+          "followed, a full display without an id: a guess");
+    sync.reset();
+    check(sync.onRoom(full).how == How::Searching, "searched, it is not a numbered room");
+}
+
+void testTerrainNeverTakesAFewOut()
+{
+    VectorMap map;
+    const RoomIndex a = addRoom(map, "Road", "road", 1);
+    const RoomIndex b = addRoom(map, "Narrow Path", "road", 2);
+    link(map, a, Dir::East, b);
+    Sync sync{map};
+    sync.onRoom(lit(map, a, Move::None));
+    Observation field = dim(map, b, Move::East);
+    field.terrain = "field";
+    check(sync.onRoom(field).how == How::Tracked && sync.result().room == b,
+          "a followed room of another terrain: tracked");
+    sync.reset();
+    check(sync.onRoom(field).room == b, "a searched room of another terrain: found");
+}
+
+void testTerrainNarrowsTooMany()
+{
+    VectorMap map;
+    for (int i = 0; i < 60; ++i) {
+        addRoom(map, "Forest", "forest", std::nullopt);
+    }
+    const RoomIndex wet = addRoom(map, "Forest", "shallow", std::nullopt);
+    Sync sync{map};
+    Observation seen;
+    seen.name = "Forest";
+    seen.terrain = "shallow";
+    seen.move = Move::Unknown;
+    check(sync.onRoom(seen).how == How::Tracked && sync.result().room == wet,
+          "61 alike: the terrain leaves one");
+    seen.terrain = "hills";
+    check(sync.onRoom(seen).how == How::Searching, "a terrain none has leaves too many");
+}
+
+void testIdTheMapLacks()
+{
+    VectorMap map;
+    const RoomIndex a = addRoom(map, "Gate", "city", 1, "A gate.");
+    const RoomIndex hall = addRoom(map, "Hall", "inside", std::nullopt, "A long hall.");
+    const RoomIndex shop = addRoom(map, "Shop", "inside", 3, "A small shop.");
+    link(map, a, Dir::North, hall);
+    link(map, hall, Dir::North, shop);
+    Sync sync{map};
+    sync.onRoom(lit(map, a, Move::None));
+    Observation seen = lit(map, hall, Move::North);
+    seen.serverId = 900;
+    check(sync.onRoom(seen).how == How::Tracked && sync.result().room == hall,
+          "a new id in a room without a number: tracked");
+    Observation other = lit(map, shop, Move::North);
+    other.serverId = 901;
+    check(sync.onRoom(other).how == How::Searching, "never a room with another number");
+    seen.move = Move::Unknown;
+    check(sync.onRoom(seen).room == hall, "found by its description too");
+    sync.onRoom(lit(map, a, Move::None));
+    seen.move = Move::North;
+    seen.name = "Cellar";
+    check(sync.onRoom(seen).how == How::Searching, "another name: not that room");
+}
+
+void testExitIdsFindTheRoom()
+{
+    VectorMap map;
+    const RoomIndex a = addRoom(map, "Road", "road", 1);
+    const RoomIndex b = addRoom(map, "Road", "road", 2);
+    const RoomIndex c = addRoom(map, "Road", "road", 3);
+    link(map, a, Dir::East, b);
+    link(map, b, Dir::East, c);
+    addRoom(map, "Road", "road", 4);
+    Sync sync{map};
+    Observation seen = dim(map, b, Move::Unknown);
+    seen.name = "A Name MUME Changed";
+    seen.exits[ix(Dir::West)].to = 1;
+    check(sync.onRoom(seen).how == How::Searching, "a contradicted name is not searched past");
+    seen.name.reset();
+    check(sync.onRoom(seen).how == How::Tracked && sync.result().room == b,
+          "the id behind an exit finds the room without a name");
+}
+
+void testDoubtInAMaze()
+{
+    VectorMap map;
+    const RoomIndex a = addRoom(map, "Square", "city", 1);
+    const RoomIndex m1 = addRoom(map, "Maze", "forest", 2);
+    const RoomIndex m2 = addRoom(map, "Maze", "forest", 3);
+    const RoomIndex end = addRoom(map, "Glade", "forest", 4);
+    link(map, a, Dir::North, m1, false);
+    link(map, m1, Dir::East, m2, false);
+    link(map, m2, Dir::East, end, false);
+    const RoomIndex t1 = addRoom(map, "Maze", "forest", 5);
+    const RoomIndex t2 = addRoom(map, "Maze", "forest", 6);
+    const RoomIndex other = addRoom(map, "Maze", "forest", 7);
+    for (const RoomIndex t : {t1, other}) {
+        link(map, t, Dir::East, t2, false);
+        map.rooms[t].exits[ix(Dir::Up)].exists = true;
+    }
+    Sync sync{map};
+    sync.onRoom(lit(map, a, Move::None));
+    const Result &r = sync.onRoom(dim(map, t1, Move::North));
+    check(r.how == How::Guess && r.room == m1 && r.candidates.size() == 3,
+          "led elsewhere than mapped: a guess that keeps the rooms that fit");
+    check(sync.onRoom(dim(map, m2, Move::East)).how == How::Guess, "the same name again settles nothing");
+    check(sync.onRoom(dim(map, end, Move::East)).how == How::Tracked && sync.result().room == end,
+          "another name does");
+}
+
+void testNewIdFarOff()
+{
+    VectorMap map;
+    const RoomIndex a = addRoom(map, "Gate", "city", 1, "A gate.");
+    const RoomIndex bare = addRoom(map, "Tunnel", "cavern", std::nullopt);
+    const RoomIndex told = addRoom(map, "Shaft", "cavern", std::nullopt, "A deep shaft.");
+    Sync sync{map};
+    sync.onRoom(lit(map, a, Move::None));
+    Observation seen = lit(map, bare, Move::North);
+    seen.serverId = 900;
+    seen.description = "A new tunnel.";
+    check(sync.onRoom(seen).how == How::Searching, "a new id far off: the name alone is not enough");
+    seen = lit(map, told, Move::North);
+    seen.serverId = 901;
+    check(sync.onRoom(seen).how == How::Guess && sync.result().room == told,
+          "with its description: a guess");
+}
+
+void testChangedDescription()
+{
+    VectorMap map;
+    const RoomIndex a = addRoom(map, "Gate", "city", 1, "A gate.");
+    const RoomIndex hall = addRoom(map, "Hall", "inside", std::nullopt, "A long hall with pillars.");
+    link(map, a, Dir::North, hall);
+    Sync sync{map};
+    sync.onRoom(lit(map, a, Move::None));
+    Observation seen = lit(map, hall, Move::North);
+    seen.description = "Rubble fills what was once a feasting place.";
+    check(sync.onRoom(seen).how == How::Guess && sync.result().room == hall,
+          "followed into a room MUME described anew: a guess");
 }
 
 void testServerId()
@@ -155,6 +298,173 @@ void testServerId()
     unknown.serverId = 999;
     check(sync.onRoom(unknown).how == How::Searching, "an id the map lacks: searching, no guess");
     check(sync.result().room == NO_ROOM, "and no room");
+}
+
+void testNumberTheMapLacks()
+{
+    const char *words = "A dimly lit cave of hard grey stone, a coat of arms above the hearth.";
+    const auto numbered = [](Observation o, const ServerId id) {
+        o.serverId = id;
+        return o;
+    };
+    VectorMap map;
+    const RoomIndex tunnel = addRoom(map, "An Excavation", "city", 1, "Coarse walls.");
+    const RoomIndex home = addRoom(map, "Home of the Grey", "indoors", std::nullopt, words);
+    link(map, tunnel, Dir::North, home);
+    Sync sync{map};
+    sync.onRoom(lit(map, tunnel, Move::None));
+    const Observation entered = numbered(lit(map, home, Move::North), 999);
+    check(sync.onRoom(entered).how == How::Tracked && sync.result().room == home,
+          "a number the map lacks: the room without a number that fits is tracked");
+    check(sync.onRoom(numbered(lit(map, home, Move::None), 999)).room == home, "a look keeps it");
+    check(sync.onRoom(lit(map, tunnel, Move::South)).how == How::Confirmed, "the way back confirms");
+    check(sync.onRoom(entered).room == home, "and in again");
+    sync.reset();
+    check(sync.onRoom(numbered(lit(map, home, Move::Unknown), 999)).room == home,
+          "a login or teleport there finds it by its words");
+
+    sync.onRoom(lit(map, tunnel, Move::None));
+    Observation otherWords = entered;
+    otherWords.description = "A wide green meadow under an open sky, far from any mountain.";
+    check(sync.onRoom(otherWords).how == How::Searching && sync.result().room == NO_ROOM,
+          "other words: searching, never the room near by");
+    sync.onRoom(lit(map, tunnel, Move::None));
+    Observation noWords = entered;
+    noWords.description.reset();
+    check(sync.onRoom(noWords).how == How::Searching, "a name alone does not place a number the map lacks");
+
+    VectorMap bare = map;
+    bare.rooms[home].description.clear();
+    Sync bareSync{bare};
+    bareSync.onRoom(lit(bare, tunnel, Move::None));
+    check(bareSync.onRoom(entered).how == How::Searching, "nor does a mapped room without words");
+
+    VectorMap taken = map;
+    taken.rooms[home].serverId = 5;
+    Sync takenSync{taken};
+    takenSync.onRoom(lit(taken, tunnel, Move::None));
+    check(takenSync.onRoom(entered).how == How::Searching, "a room with another number is not it");
+
+    VectorMap twins = map;
+    const RoomIndex twin = addRoom(twins, "Home of the Grey", "indoors", std::nullopt, words);
+    const RoomIndex landing = addRoom(twins, "A Landing", "city", 2, "Smooth walls.");
+    link(twins, landing, Dir::North, twin);
+    Sync twinSync{twins};
+    twinSync.onRoom(lit(twins, landing, Move::None));
+    check(twinSync.onRoom(entered).how == How::Tracked && twinSync.result().room == twin,
+          "of two alike, the one the step leads to");
+    twinSync.reset();
+    check(twinSync.onRoom(numbered(lit(twins, home, Move::Unknown), 999)).how == How::Guess,
+          "of two alike with no step to tell them: a guess, said so");
+}
+
+void testNewNumberAndOtherTerrain()
+{
+    const char *words = "A dimly lit cave of hard grey stone.";
+    VectorMap map;
+    const RoomIndex fork = addRoom(map, "Fork", "road", 1, "The road forks.");
+    const RoomIndex bare = addRoom(map, "Cave", "cavern", std::nullopt);
+    const RoomIndex told = addRoom(map, "Cave", "cavern", std::nullopt, words);
+    link(map, fork, Dir::North, bare, false);
+    link(map, fork, Dir::North, told, false);
+    Observation seen = lit(map, told, Move::North);
+    seen.serverId = 900;
+    seen.terrain = "indoors";
+    Sync sync{map};
+    sync.onRoom(lit(map, fork, Move::None));
+    check(sync.onRoom(seen).how == How::Tracked && sync.result().room == told,
+          "a new id and another terrain: the room the step leads to whose words agree");
+    sync.reset();
+    seen.move = Move::Unknown;
+    check(sync.onRoom(seen).how == How::Tracked && sync.result().room == told,
+          "the same with no step: its words place it");
+    sync.reset();
+    seen.move = Move::None;
+    check(sync.onRoom(seen).how == How::Tracked && sync.result().room == told, "and at a login");
+}
+
+void testALookDoesNotSettleAFarRoom()
+{
+    VectorMap map;
+    const RoomIndex a = addRoom(map, "Gate", "city", 1, "A gate.");
+    const RoomIndex far = addRoom(map, "Shaft", "cavern", std::nullopt, "A deep shaft.");
+    const RoomIndex below = addRoom(map, "Pit", "cavern", std::nullopt, "A pit.");
+    link(map, far, Dir::Down, below);
+    Sync sync{map};
+    sync.onRoom(lit(map, a, Move::None));
+    Observation seen = lit(map, far, Move::North);
+    seen.serverId = 900;
+    check(sync.onRoom(seen).how == How::Guess && sync.result().room == far, "found against the step: a guess");
+    seen.move = Move::None;
+    check(sync.onRoom(seen).how == How::Guess, "the same words again settle nothing");
+    check(sync.onRoom(dim(map, far, Move::None)).how == How::Guess, "nor does its name alone");
+    sync.onRoom(lit(map, a, Move::None));
+    Observation brief = seen;
+    brief.move = Move::North;
+    brief.description.reset();
+    check(sync.onRoom(brief).how == How::Searching, "a step without words finds nothing");
+    check(sync.onRoom(seen).how == How::Guess, "and the look that shows them is still against the step");
+    Observation next = lit(map, below, Move::Down);
+    next.serverId = 901;
+    check(sync.onRoom(next).how == How::Tracked && sync.result().room == below,
+          "a step that leads where the map says does");
+}
+
+void testDoubtEndsForEveryRoomOrNone()
+{
+    for (const bool swapped : {false, true}) {
+        VectorMap map;
+        const RoomIndex a = addRoom(map, "Square", "city", 1);
+        const RoomIndex p = addRoom(map, "Hall", "cavern", 2);
+        const RoomIndex q = addRoom(map, "Hall", "cavern", 3);
+        link(map, a, Dir::North, swapped ? q : p, false);
+        link(map, a, Dir::North, swapped ? p : q, false);
+        const RoomIndex x = addRoom(map, "Hall", "cavern", 4);
+        const RoomIndex y = addRoom(map, "Hall", "cavern", 5);
+        link(map, p, Dir::East, x, false);
+        link(map, q, Dir::East, y, false);
+        link(map, x, Dir::South, addRoom(map, "Yard", "city", 50), false);
+        link(map, y, Dir::South, addRoom(map, "Yard", "city", std::nullopt), false);
+        const RoomIndex end = addRoom(map, "Pit", "cavern", 6);
+        link(map, y, Dir::North, end, false);
+        map.rooms[y].exits[ix(Dir::North)].hidden = true;
+        Sync sync{map};
+        sync.onRoom(lit(map, a, Move::None));
+        Observation contradicted = dim(map, p, Move::North);
+        contradicted.exits[ix(Dir::Up)].shown = true;
+        check(sync.onRoom(contradicted).how == How::Guess && sync.result().candidates.size() == 2,
+              "two followed over a contradiction: a guess");
+        Observation seen = dim(map, x, Move::East);
+        seen.exits[ix(Dir::South)].to = 50;
+        check(sync.onRoom(seen).candidates.size() == 2, "the id behind an exit tells one of the two");
+        check(sync.onRoom(dark(map, end, Move::North)).how == How::Guess && sync.result().room == end,
+              swapped ? "the other, left alone in the dark, stays in doubt (second target first)"
+                      : "the other, left alone in the dark, stays in doubt (first target first)");
+    }
+}
+
+void testDoubtComparesWithEveryRoomBefore()
+{
+    VectorMap map;
+    const RoomIndex a = addRoom(map, "Square", "city", 1);
+    const RoomIndex p = addRoom(map, "Hall", "cavern", 2);
+    const RoomIndex q = addRoom(map, "Hall", "cavern", 3);
+    link(map, a, Dir::North, p, false);
+    link(map, a, Dir::North, q, false);
+    const RoomIndex cave = addRoom(map, "Cave", "cavern", 4);
+    const RoomIndex glade = addRoom(map, "Glade", "cavern", 5);
+    const RoomIndex next = addRoom(map, "Glade", "cavern", 6);
+    link(map, p, Dir::East, cave, false);
+    link(map, q, Dir::East, glade, false);
+    link(map, glade, Dir::East, next, false);
+    Sync sync{map};
+    sync.onRoom(lit(map, a, Move::None));
+    Observation contradicted = dim(map, p, Move::North);
+    contradicted.exits[ix(Dir::Up)].shown = true;
+    sync.onRoom(contradicted);
+    check(sync.onRoom(dark(map, glade, Move::East)).candidates.size() == 2, "the dark keeps both in doubt");
+    check(sync.onRoom(dim(map, next, Move::East)).how == How::Guess && sync.result().room == next,
+          "the name of a room it may have come from settles nothing");
 }
 
 void testDarkWalk()
@@ -171,10 +481,10 @@ void testDarkWalk()
     check(sync.result().room == b, "dark step: the right room");
     check(sync.onRoom(dark(map, c, Move::Down)).room == c, "second dark step");
     check(sync.result().stepsSinceConfirmed == 2, "two steps since the id");
-    // The terrain contradicts: no room fits, and the dark gives nothing to search with.
     Observation wrong = dark(map, b, Move::Up);
     wrong.terrain = "forest";
-    check(sync.onRoom(wrong).how == How::Searching, "terrain contradicts: searching");
+    check(sync.onRoom(wrong).how == How::Tracked && sync.result().room == b,
+          "dark, another terrain: the only room is kept");
 }
 
 void testBranchingExit()
@@ -194,8 +504,8 @@ void testBranchingExit()
     const Result &r = sync.onRoom(dark(map, b, Move::North));
     check(r.how == How::Guess && r.candidates.size() == 2, "two targets: a guess with both");
     check(r.room == b || r.room == c, "the guess is one of them");
-    check(sync.onRoom(dark(map, cn, Move::North)).how == How::Tracked, "the next terrain tells");
-    check(sync.result().room == cn, "and the right one");
+    check(sync.onRoom(dark(map, cn, Move::North)).room == cn, "the next terrain puts the right one first");
+    check(sync.result().candidates.size() == 2, "and keeps the other");
 }
 
 void testTwinsAndIdConsistency()
@@ -428,9 +738,21 @@ void testStripIdWalks()
 int main()
 {
     testServerId();
+    testNumberTheMapLacks();
+    testNewNumberAndOtherTerrain();
+    testALookDoesNotSettleAFarRoom();
+    testDoubtEndsForEveryRoomOrNone();
+    testDoubtComparesWithEveryRoomBefore();
     testDimWalk();
     testDimEvidenceFilters();
-    testFullDisplayWithoutIdRejectsNumbered();
+    testFullDisplayWithoutIdDoubtsNumbered();
+    testTerrainNeverTakesAFewOut();
+    testTerrainNarrowsTooMany();
+    testIdTheMapLacks();
+    testExitIdsFindTheRoom();
+    testChangedDescription();
+    testDoubtInAMaze();
+    testNewIdFarOff();
     testDarkWalk();
     testBranchingExit();
     testTwinsAndIdConsistency();

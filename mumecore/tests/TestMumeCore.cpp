@@ -261,6 +261,12 @@ void positionTest()
     check(game.seen.has("MMapper.Map.Position", R"("how":"searching")")
               && !game.seen.has("MMapper.Map.Position", R"("room":"20")"),
           "another character in the dark is not where the first one stood");
+    game.seen.clear();
+    game.feed(gmcp(R"(Room.Info {"name":"Upstairs","environment":"building","exits":{"s":{"id":20}}})")
+              + "<room><name>Upstairs\r\n</name></room><exits>Exits: south.\r\n</exits>" + PROMPT);
+    check(game.seen.has("MMapper.Map.Position", R"("exits":{"s":{"serverId":20)"),
+          "a dim room without an id keeps the ids behind its exits");
+    check(game.seen.has("MMapper.Map.Position", R"("room":"21")"), "and they place it");
 }
 
 void logTest()
