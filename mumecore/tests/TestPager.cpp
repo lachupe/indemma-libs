@@ -319,15 +319,48 @@ void cutShortTest()
 
     afflict();
     game.type("info");
-    game.feed(info + "- armour\r\n" + score + PROMPT);
+    game.feed("You have 30/37 hit, 66/66 mana, and 100/121 movement points.\r\n" + info
+              + "- armour\r\n" + score + PROMPT);
     check(!game.has("MMapper.Char.Affects", R"("location":"head")"), "a score after info too");
-    check(game.count("MMapper.Char.Score", R"("mp":13)") >= 1, "the score still reaches the HUD");
+    check(!game.all("MMapper.Char.Score").empty()
+              && game.all("MMapper.Char.Score").back().find(R"("mp":13)") != std::string::npos,
+          "the sheet published behind a score keeps its newer pools");
 
     afflict();
     game.type("info");
     game.feed(info + "- shield\r\n" + fight + other + "\r\n" + PROMPT);
     check(game.count("MMapper.Char.Affects") == 0, "a fight line inside info drops no wound");
     check(!game.has("MMapper.Char.Score", R"("effects")"), "and info tells no partial effects");
+    game.clear();
+
+    const auto last = [&]() {
+        const auto sent = game.all("MMapper.Char.Affects");
+        return sent.empty() ? std::string{} : sent.back();
+    };
+    const std::string flee = "You flee head over heels.\r\n";
+    const std::string unprotected = "You feel less protected.\r\n";
+    const std::string bleed = "You bleed from open wounds.\r\n";
+
+    afflict();
+    game.type("stat");
+    game.feed(STAT + flee + PROMPT);
+    check(last().find("panic") != std::string::npos, "stat keeps the panic of a flee behind it");
+
+    afflict();
+    game.type("stat");
+    game.feed(STAT + unprotected + PROMPT);
+    check(!last().empty() && last().find("armour") == std::string::npos,
+          "stat brings back no armour that ended behind it");
+
+    afflict();
+    game.type("stat");
+    game.feed(STAT + bleed + PROMPT);
+    check(last().find("bleeding") != std::string::npos, "stat keeps bleeding seen behind it");
+
+    afflict();
+    game.type("info");
+    game.feed(info + "- shield\r\n" + bleed + PROMPT);
+    check(last().find("bleeding") != std::string::npos, "info keeps bleeding seen behind it");
     game.clear();
 }
 

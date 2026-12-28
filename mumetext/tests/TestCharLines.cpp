@@ -1435,4 +1435,72 @@ void TestCharLines::infoCutShortTest()
     QCOMPARE(blank.scores.front().effects, list({"shield"}));
 }
 
+void TestCharLines::affectBehindListTest()
+{
+    const char *const first = "OB: 7%, DB: -45%, PB: 0%, Armour: 0%. Wimpy: 36. Mood: wimpy.";
+    const char *const second = "Needed: 1,000 xp, 0 tp. Gold: 1. Alert: normal.";
+    const char *const bonus = "Offensive Bonus: 60%, Dodging Bonus: 62%, Parrying Bonus: 60%.";
+    const char *const heading = "You are subjected to the following temporary effects:";
+
+    for (const char *const line :
+         {"You flee head over heels.", "You feel less protected.", "You bleed from open wounds."}) {
+        CharLinesTracker stat;
+        for (const char *const row : {first, second, "Affected by:", "- armour"}) {
+            QVERIFY(stat.receiveLine(QString::fromUtf8(row)).empty());
+        }
+        const CharReplies cut = stat.receiveLine(line);
+        QVERIFY2(cut.stats.size() == 1, line);
+        QVERIFY2(!cut.stats.front().complete, line);
+
+        CharLinesTracker info;
+        for (const char *const row : {bonus, heading, "- armour"}) {
+            QVERIFY(info.receiveLine(QString::fromUtf8(row)).empty());
+        }
+        const CharReplies sheet = info.receiveLine(line);
+        QVERIFY2(sheet.scores.size() == 1, line);
+        QVERIFY2(!sheet.scores.front().effectsKnown, line);
+    }
+}
+
+void TestCharLines::wimpyBehindListTest()
+{
+    const char *const first = "OB: 7%, DB: -45%, PB: 0%, Armour: 0%. Wimpy: 36. Mood: wimpy.";
+    const char *const second = "Needed: 1,000 xp, 0 tp. Gold: 1. Alert: normal.";
+
+    const CharReplies stat = feed(
+        {first, second, "Affected by:", "- bless", "Wimpy set to: 50", PROMPT});
+    QVERIFY(!stat.wimpies.empty());
+    QCOMPARE(stat.wimpies.back().wimpy, int64_t{50});
+    QCOMPARE(stat.stats.front().wimpy, std::optional<int64_t>{50});
+
+    const CharReplies info = feed(
+        {"Offensive Bonus: 60%, Dodging Bonus: 62%, Parrying Bonus: 60%.",
+         "Your mood is wimpy. You will flee if your hit points go below 315.",
+         "You are subjected to the following temporary effects:",
+         "- shield",
+         "Wimpy set to: 50",
+         PROMPT});
+    QVERIFY(!info.wimpies.empty());
+    QCOMPARE(info.wimpies.back().wimpy, int64_t{50});
+    QCOMPARE(info.scores.back().wimpy, std::optional<int64_t>{50});
+}
+
+void TestCharLines::scoreBehindInfoTest()
+{
+    const CharReplies r = feed({"You have 30/37 hit, 60/66 mana, and 100/121 movement points.",
+                                "You will swim if necessary.",
+                                "You are subjected to the following temporary effects:",
+                                "- shield",
+                                "37/37 hits, 66/66 mana, and 13/121 moves.",
+                                "You will not swim unless necessary.",
+                                PROMPT});
+    QVERIFY(!r.scores.empty());
+    const CharScore &sheet = r.scores.back();
+    QCOMPARE(sheet.reply, QString("info"));
+    QCOMPARE(sheet.hp, std::optional<int64_t>{37});
+    QCOMPARE(sheet.mana, std::optional<int64_t>{66});
+    QCOMPARE(sheet.mp, std::optional<int64_t>{13});
+    QCOMPARE(sheet.swim, QString("You will not swim unless necessary."));
+}
+
 QTEST_MAIN(TestCharLines)

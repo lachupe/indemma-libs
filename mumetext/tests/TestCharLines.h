@@ -42,5 +42,8 @@ private Q_SLOTS:
     static void resetTest();
     static void statCutShortTest();
     static void statThenInfoTest();
+    static void affectBehindListTest();
+    static void wimpyBehindListTest();
+    static void scoreBehindInfoTest();
     static void infoCutShortTest();
 };

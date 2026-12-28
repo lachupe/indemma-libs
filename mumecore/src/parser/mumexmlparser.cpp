@@ -586,6 +586,9 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         // A fight line that is a refusal is MMapper.Char.Refused as well (below), so that a
         // frontend learns every refusal from that one package.
         const std::optional<CombatEvent> combatLine = parseCombatLine(plain);
+        if (!isGoAhead) {
+            publishCharReplies(charReplies);
+        }
         if (auto combat = combatLine) {
             m_ownCastTracker.attribute(*combat);
             m_ownCastTracker.receiveEvent(*combat);
@@ -710,7 +713,6 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                 m_observer.observeItemEvent(*item);
                 facts.tags.insert(LineTagEnum::ITEM);
             }
-            publishCharReplies(charReplies);
             switch (charLineKind) {
             case CharLineKindEnum::STAT:
                 facts.tags.insert(LineTagEnum::STAT);

@@ -3,6 +3,8 @@
 
 #include "CharLines.h"
 
+#include "CharAffects.h"
+#include "CombatLines.h"
 #include "LineText.h"
 
 #include <algorithm>
@@ -329,6 +331,12 @@ NODISCARD bool beginsSheet(const QString &text)
     return !isWeakSheetLine(text)
            && (isSheetInfoOnly(text) || g_abilities.match(text).hasMatch()
                || g_bonus.match(text).hasMatch() || g_speaking.match(text).hasMatch());
+}
+
+NODISCARD bool changesAffects(const QString &text)
+{
+    const std::optional<CombatEvent> event = parseCombatLine(text);
+    return event.has_value() && isCharAffectEvent(*event);
 }
 
 } // namespace
@@ -683,7 +691,7 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
             const bool whole = holdsStatList() && m_statLines.size() <= MAX_REPLY_LINES;
             if (whole && (g_statFirst.match(text).hasMatch() || beginsSheet(text))) {
                 out.append(closeStat());
-            } else if (!whole || ++m_statStrangers > MAX_LIST_STRANGERS) {
+            } else if (!whole || changesAffects(text) || ++m_statStrangers > MAX_LIST_STRANGERS) {
                 m_stat->complete = false;
                 out.append(closeStat());
             }
@@ -693,7 +701,7 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
     if (holdsSheetList() && !text.isEmpty() && !text.startsWith(QStringLiteral("- "))) {
         if (g_statFirst.match(text).hasMatch() || beginsSheet(text)) {
             out.append(closeSheet());
-        } else if (++m_sheetStrangers > MAX_LIST_STRANGERS) {
+        } else if (changesAffects(text) || ++m_sheetStrangers > MAX_LIST_STRANGERS) {
             m_sheetListBroken = true;
             out.append(closeSheet());
         }
@@ -712,9 +720,15 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
         return out;
     }
 
-    // The reply to `change wimpy`: a line of its own, which is no part of an open sheet and
-    // does not count against it.
+    // The reply to `change wimpy`: a line of its own. An open reply takes its figure, so that
+    // publishing the reply afterwards does not bring the old one back.
     if (const auto wimpy = parseWimpyLine(text)) {
+        if (m_stat.has_value()) {
+            m_stat->wimpy = wimpy->wimpy;
+        }
+        if (m_sheet.has_value() && m_sheet->wimpy.has_value()) {
+            m_sheet->wimpy = wimpy->wimpy;
+        }
         out.wimpies.push_back(*wimpy);
         return out;
     }
@@ -732,7 +746,18 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
     }
 
     if (auto score = parseScoreLine(text)) {
-        if (!holdsSheetList()) {
+        if (holdsSheetList()) {
+            for (const auto field : {&CharScore::hp,
+                                     &CharScore::maxhp,
+                                     &CharScore::mana,
+                                     &CharScore::maxmana,
+                                     &CharScore::mp,
+                                     &CharScore::maxmp}) {
+                if (((*score).*field).has_value()) {
+                    (*m_sheet).*field = (*score).*field;
+                }
+            }
+        } else {
             out.append(closeSheet());
         }
         out.scores.push_back(std::move(*score));
@@ -836,6 +861,7 @@ void CharLinesTracker::readAsideLine(const QString &text, CharReplies &out)
         CharScore toggle;
         toggle.reply = QStringLiteral("info");
         (swim ? toggle.swim : toggle.climb) = text;
+        (swim ? m_sheet->swim : m_sheet->climb) = text;
         toggle.text = text;
         out.scores.push_back(std::move(toggle));
     }

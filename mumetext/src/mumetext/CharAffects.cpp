@@ -274,10 +274,36 @@ bool CharAffectsTracker::receiveWounds(const QStringList &listed)
     return changed;
 }
 
+bool isCharAffectEvent(const CombatEvent &event)
+{
+    if (event.kind == CombatKindEnum::BLOW) {
+        return event.target == QStringLiteral("you") && event.detail == QStringLiteral("smother");
+    }
+    if (event.actor != QStringLiteral("you")) {
+        return false;
+    }
+    switch (event.kind) {
+    case CombatKindEnum::CONDITION:
+        return event.detail == g_bleeding || isLastingCondition(event.detail);
+    case CombatKindEnum::FLEE:
+        return event.phase == CombatPhaseEnum::ATTEMPT
+               && event.text.startsWith(QStringLiteral("You flee head over heels"));
+    case CombatKindEnum::AFFECT:
+        return event.detail == g_woundName
+               || (event.detail != QStringLiteral("heal") && !charAffectName(event.detail).isEmpty()
+                   && (event.phase == CombatPhaseEnum::UP || event.phase == CombatPhaseEnum::REFRESH
+                       || event.phase == CombatPhaseEnum::DOWN));
+    default:
+        return false;
+    }
+}
+
 bool CharAffectsTracker::receiveEvent(const CombatEvent &event, const int64_t now)
 {
-    if (event.kind == CombatKindEnum::BLOW && event.target == QStringLiteral("you")
-        && event.detail == QStringLiteral("smother")) {
+    if (!isCharAffectEvent(event)) {
+        return false;
+    }
+    if (event.kind == CombatKindEnum::BLOW) {
         CombatEvent smothered;
         smothered.kind = CombatKindEnum::AFFECT;
         smothered.phase = CombatPhaseEnum::UP;
@@ -285,17 +311,13 @@ bool CharAffectsTracker::receiveEvent(const CombatEvent &event, const int64_t no
         smothered.detail = event.detail;
         return receiveEvent(smothered, now);
     }
-    if (event.actor != QStringLiteral("you")) {
-        return false;
-    }
     if (event.kind == CombatKindEnum::CONDITION && event.detail == g_bleeding) {
         return receiveBleed(now);
     }
     if (event.kind == CombatKindEnum::AFFECT && event.detail == g_woundName) {
         return receiveWoundLine(event.effect, now);
     }
-    if (event.kind == CombatKindEnum::FLEE && event.phase == CombatPhaseEnum::ATTEMPT
-        && event.text.startsWith(QStringLiteral("You flee head over heels"))) {
+    if (event.kind == CombatKindEnum::FLEE) {
         // Fleeing puts the player in panic (stat: "panic"); MUME says nothing else when it
         // starts, and "You feel bolder." when it ends.
         CombatEvent panic;
@@ -305,15 +327,8 @@ bool CharAffectsTracker::receiveEvent(const CombatEvent &event, const int64_t no
         panic.detail = QStringLiteral("panic");
         return receiveEvent(panic, now);
     }
-    CombatPhaseEnum phase = event.phase;
-    if (event.kind == CombatKindEnum::CONDITION) {
-        if (!isLastingCondition(event.detail)) {
-            return false;
-        }
-        phase = CombatPhaseEnum::UP;
-    } else if (event.kind != CombatKindEnum::AFFECT || event.detail == QStringLiteral("heal")) {
-        return false;
-    }
+    const CombatPhaseEnum phase = event.kind == CombatKindEnum::CONDITION ? CombatPhaseEnum::UP
+                                                                          : event.phase;
     const QString name = charAffectName(event.detail);
     if (name.isEmpty()) {
         return false;
