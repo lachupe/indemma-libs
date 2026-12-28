@@ -83,13 +83,14 @@ public:
              + PROMPT);
         m_packages.clear();
     }
-    void feed(const std::string &bytes)
+    std::string feed(const std::string &bytes)
     {
         m_core.feedFromMud(bytes);
         m_now += 100;
         tickNow();
-        std::ignore = m_core.takeToMud();
+        const auto sent = m_core.takeToMud();
         take();
+        return sent;
     }
     void advance(const int64_t ms)
     {
@@ -247,6 +248,38 @@ void hiddenReadTest()
           "the table answers it by its words: " + game.last("q-1"));
     check(game.count("MMapper.Input.Reply", R"("status":"done")") == 1, "and the reply comes");
     check(game.count("MMapper.Terminal.Output", "Climb") == 0, "and the table stays hidden");
+}
+
+void boundedContainerTest()
+{
+    Game game;
+    game.enter();
+    const auto answer = [&game](std::string wire) -> std::string {
+        const auto offset = wire.find("%l");
+        if (!wire.starts_with("info B") || offset == std::string::npos) {
+            check(false, "expected boundary, received " + wire);
+            return {};
+        }
+        wire.replace(offset, 2, "12");
+        const auto next = game.feed(wire.substr(5) + PROMPT);
+        const auto token = wire.substr(5, 17);
+        check(game.count("MMapper.Terminal.Output", token) == 0 && game.count(STATE, token) == 0,
+              "boundary remains hidden");
+        return next;
+    };
+    const auto open = game.request(
+        "MMapper.Input.Quiet",
+        R"({"id":"bag","text":"examine inventory.2.backpack","container":true,"bracket":true})");
+    check(answer(open) == "examine inventory.2.backpack\r\n", "examine the second backpack once");
+    const auto close = game.feed("backpack (carried) :\r\na lantern\r\n" + PROMPT);
+    const auto listing = game.lastPackage("MMapper.Char.Container");
+    check(listing.find("inventory.2.backpack") != std::string::npos,
+          "exact target in typed listing " + listing);
+    check(answer(close).empty(), "no extra read");
+    const auto reply = game.lastPackage("MMapper.Input.Reply");
+    check(reply.find(R"("processed":true)") != std::string::npos
+              && reply.find(R"("complete":true)") != std::string::npos,
+          "processed complete container " + reply);
 }
 
 void buyTest()
@@ -1059,6 +1092,7 @@ int main()
 {
     lookTest();
     hiddenReadTest();
+    boundedContainerTest();
     buyTest();
     okTest();
     itemTest();
