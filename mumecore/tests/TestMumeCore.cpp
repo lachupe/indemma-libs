@@ -384,6 +384,21 @@ void markedInfoTest()
               && game.seen.has("MMapper.Terminal.Output", "A bell rings.")
               && game.seen.has("MMapper.Terminal.Output", "A stranger"),
           "late and unrelated lines remain visible around a hidden sheet");
+
+    const auto late = request();
+    if (late.empty()) {
+        return;
+    }
+    std::ignore = game.passQuietPeriod();
+    check(game.seen.has("MMapper.Input.Reply", R"("reason":"timeout")"), "a marked read times out");
+    game.seen.clear();
+    game.feed(late + "A bell rings.\r\n" + PROMPT);
+    const auto token = late.substr(0, 11);
+    check(!game.seen.has("MMapper.Terminal.Output", token)
+              && !game.seen.has("MMapper.Log.Line", token)
+              && !game.seen.has("MMapper.Input.Reply", "sheet")
+              && game.seen.has("MMapper.Terminal.Output", "A bell rings."),
+          "an answer after the timeout is hidden and nothing more");
 }
 
 void markupTest()

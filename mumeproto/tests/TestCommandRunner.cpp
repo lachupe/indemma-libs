@@ -1619,7 +1619,7 @@ void TestCommandRunner::markedInfoTest()
     QVERIFY(!miss.last().contains("checkpoint"));
     QVERIFY(!miss.last().contains("wireThrough"));
     QVERIFY(miss.shown.contains(spoof));
-    QVERIFY(miss.shown.contains(first + QLatin1Char('\n')));
+    QVERIFY(!miss.shown.join(QString{}).contains(next));
 
     for (const bool overflow : {false, true}) {
         Whole mixed;
@@ -1645,9 +1645,10 @@ void TestCommandRunner::markedInfoTest()
         QVERIFY(!mixed.last().contains("sheet"));
         QVERIFY(!mixed.last().contains("checkpoint"));
         QVERIFY(!mixed.last().contains("wireThrough"));
-        QVERIFY(mixed.shown.contains(first));
+        QVERIFY(!mixed.shown.contains(first));
         QVERIFY(mixed.shown.contains(QStringLiteral("A bell rings.\n")));
-        QVERIFY(mixed.shown.contains(rest));
+        // A line that starts with the sent token is ours even when the read fails.
+        QCOMPARE(mixed.shown.contains(rest), !overflow);
     }
 
     Mume fight;
@@ -1740,6 +1741,136 @@ void TestCommandRunner::markedUnknownWordTest()
         QVERIFY(hidden(mume, token));
         QVERIFY(mume.shown.contains(QStringLiteral("A stranger speaks.\n")));
         QVERIFY(mume.shown.contains(QStringLiteral("A bell rings.\n")));
+    }
+}
+
+void TestCommandRunner::markedLateAnswerTest()
+{
+    const char *request = R"({"id":"sheet","text":"info","sheet":true})";
+    const QString first = QStringLiteral("[ Tharbad| known (5)| 3 | 9 | 16 | 0 | 0 |");
+    const QString rest = QStringLiteral("38 | 39 | 39 | 79 | 79 | 129 | 129 ]");
+    const auto read = [request](Whole &mume) {
+        mume.requestQuiet(request);
+        mume.flush();
+        return mume.sent.back().section(QLatin1Char(' '), 1, 1).chopped(1);
+    };
+    const auto say = [](Whole &mume, const QString &line) {
+        mume.chunk(false, line + QLatin1Char('\n'));
+    };
+    const auto shown = [](const Whole &mume, const QString &text) {
+        return mume.shown.join(QString{}).contains(text);
+    };
+    const auto end = [](Whole &mume, const bool stopped) {
+        if (stopped) {
+            mume.observer.observeGameState(GameStateEnum::IN_VOID);
+        } else {
+            mume.clock += CommandList::STEP_TIMEOUT_MS;
+            mume.commands->expire();
+        }
+    };
+
+    for (const bool stopped : {false, true}) {
+        Whole mume;
+        const QString token = read(mume);
+        end(mume, stopped);
+        QVERIFY(!mume.replies.empty());
+        QCOMPARE(mume.status(), stopped ? QStringLiteral("stopped") : QStringLiteral("failed"));
+        const auto replies = mume.replies.size();
+        const auto sent = mume.sent.size();
+
+        say(mume, token + first + rest + token);
+        QVERIFY(!shown(mume, token));
+
+        say(mume, token + first);
+        mume.other("A stranger speaks.");
+        say(mume, rest + token);
+        say(mume, QStringLiteral("A bell rings."));
+        QVERIFY(!shown(mume, token));
+        QVERIFY(!shown(mume, QStringLiteral("129")));
+        QVERIFY(shown(mume, QStringLiteral("A stranger speaks.\n")));
+        QVERIFY(shown(mume, QStringLiteral("A bell rings.\n")));
+
+        const QString tell = QStringLiteral("Bob tells you '") + token + QStringLiteral("[ 1 ]'");
+        const QString quote = QStringLiteral("Bob says '") + token + QStringLiteral("[ 2 ]'");
+        const QString never = QStringLiteral("I0000000000[ 3 ]I0000000000");
+        mume.other(tell.toUtf8().constData());
+        say(mume, quote);
+        say(mume, never);
+        QVERIFY(shown(mume, tell));
+        QVERIFY(shown(mume, quote));
+        QVERIFY(shown(mume, never));
+        mume.prompt();
+        QCOMPARE(mume.replies.size(), replies);
+        QCOMPARE(mume.sent.size(), sent);
+
+        mume.clock += 60001;
+        const QString old = token + QStringLiteral("[ 4 ]") + token;
+        say(mume, old);
+        QVERIFY(shown(mume, old));
+    }
+    {
+        Whole mume;
+        const QString token = read(mume);
+        end(mume, false);
+        mume.observer.observeDisconnected();
+        const QString line = token + first + rest + token;
+        say(mume, line);
+        QVERIFY(shown(mume, line));
+    }
+    {
+        Whole mume;
+        const QString token = read(mume);
+        say(mume, token + first);
+        say(mume, QStringLiteral("A bell rings."));
+        say(mume, token + first);
+        end(mume, false);
+        say(mume, rest + token);
+        QVERIFY(!shown(mume, token));
+        QVERIFY(shown(mume, QStringLiteral("A bell rings.\n")));
+    }
+    {
+        Whole mume;
+        const QString token = read(mume);
+        const QString table = QStringLiteral("| a | b | c | d | e | f | g | h | i | j | k | l |");
+        say(mume, token + first);
+        say(mume, table);
+        mume.prompt();
+        QCOMPARE(mume.status(), QStringLiteral("failed"));
+        QVERIFY(!shown(mume, token));
+        QVERIFY(shown(mume, table));
+    }
+    {
+        Whole mume;
+        const QString old = read(mume);
+        end(mume, false);
+        mume.prompt();
+        mume.clock += CommandList::QUIET_MS;
+        mume.commands->expire();
+        const QString token = read(mume);
+        QCOMPARE(mume.sent.size(), 2);
+        QVERIFY(token != old);
+        say(mume, old + first + rest + old);
+        say(mume, token + first + rest + token);
+        mume.prompt();
+        QCOMPARE(mume.status(), QStringLiteral("done"));
+        QVERIFY(!shown(mume, old));
+        QVERIFY(!shown(mume, token));
+    }
+    for (const bool stopped : {false, true}) {
+        Whole mume;
+        mume.requestQuiet(R"({"id":"read","text":"inventory","auto":true,"bracket":true})");
+        mume.flush();
+        const QString marker = mume.sent.back();
+        QVERIFY(marker.startsWith(QStringLiteral("info B")));
+        end(mume, stopped);
+        const auto replies = mume.replies.size();
+        const auto sent = mume.sent.size();
+        const QString token = marker.mid(5, 17);
+        say(mume, token + QStringLiteral("[10]"));
+        QVERIFY(!shown(mume, token));
+        mume.prompt();
+        QCOMPARE(mume.replies.size(), replies);
+        QCOMPARE(mume.sent.size(), sent);
     }
 }
 
