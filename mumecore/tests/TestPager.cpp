@@ -284,7 +284,7 @@ void cutShortTest()
     Game game;
     game.type("stat");
     game.feed(STAT + wound + "\r\n" + PROMPT);
-    check(game.has("MMapper.Char.Affects", "light wound"), "stat tells the wounds");
+    check(game.has("MMapper.Char.Affects", R"("location":"head")"), "stat tells the wounds");
     game.clear();
 
     game.type("stat");
@@ -303,7 +303,7 @@ void cutShortTest()
     game.type("info");
     game.feed(info + "- shield\r\n\r\n" + PROMPT);
     check(game.count("MMapper.Char.Affects") == 1
-              && !game.has("MMapper.Char.Affects", "light wound"),
+              && !game.has("MMapper.Char.Affects", R"("location":"head")"),
           "a whole info still drops the wounds it does not list");
 }
 
