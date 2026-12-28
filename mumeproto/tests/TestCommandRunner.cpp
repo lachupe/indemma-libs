@@ -1769,6 +1769,23 @@ void TestCommandRunner::markedLateAnswerTest()
         }
     };
 
+    for (const bool late : {false, true}) {
+        Whole mume;
+        const QString token = read(mume);
+        if (late) {
+            end(mume, false);
+        }
+        say(mume, token + first);
+        say(mume, QStringLiteral("Bob | healthy | tired"));
+        say(mume, QStringLiteral("A bell rings."));
+        say(mume, rest + token);
+        mume.prompt();
+        QCOMPARE(mume.status(), late ? QStringLiteral("failed") : QStringLiteral("done"));
+        QVERIFY(!shown(mume, token));
+        QVERIFY(!shown(mume, QStringLiteral("129")));
+        QVERIFY(shown(mume, QStringLiteral("Bob | healthy | tired\n")));
+        QVERIFY(shown(mume, QStringLiteral("A bell rings.\n")));
+    }
     for (const bool stopped : {false, true}) {
         Whole mume;
         const QString token = read(mume);
@@ -1831,7 +1848,7 @@ void TestCommandRunner::markedLateAnswerTest()
     {
         Whole mume;
         const QString token = read(mume);
-        const QString table = QStringLiteral("| a | b | c | d | e | f | g | h | i | j | k | l |");
+        const QString table = QStringLiteral("| 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 |");
         say(mume, token + first);
         say(mume, table);
         mume.prompt();

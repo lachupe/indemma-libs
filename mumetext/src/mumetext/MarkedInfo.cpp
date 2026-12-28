@@ -83,6 +83,21 @@ bool marked_info::matchesBoundary(const QString &command, const QString &answer)
            && std::all_of(value.cbegin(), value.cend(), [](QChar c) { return c.isDigit(); });
 }
 
+bool marked_info::foreign(const QString &token, const QString &answer, const QString &plain)
+{
+    QString line = plain.trimmed();
+    // Past the two fields of words there are only numbers, and a fight line is not one.
+    if (token.startsWith(QLatin1Char('B')) || answer.count(QLatin1Char('|')) < 2
+        || line.startsWith(token + QLatin1Char('['))) {
+        return false;
+    }
+    if (line.endsWith(QLatin1Char(']') + token)) {
+        line.chop(token.size() + 1);
+    }
+    static const QRegularExpression numbers{QStringLiteral(R"(^[0-9x?, |-]*$)")};
+    return !numbers.match(line).hasMatch();
+}
+
 bool marked_info::append(const QString &token, QString &answer, const QString &plain)
 {
     const QString line = plain.trimmed();

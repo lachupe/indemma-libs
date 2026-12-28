@@ -275,7 +275,7 @@ QString QuietCapture::takeMark(const QString &plain)
         m_run = token;
     }
     const QString current = m_run;
-    if (current.isEmpty()) {
+    if (current.isEmpty() || marked_info::foreign(current, m_runAnswer, line)) {
         return {};
     }
     if (current.startsWith(QLatin1Char('B')) || marked_info::append(current, m_runAnswer, line)) {
@@ -353,6 +353,10 @@ void QuietCapture::readMarkedLine(const QString &plain, Held &held)
     }
     if (m_held.size() - *m_sheetStart >= 32) {
         m_sheetStart.reset();
+        return;
+    }
+    if (marked_info::foreign(m_sheetToken, m_sheetAnswer, line)) {
+        held.kind = HeldEnum::OTHER;
         return;
     }
     if (marked_info::append(m_sheetToken, m_sheetAnswer, line)) {
