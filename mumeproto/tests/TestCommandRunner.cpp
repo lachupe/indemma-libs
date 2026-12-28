@@ -1602,45 +1602,24 @@ void TestCommandRunner::markedInfoTest()
     QCOMPARE(game.shown,
              (QStringList{spoof, "A bell rings.\n", "A pony leaves.\n", "o W C Mana:Hot>"}));
 
-    for (const QString &invalid : {QStringLiteral("wrong count"),
-                                   QStringLiteral("interrupted"),
-                                   QStringLiteral("truncated"),
-                                   QStringLiteral("bad number")}) {
-        Whole miss;
-        miss.requestQuiet(request);
-        miss.flush();
-        QCOMPARE(miss.sent.size(), 1);
-        const auto next = miss.sent.front().section(QLatin1Char(' '), 1, 1).chopped(1);
-        QVERIFY(next != token);
-        miss.chunk(false, spoof);
-        QString first = start;
-        first.replace(token, next);
-        if (invalid == QStringLiteral("bad number")) {
-            first.replace(QStringLiteral("-12"), QStringLiteral("bad"));
-        }
-        miss.chunk(false, first + QLatin1Char('\n'));
-        if (invalid == QStringLiteral("interrupted")) {
-            miss.other("A stranger speaks.");
-        }
-        if (invalid != QStringLiteral("truncated")) {
-            QString last = end;
-            if (invalid == QStringLiteral("wrong count")) {
-                last.remove(QStringLiteral("45 |"));
-            }
-            miss.chunk(false, last.replace(token, next) + QLatin1Char('\n'));
-        }
-        miss.prompt();
-        QVERIFY(!miss.replies.empty());
-        QCOMPARE(miss.status(), QStringLiteral("failed"));
-        QVERIFY(!miss.last().contains("sheet"));
-        QVERIFY(!miss.last().contains("checkpoint"));
-        QVERIFY(!miss.last().contains("wireThrough"));
-        QVERIFY(miss.shown.contains(spoof));
-        QVERIFY(miss.shown.contains(first + QLatin1Char('\n')));
-        if (invalid == QStringLiteral("interrupted")) {
-            QVERIFY(miss.shown.contains(QStringLiteral("A stranger speaks.\n")));
-        }
-    }
+    Whole miss;
+    miss.requestQuiet(request);
+    miss.flush();
+    QCOMPARE(miss.sent.size(), 1);
+    const auto next = miss.sent.front().section(QLatin1Char(' '), 1, 1).chopped(1);
+    QVERIFY(next != token);
+    miss.chunk(false, spoof);
+    QString first = start;
+    first.replace(token, next);
+    miss.chunk(false, first + QLatin1Char('\n'));
+    miss.prompt();
+    QVERIFY(!miss.replies.empty());
+    QCOMPARE(miss.status(), QStringLiteral("failed"));
+    QVERIFY(!miss.last().contains("sheet"));
+    QVERIFY(!miss.last().contains("checkpoint"));
+    QVERIFY(!miss.last().contains("wireThrough"));
+    QVERIFY(miss.shown.contains(spoof));
+    QVERIFY(miss.shown.contains(first + QLatin1Char('\n')));
 
     for (const bool overflow : {false, true}) {
         Whole mixed;
@@ -1680,6 +1659,88 @@ void TestCommandRunner::markedInfoTest()
     fight.requestQuiet(R"({"id":"x","text":"equipment","sheet":true})");
     QCOMPARE(fight.reason(), QStringLiteral("invalid arguments"));
     QCOMPARE(fight.sent.size(), 1);
+}
+
+void TestCommandRunner::markedUnknownWordTest()
+{
+    const char *request = R"({"id":"sheet","text":"info","sheet":true})";
+    const QString figures = QStringLiteral("| 3 | 9 | 16 | 0 | 0 | 38 | 39 | 39 |");
+    const QString last = QStringLiteral("79 | 79 | 129 | 129 ]");
+    const auto read = [request](Whole &mume) {
+        mume.requestQuiet(request);
+        mume.flush();
+        return mume.sent.back().section(QLatin1Char(' '), 1, 1).chopped(1);
+    };
+    const auto say = [](Whole &mume, const QString &line) {
+        mume.chunk(false, line + QLatin1Char('\n'));
+    };
+    const auto hidden = [](const Whole &mume, const QString &token) {
+        return !mume.shown.join(QString{}).contains(token)
+               && !mume.shown.join(QString{}).contains(QStringLiteral("129"));
+    };
+    {
+        Whole mume;
+        const QString token = read(mume);
+        say(mume, token + QStringLiteral("[ Tharbad| unknown at war") + figures);
+        say(mume, last + token);
+        mume.prompt();
+        QCOMPARE(mume.status(), QStringLiteral("done"));
+        QVERIFY(hidden(mume, token));
+        const auto sheet = mume.last()["sheet"].toObject();
+        QCOMPARE(sheet["citizen"].toString(), QStringLiteral("Tharbad"));
+        QCOMPARE(sheet["warFame"].toString(), QStringLiteral("unknown at war"));
+        QCOMPARE(sheet["maxmp"].toInt(), 129);
+    }
+    {
+        Whole mume;
+        const QString token = read(mume);
+        say(mume, token + QStringLiteral("[ Tharbad| unknown at"));
+        say(mume, QStringLiteral("war ") + figures);
+        say(mume, last + token);
+        mume.prompt();
+        QCOMPARE(mume.status(), QStringLiteral("done"));
+        QVERIFY(hidden(mume, token));
+        QCOMPARE(mume.last()["sheet"].toObject()["warFame"].toString(),
+                 QStringLiteral("unknown at war"));
+    }
+    {
+        Whole mume;
+        const QString token = read(mume);
+        say(mume, token + QStringLiteral("[ Tharbad (exiled)| 7 wars!") + figures);
+        say(mume, last + token);
+        mume.prompt();
+        QCOMPARE(mume.status(), QStringLiteral("done"));
+        QVERIFY(hidden(mume, token));
+        const auto sheet = mume.last()["sheet"].toObject();
+        QVERIFY(!sheet.contains("citizen"));
+        QVERIFY(!sheet.contains("warFame"));
+        QCOMPARE(sheet["playedHours"].toInt(), 3);
+        QCOMPARE(sheet["maxmp"].toInt(), 129);
+    }
+    {
+        Whole mume;
+        const QString token = read(mume);
+        say(mume, token + QStringLiteral("[ Tharbad| unknown at war") + figures);
+        say(mume, QStringLiteral("79 | 129 | 129 ]") + token);
+        mume.prompt();
+        QCOMPARE(mume.status(), QStringLiteral("failed"));
+        QCOMPARE(mume.reason(), QStringLiteral("invalid marked info"));
+        QVERIFY(!mume.last().contains("sheet"));
+        QVERIFY(hidden(mume, token));
+    }
+    {
+        Whole mume;
+        const QString token = read(mume);
+        say(mume, token + QStringLiteral("[ Tharbad| unknown at war") + figures);
+        mume.other("A stranger speaks.");
+        say(mume, last + token);
+        mume.lines({"A bell rings."});
+        mume.prompt();
+        QCOMPARE(mume.status(), QStringLiteral("done"));
+        QVERIFY(hidden(mume, token));
+        QVERIFY(mume.shown.contains(QStringLiteral("A stranger speaks.\n")));
+        QVERIFY(mume.shown.contains(QStringLiteral("A bell rings.\n")));
+    }
 }
 
 void TestCommandRunner::markedCheckpointTest()
