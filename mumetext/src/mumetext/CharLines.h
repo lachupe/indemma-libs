@@ -306,6 +306,7 @@ private:
     enum class NODISCARD StatSectionEnum : uint8_t { HEAD, PROXY, AFFECTS };
     StatSectionEnum m_statSection = StatSectionEnum::HEAD;
     bool m_statHasSecondLine = false;
+    int m_statStrangers = 0;
     PagedListing m_statPaging;
 
     std::optional<CharLanguages> m_languages;
@@ -318,6 +319,7 @@ private:
     bool m_sheetAfterPerception = false;
     bool m_sheetHasFigure = false;
     int m_sheetStrangers = 0;
+    bool m_sheetListBroken = false;
     PagedListing m_sheetPaging;
     /// The first part of a sentence MUME wrapped over two lines inside an open reply, held
     /// until its next line completes it (Indemma FIX.219).
@@ -351,7 +353,9 @@ private:
     NODISCARD bool isWrapped(const QString &text) const;
     NODISCARD CharReplies closeStat();
     NODISCARD CharReplies closeSheet();
-    NODISCARD CharReplies cutSheet();
+    NODISCARD bool holdsStatList() const;
+    NODISCARD bool holdsSheetList() const;
+    void readAsideLine(const QString &text, CharReplies &out);
     NODISCARD bool acceptStat(const QString &text);
     /// True when the line is one of the sheet's own.
     NODISCARD bool readSheetLine(const QString &text, CharReplies &out);

@@ -41,5 +41,6 @@ private Q_SLOTS:
     static void notCharTest();
     static void resetTest();
     static void statCutShortTest();
+    static void statThenInfoTest();
     static void infoCutShortTest();
 };

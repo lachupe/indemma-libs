@@ -165,8 +165,7 @@ void replayTest()
           "a late client gets inventory before any deal");
     std::ignore = shop.request("MMapper.Trade.Request",
                                R"({"id":"v","action":"shop.value","item":"lantern"})");
-    shop.feed("<tell>An armourer tells you 'I'd give you two silver for that.'</tell>\r\n"
-              + PROMPT);
+    shop.feed("<tell>An armourer tells you 'I'd give you two silver for that.'</tell>\r\n" + PROMPT);
     check(shop.count("MMapper.Shop.Deal", R"("kind":"value")") == 1,
           "shop.value publishes one Shop.Deal");
     shop.attach();
@@ -209,8 +208,7 @@ void replayTest()
     shop.clear();
     std::ignore = shop.request("MMapper.Trade.Request",
                                R"({"id":"m","action":"shop.mend","item":"helmet"})");
-    shop.feed("<tell>An armourer tells you 'That will be two silver, please.'</tell>\r\n"
-              + PROMPT);
+    shop.feed("<tell>An armourer tells you 'That will be two silver, please.'</tell>\r\n" + PROMPT);
     check(shop.count("MMapper.Shop.Deal", R"("kind":"mend")") == 1,
           "shop.mend publishes one Shop.Deal");
     shop.attach();
@@ -243,7 +241,7 @@ void statTest()
     game.clear();
 
     game.type("stat");
-    game.feed(STAT + "37/37 hits, 66/66 mana, and 13/121 moves.\r\n" + PROMPT);
+    game.feed(STAT + "37/37 hits, 66/66 mana, and 13/121 moves.\r\n" + STAT_REST + PROMPT);
     check(game.count("MMapper.Char.Stat", R"("complete":false)") == 1,
           "a score interrupting the effects list cuts stat short");
     check(game.count("MMapper.Char.Score", R"("mp":13)") == 1, "the score still reaches the HUD");
@@ -278,33 +276,56 @@ void statTest()
 void cutShortTest()
 {
     const std::string wound = "- a light wound at the head (clean)\r\n";
+    const std::string other = "- a light wound at the left hand (clean)\r\n";
     const std::string fight = "You barely slash an orc's right hand.\r\n";
+    const std::string score = "37/37 hits, 66/66 mana, and 13/121 moves.\r\n";
     const std::string info = "Offensive Bonus: 60%, Dodging Bonus: 62%, Parrying Bonus: 60%.\r\n"
                              "You are subjected to the following temporary effects:\r\n";
     Game game;
-    game.type("stat");
-    game.feed(STAT + wound + "\r\n" + PROMPT);
-    check(game.has("MMapper.Char.Affects", R"("location":"head")"), "stat tells the wounds");
-    game.clear();
+    const auto afflict = [&]() {
+        game.type("stat");
+        game.feed(STAT + STAT_REST + wound + "\r\n" + PROMPT);
+        check(game.has("MMapper.Char.Affects", R"("location":"head")"), "stat tells the wounds");
+        game.clear();
+    };
+    const auto ended = [&]() {
+        return game.count("MMapper.Char.Affects") == 1
+               && !game.has("MMapper.Char.Affects", "strength")
+               && !game.has("MMapper.Char.Affects", R"("location":"head")");
+    };
 
+    afflict();
     game.type("stat");
     game.feed(STAT + fight + PROMPT);
-    check(game.count("MMapper.Char.Stat", R"("complete":false)") == 1,
-          "a fight line cuts stat short");
-    check(game.count("MMapper.Char.Affects") == 0, "and drops no wound");
-    game.clear();
+    check(ended(), "a line after a whole stat keeps no ended effect or wound");
+    check(!game.has("MMapper.Char.Stat", R"("complete")"), "and the stat is whole");
 
+    afflict();
+    game.type("stat");
+    game.feed(STAT + fight + other + "\r\n" + PROMPT);
+    check(game.count("MMapper.Char.Stat", R"("complete":false)") == 1,
+          "a row after a fight line shows stat was interrupted");
+    check(game.count("MMapper.Char.Affects") == 0, "and drops no effect or wound");
+
+    afflict();
     game.type("info");
-    game.feed(info + "- shield\r\n" + fight + wound + "\r\n" + PROMPT);
+    game.feed(info + "- armour\r\n" + fight + "\r\n" + PROMPT);
+    check(game.count("MMapper.Char.Affects") == 1
+              && !game.has("MMapper.Char.Affects", R"("location":"head")"),
+          "a line after a whole info keeps no ended wound");
+
+    afflict();
+    game.type("info");
+    game.feed(info + "- armour\r\n" + score + PROMPT);
+    check(!game.has("MMapper.Char.Affects", R"("location":"head")"), "a score after info too");
+    check(game.count("MMapper.Char.Score", R"("mp":13)") >= 1, "the score still reaches the HUD");
+
+    afflict();
+    game.type("info");
+    game.feed(info + "- shield\r\n" + fight + other + "\r\n" + PROMPT);
     check(game.count("MMapper.Char.Affects") == 0, "a fight line inside info drops no wound");
     check(!game.has("MMapper.Char.Score", R"("effects")"), "and info tells no partial effects");
     game.clear();
-
-    game.type("info");
-    game.feed(info + "- shield\r\n\r\n" + PROMPT);
-    check(game.count("MMapper.Char.Affects") == 1
-              && !game.has("MMapper.Char.Affects", R"("location":"head")"),
-          "a whole info still drops the wounds it does not list");
 }
 
 void infoTest()
@@ -606,8 +627,7 @@ void quietItemsTest()
     check(!inv.has("MMapper.Terminal.Output", "small pouch")
               && !inv.has("MMapper.Terminal.Output", "Return: continue"),
           "a hidden inventory over a pager stays hidden");
-    check(inv.has("MMapper.Input.Reply", "small pouch")
-              && inv.count("MMapper.Char.Inventory") == 1
+    check(inv.has("MMapper.Input.Reply", "small pouch") && inv.count("MMapper.Char.Inventory") == 1
               && inv.has("MMapper.Char.Inventory", "brass lantern")
               && inv.has("MMapper.Char.Inventory", "small pouch"),
           "and is answered and published whole");
