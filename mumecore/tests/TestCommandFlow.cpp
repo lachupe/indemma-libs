@@ -417,6 +417,8 @@ void refusedCommandsTest()
           "an ordinary follower has no charm start");
     std::ignore = charmGame.input("ch-1", "cast 'charm' eagle");
     charmGame.feed("You start to concentrate...\r\n");
+    check(charmGame.count("MMapper.Combat.Event", R"("detail":"charm")") == 1,
+          "charm start " + charmGame.lastPackage("MMapper.Combat.Event"));
     charmGame.clearPackages();
     charmGame.feed("Stolb starts following you.\r\nA trained horse starts following you.\r\n");
     check(charmGame.count("MMapper.Combat.Event", R"("detail":"charm")") == 0,
