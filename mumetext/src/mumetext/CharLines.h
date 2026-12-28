@@ -351,6 +351,7 @@ private:
     NODISCARD bool isWrapped(const QString &text) const;
     NODISCARD CharReplies closeStat();
     NODISCARD CharReplies closeSheet();
+    NODISCARD CharReplies cutSheet();
     NODISCARD bool acceptStat(const QString &text);
     /// True when the line is one of the sheet's own.
     NODISCARD bool readSheetLine(const QString &text, CharReplies &out);

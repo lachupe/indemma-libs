@@ -689,7 +689,7 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
     }
 
     if (g_statFirst.match(text).hasMatch()) {
-        out.append(closeSheet());
+        out.append(cutSheet());
         m_stat.emplace();
         m_statPaging = PagedListing{};
         m_statLines = QStringList{text};
@@ -701,7 +701,7 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
     }
 
     if (auto score = parseScoreLine(text)) {
-        out.append(closeSheet());
+        out.append(cutSheet());
         out.scores.push_back(std::move(*score));
         m_lastKind = CharLineKindEnum::SCORE;
         return out;
@@ -733,7 +733,7 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
             return out;
         }
         if (m_sheetInEffects) {
-            out.append(closeSheet());
+            out.append(cutSheet());
             return out;
         }
         m_sheetLines.append(text);
@@ -985,6 +985,14 @@ bool CharLinesTracker::readSheetLine(const QString &text, CharReplies &out)
         return true;
     }
     return false;
+}
+
+CharReplies CharLinesTracker::cutSheet()
+{
+    if (m_sheet.has_value() && m_sheetInEffects) {
+        m_sheet->effectsKnown = false;
+    }
+    return closeSheet();
 }
 
 CharReplies CharLinesTracker::closeSheet()
