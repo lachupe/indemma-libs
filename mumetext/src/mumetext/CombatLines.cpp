@@ -3,6 +3,7 @@
 
 #include "CombatLines.h"
 
+#include "CharFollowers.h"
 #include "LineText.h"
 
 #include <algorithm>
@@ -1155,6 +1156,7 @@ const AffectLine g_affectLines[] = {
     AFFECT_LINE(R"(^You feel protected\.$)", UP, "shield"),
     AFFECT_LINE(R"(^Your magical shield wears off\.$)", DOWN, "shield"),
     AFFECT_LINE(R"(^Your protection is revitali[sz]ed\.$)", REFRESH, "shield"),
+    AFFECT_LINE(R"(^Your control on (?<w>.+?) is renewed!$)", REFRESH, "charm"),
     AFFECT_LINE(R"(^You start glowing\.$)", UP, "sanctuary"),
     AFFECT_LINE(R"(^(?<w>.+?) is surrounded by a (?:dim |brilliant )?white aura\.$)",
                 UP,
@@ -2061,12 +2063,28 @@ std::optional<CombatEvent> parseCombatLine(const QString &raw)
         event.quality = m.captured(u"q");
         return event;
     }
+    if (line == QStringLiteral("You stored it.")
+        || line == QStringLiteral("Your mind feels empty for a while.")
+        || line == QStringLiteral("You blast the area with magical energies.")
+        || line.endsWith(QStringLiteral(" blasts the area with magical energies."))) {
+        CombatEvent event = make(CombatKindEnum::STORED, line);
+        event.actor = QStringLiteral("you");
+        if (line == QStringLiteral("You stored it.")) {
+            event.phase = CombatPhaseEnum::UP;
+        } else if (line == QStringLiteral("Your mind feels empty for a while.")) {
+            event.phase = CombatPhaseEnum::DOWN;
+        } else {
+            event.phase = CombatPhaseEnum::BROKEN;
+        }
+        return event;
+    }
     if (g_recall.match(line).hasMatch()) {
         CombatEvent event = make(CombatKindEnum::CAST, line);
         event.phase = CombatPhaseEnum::STARTED;
         event.actor = QStringLiteral("you");
         event.quality = QStringLiteral("quick");
         event.detail = QStringLiteral("stored");
+        event.effect = QStringLiteral("stored");
         return event;
     }
     if ((m = g_concentrationBroken.match(line)).hasMatch()) {
@@ -2263,6 +2281,8 @@ std::string_view to_string_view(const CombatKindEnum kind)
         return "condition";
     case CombatKindEnum::DEATH:
         return "death";
+    case CombatKindEnum::STORED:
+        return "stored";
     case CombatKindEnum::EXPERIENCE:
         return "experience";
     case CombatKindEnum::CAST:
@@ -2350,21 +2370,10 @@ QString combatName(const QString &name)
     return who(name);
 }
 
-QString spellOfCastCommand(const QString &verb, const QString &args)
+namespace {
+NODISCARD QString spellByPrefix(const QString &nameTyped)
 {
-    if (verb.isEmpty() || !QStringLiteral("cast").startsWith(verb)) {
-        return QString{};
-    }
-    const qsizetype open = args.indexOf(QLatin1Char('\''));
-    if (open < 0) {
-        return QString{};
-    }
-    qsizetype close = args.indexOf(QLatin1Char('\''), open + 1);
-    if (close < 0) {
-        close = args.size();
-    }
-    const QStringList typed
-        = args.mid(open + 1, close - open - 1).toLower().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    const QStringList typed = nameTyped.toLower().split(QLatin1Char(' '), Qt::SkipEmptyParts);
     if (typed.isEmpty()) {
         return QString{};
     }
@@ -2392,13 +2401,49 @@ QString spellOfCastCommand(const QString &verb, const QString &args)
     }
     return found;
 }
+} // namespace
+
+QString spellOfCastCommand(const QString &verb, const QString &args)
+{
+    if (verb.isEmpty() || !QStringLiteral("cast").startsWith(verb)) {
+        return QString{};
+    }
+    const qsizetype open = args.indexOf(QLatin1Char('\''));
+    if (open < 0) {
+        return QString{};
+    }
+    qsizetype close = args.indexOf(QLatin1Char('\''), open + 1);
+    if (close < 0) {
+        close = args.size();
+    }
+    return spellByPrefix(args.mid(open + 1, close - open - 1));
+}
 
 namespace {
+NODISCARD QString storedSpell(const SentCommand &sent)
+{
+    QString name;
+    if (sent.verb.size() >= 3 && QStringLiteral("store").startsWith(sent.verb)) {
+        name = sent.args.trimmed();
+    } else if (spellOfCastCommand(sent.verb, sent.args) == QStringLiteral("store")) {
+        const qsizetype open = sent.args.indexOf(QLatin1Char('\''));
+        const qsizetype close = sent.args.indexOf(QLatin1Char('\''), open + 1);
+        if (close >= 0) {
+            name = sent.args.mid(close + 1).trimmed();
+        }
+    }
+    if (name.startsWith(QLatin1Char('\'')) && name.endsWith(QLatin1Char('\'')) && name.size() > 1) {
+        name = name.mid(1, name.size() - 2);
+    }
+    return spellByPrefix(name);
+}
+
 NODISCARD bool answersCastCommand(const CombatEvent &event)
 {
     return event.kind == CombatKindEnum::CAST && event.actor == QStringLiteral("you")
            && (event.phase == CombatPhaseEnum::STARTED || event.phase == CombatPhaseEnum::REFUSED)
-           && event.effect.isEmpty() && event.quality != QStringLiteral("midway");
+           && (event.effect.isEmpty() || event.effect == QStringLiteral("stored"))
+           && event.quality != QStringLiteral("midway");
 }
 
 NODISCARD bool endsAtPrompt(const QString &skill)
@@ -2444,10 +2489,13 @@ void OwnCastTracker::receiveEvent(const CombatEvent &event)
         m_casting = event.phase == CombatPhaseEnum::STARTED;
         m_released = event.phase == CombatPhaseEnum::DONE;
         m_spell = m_casting ? event.detail : QString{};
+        m_charming = m_casting && m_spell == QStringLiteral("charm");
         if (m_skill != QStringLiteral("bash")) {
             m_skill.clear();
         }
         m_turns = 0;
+    } else if (event.kind == CombatKindEnum::AFFECT && event.detail == QStringLiteral("charm")) {
+        m_charming = false;
     } else if (event.kind == CombatKindEnum::SKILL && yours) {
         const bool under = event.phase == CombatPhaseEnum::STARTED
                            || event.phase == CombatPhaseEnum::STEP;
@@ -2465,6 +2513,29 @@ void OwnCastTracker::receiveEvent(const CombatEvent &event)
     }
 }
 
+std::optional<CombatEvent> OwnCastTracker::charmChange(const CharFollowers &state, const QString &line)
+{
+    if (!m_casting || !m_charming || !line.endsWith(QStringLiteral(" starts following you."))) {
+        return std::nullopt;
+    }
+    const auto joined = parseFollowerLine(line);
+    if (!joined || joined->kind != FollowerLineEnum::FOLLOWS || joined->leader != QStringLiteral("you")) {
+        return std::nullopt;
+    }
+    for (const CharFollower &member : state.followers) {
+        if (member.kind == FollowerKindEnum::CHARMIE && member.state == FollowerStateEnum::FOLLOWING
+            && member.name == joined->name && member.label == joined->label) {
+            m_charming = false;
+            CombatEvent event = make(CombatKindEnum::AFFECT, line);
+            event.phase = CombatPhaseEnum::UP;
+            event.detail = QStringLiteral("charm");
+            event.actor = member.name;
+            return event;
+        }
+    }
+    return std::nullopt;
+}
+
 void OwnCastTracker::attribute(CombatEvent &event) const
 {
     const bool own = event.kind == CombatKindEnum::SKILL ? m_skill == event.detail
@@ -2472,12 +2543,18 @@ void OwnCastTracker::attribute(CombatEvent &event) const
     if (event.casterUnnamed && event.actor.isEmpty() && own) {
         event.actor = QStringLiteral("you");
     }
+    if (event.kind == CombatKindEnum::STORED && event.phase == CombatPhaseEnum::UP) {
+        if (const auto sent = queryCommand({}, CommandMatchEnum::IN_TURN)) {
+            event.detail = storedSpell(*sent);
+        }
+    }
     if (answersCastCommand(event) && event.phase == CombatPhaseEnum::STARTED) {
         const auto command = queryCommand(
             [](const SentCommand &sent) {
                 return !sent.verb.isEmpty() && QStringLiteral("cast").startsWith(sent.verb);
             },
-            CommandMatchEnum::BY_WORDS);
+            event.effect == QStringLiteral("stored") ? CommandMatchEnum::IN_TURN
+                                                     : CommandMatchEnum::BY_WORDS);
         if (command.has_value()) {
             const QString spell = spellOfCastCommand(command->verb, command->args);
             if (!spell.isEmpty()) {

@@ -349,6 +349,7 @@ std::optional<CharRefused> refusedFromCombat(const CombatEvent &event)
         case CombatKindEnum::BASH:
         case CombatKindEnum::CONDITION:
         case CombatKindEnum::DEATH:
+        case CombatKindEnum::STORED:
         case CombatKindEnum::EXPERIENCE:
         case CombatKindEnum::SELF:
         case CombatKindEnum::AFFECT:

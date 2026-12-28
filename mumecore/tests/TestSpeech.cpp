@@ -48,6 +48,8 @@ const Fake g_acted[] = {
 };
 
 const Fake g_said[] = {
+    {"You stored it.", "MMapper.Combat.Event", R"("kind":"stored")"},
+    {"Your mind feels empty for a while.", "MMapper.Combat.Event", R"("kind":"stored")"},
     {"A wight-noble disappears into nothing.", "MMapper.Combat.Event", R"("detail":"disappeared")"},
     {"You receive your share of experience.", "MMapper.Combat.Event", R"("kind":"experience")"},
     {"You are hungry.", "MMapper.Char.Needs", "hungry"},

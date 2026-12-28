@@ -75,7 +75,8 @@ enum class NODISCARD CombatKindEnum : uint8_t {
     /// ("you" for the player), the mount the target.
     RIDE,
     /// MUME explicitly awarded the player a share of experience.
-    EXPERIENCE
+    EXPERIENCE,
+    STORED
 };
 
 /// A blow stopped by a block or by somebody stepping in to take it is a PARRY, with detail
@@ -164,6 +165,8 @@ NODISCARD QString combatName(const QString &name);
 
 NODISCARD QString spellOfCastCommand(const QString &verb, const QString &args);
 
+struct CharFollowers;
+
 class NODISCARD OwnCastTracker final : public LineReader
 {
 public:
@@ -179,12 +182,14 @@ private:
     int m_prompts = 0;
     int m_missilePrompts = 0;
     bool m_casting = false;
+    bool m_charming = false;
     /// The last prompt ended the player's own cast.
     bool m_released = false;
 
 public:
     /// Every event parseCombatLine() found, in order.
     void receiveEvent(const CombatEvent &event);
+    NODISCARD std::optional<CombatEvent> charmChange(const CharFollowers &state, const QString &line);
     void attribute(CombatEvent &event) const;
     /// A prompt arrived (MUME's <prompt> element, not a twiddler).
     NODISCARD std::optional<CombatEvent> receivePrompt();
@@ -207,6 +212,7 @@ public:
         m_prompts = 0;
         m_missilePrompts = 0;
         m_casting = false;
+        m_charming = false;
         m_released = false;
     }
 };

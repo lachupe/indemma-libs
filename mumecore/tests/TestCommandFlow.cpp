@@ -390,6 +390,44 @@ void retireTest()
 
 void refusedCommandsTest()
 {
+    Game storeGame;
+    storeGame.enter();
+    std::ignore = storeGame.input("s-1", "store armour");
+    storeGame.feed("Your mind is too full to store it.\r\n" + PROMPT);
+    check(storeGame.count("MMapper.Combat.Event", R"("kind":"stored")") == 0,
+          "a failed store adds no spell");
+    std::ignore = storeGame.input("s-2", "cast n 'store' fireb");
+    storeGame.feed("You start to concentrate...\r\nYou stored it.\r\n");
+    check(storeGame.count("MMapper.Combat.Event", R"("kind":"stored")") == 1
+              && storeGame.lastPackage("MMapper.Combat.Event").find(R"("detail":"fireball")")
+                     != std::string::npos,
+          "confirmed store uses its own command: " + storeGame.lastPackage("MMapper.Combat.Event"));
+    storeGame.feed(PROMPT);
+    std::ignore = storeGame.input("s-3", "cast 'fireb' orc");
+    storeGame.feed("You quickly recall your stored spell...\r\n");
+    check(storeGame.count("MMapper.Combat.Event", R"("effect":"stored")") == 1
+              && storeGame.lastPackage("MMapper.Combat.Event").find(R"("detail":"fireball")")
+                     != std::string::npos,
+          "a stored recall names the spell: " + storeGame.lastPackage("MMapper.Combat.Event"));
+
+    Game charmGame;
+    charmGame.enter();
+    charmGame.feed("A huge wolf starts following you.\r\n" + PROMPT);
+    check(charmGame.count("MMapper.Combat.Event", R"("detail":"charm")") == 0,
+          "an ordinary follower has no charm start");
+    std::ignore = charmGame.input("ch-1", "cast 'charm' eagle");
+    charmGame.feed("You start to concentrate...\r\n");
+    charmGame.clearPackages();
+    charmGame.feed("Stolb starts following you.\r\nA trained horse starts following you.\r\n");
+    check(charmGame.count("MMapper.Combat.Event", R"("detail":"charm")") == 0,
+          "players and mounts have no charm start");
+    charmGame.feed("A mother eagle starts following you.\r\n");
+    check(charmGame.count("MMapper.Combat.Event", R"("phase":"up")") == 1
+              && charmGame.count("MMapper.Combat.Event", R"("actor":"a mother eagle")") == 1,
+          "the charmie joining during a charm cast starts its timer");
+    charmGame.feed("A strange beast starts following you.\r\n" + PROMPT);
+    check(charmGame.count("MMapper.Combat.Event", R"("phase":"up")") == 1,
+          "one charm cast accounts for at most one start");
     Game castGame;
     castGame.enter();
     std::ignore = castGame.input("c-1", "cast 'fireball' orc");

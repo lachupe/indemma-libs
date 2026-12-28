@@ -728,6 +728,10 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
             // behind or back. The answer to an `order` goes out at the prompt that ends it.
             if (const auto followers = m_followersTracker.receiveLine(plain, nowSecs)) {
                 m_observer.observeCharFollowers(*followers);
+                if (const auto charm = m_ownCastTracker.charmChange(*followers, plain)) {
+                    m_observer.observeSentToUserCombat(*charm);
+                    tagCombat(facts, *charm);
+                }
                 facts.tags.insert(LineTagEnum::FOLLOWERS);
             }
             // Shops, guilds, inns and trophies, read the same way.

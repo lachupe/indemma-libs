@@ -165,6 +165,7 @@ void tagCombat(LineFacts &facts, const CombatEvent &event)
     case CombatKindEnum::DEATH:
         facts.tags.insert(LineTagEnum::COMBAT_DEATH);
         break;
+    case CombatKindEnum::STORED:
     case CombatKindEnum::CAST:
         facts.tags.insert(LineTagEnum::COMBAT_CAST);
         break;

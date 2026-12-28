@@ -1707,6 +1707,37 @@ void TestCombatLines::castVariantsTest()
     });
     QCOMPARE(parsed("You quickly recall your stored spell...").quality, QString("quick"));
 
+    QCOMPARE(parsed("You quickly recall your stored spell...").effect, QString("stored"));
+    checkEvents({
+        {"You stored it.", CombatKindEnum::STORED, CombatPhaseEnum::UP, "you", "", ""},
+        {"Your mind feels empty for a while.",
+         CombatKindEnum::STORED,
+         CombatPhaseEnum::DOWN,
+         "you",
+         "",
+         ""},
+        {"You blast the area with magical energies.",
+         CombatKindEnum::STORED,
+         CombatPhaseEnum::BROKEN,
+         "you",
+         "",
+         ""},
+        {"An elf blasts the area with magical energies.",
+         CombatKindEnum::STORED,
+         CombatPhaseEnum::BROKEN,
+         "you",
+         "",
+         ""},
+        {"Your control on a huge wolf is renewed!",
+         CombatKindEnum::AFFECT,
+         CombatPhaseEnum::REFRESH,
+         "a huge wolf",
+         "",
+         "charm"},
+    });
+    QVERIFY(!parseCombatLine(QStringLiteral("A huge wolf starts following you.")));
+    QVERIFY(!parseCombatLine(QStringLiteral("You failed.")));
+
     // A stored spell starts the cast the prompt ends like any other.
     OwnCastTracker tracker;
     tracker.receiveEvent(parsed("You quickly recall your stored spell..."));
@@ -2979,6 +3010,26 @@ void TestCombatLines::ownSpellNameTest()
         }
         return event;
     };
+    std::ignore = commands.add(SentCommand{"sto fireb"});
+    std::ignore = commands.add(SentCommand{"cast n 'store' magic m"});
+    QCOMPARE(feed("You stored it.")->detail, QString("fireball"));
+    commands.pop();
+    QCOMPARE(feed("You stored it.")->detail, QString("magic missile"));
+    commands.pop();
+    std::ignore = commands.add(SentCommand{"store magic"});
+    QVERIFY(feed("You stored it.")->detail.isEmpty());
+    commands.pop();
+    std::ignore = commands.add(SentCommand{"look"});
+    std::ignore = commands.add(SentCommand{"store armour"});
+    std::ignore = commands.add(SentCommand{"cast 'lightning bolt' orc"});
+    QVERIFY(feed("You stored it.")->detail.isEmpty());
+    QCOMPARE(feed("You quickly recall your stored spell...")->detail, QString("stored"));
+    std::ignore = tracker.receivePrompt();
+    commands.clear();
+    std::ignore = commands.add(SentCommand{"cast 'fireb' orc"});
+    QCOMPARE(feed("You quickly recall your stored spell...")->detail, QString("fireball"));
+    std::ignore = tracker.receivePrompt();
+    commands.pop();
     std::ignore = commands.add(SentCommand{"cast 'cu se' Torkild", 1000});
     const auto started = feed("You start to concentrate...");
     QCOMPARE(started->detail, QString("cure serious"));
