@@ -16,6 +16,8 @@ struct Fake final
 };
 
 const Fake g_acted[] = {
+    {"A wight-noble disappears into nothing.", "MMapper.Combat.Event", R"("detail":"disappeared")"},
+    {"You receive your share of experience.", "MMapper.Combat.Event", R"("kind":"experience")"},
     {"Bob stores your stuff in the safe, and helps you into your chamber.",
      "MMapper.Session.State",
      R"("game":"rented")"},
@@ -36,6 +38,8 @@ const Fake g_acted[] = {
 };
 
 const Fake g_said[] = {
+    {"A wight-noble disappears into nothing.", "MMapper.Combat.Event", R"("detail":"disappeared")"},
+    {"You receive your share of experience.", "MMapper.Combat.Event", R"("kind":"experience")"},
     {"You are hungry.", "MMapper.Char.Needs", "hungry"},
     {"You are dead! Sorry...", "MMapper.Combat.Event", ""},
     {"Alas, you cannot go that way...", "MMapper.Char.Refused", ""},

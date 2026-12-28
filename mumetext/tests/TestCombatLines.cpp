@@ -215,6 +215,17 @@ void TestCombatLines::deathAndConditionTest()
     QCOMPARE(dead.actor, QString("A renegade uruk"));
     QCOMPARE(parsed("*a Man* has drawn his last breath! R.I.P.").actor, QString("*a Man*"));
 
+    const CombatEvent vanished = parsed("A wight-noble disappears into nothing.");
+    QCOMPARE(vanished.kind, CombatKindEnum::DEATH);
+    QCOMPARE(vanished.actor, QString("A wight-noble"));
+    QCOMPARE(vanished.detail, QString("disappeared"));
+    const CombatEvent share = parsed("You receive your share of experience.");
+    QCOMPARE(share.kind, CombatKindEnum::EXPERIENCE);
+    QCOMPARE(share.actor, QString("you"));
+    QCOMPARE(to_string_view(share.kind), std::string_view("experience"));
+    QVERIFY(!parseCombatLine(QStringLiteral("Bob says 'You receive your share of experience.'")));
+    QVERIFY(!parseCombatLine(QStringLiteral("Bob says 'A wight-noble disappears into nothing.'")));
+
     const CombatEvent down = parsed(
         "A renegade uruk is incapacitated and will slowly die, if not aided.");
     QCOMPARE(down.kind, CombatKindEnum::CONDITION);

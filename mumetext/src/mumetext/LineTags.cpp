@@ -160,6 +160,8 @@ void tagCombat(LineFacts &facts, const CombatEvent &event)
     case CombatKindEnum::CONDITION:
         facts.tags.insert(LineTagEnum::COMBAT_CONDITION);
         break;
+    case CombatKindEnum::EXPERIENCE:
+        break; // The general combat tag applies, without implying a corpse.
     case CombatKindEnum::DEATH:
         facts.tags.insert(LineTagEnum::COMBAT_DEATH);
         break;
