@@ -284,6 +284,9 @@ void cutShortTest()
     Game game;
     const auto afflict = [&]() {
         game.type("stat");
+        game.feed(STAT + "\r\n" + PROMPT);
+        game.clear();
+        game.type("stat");
         game.feed(STAT + STAT_REST + wound + "\r\n" + PROMPT);
         check(game.has("MMapper.Char.Affects", R"("location":"head")"), "stat tells the wounds");
         game.clear();
