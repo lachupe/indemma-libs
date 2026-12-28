@@ -210,6 +210,9 @@ GmcpMessage makeQuietReply(const QuietReplyState &state)
     obj["lines"] = QJsonArray::fromStringList(state.lines);
     obj["paged"] = state.paged;
     obj["complete"] = state.complete;
+    if (state.processed) {
+        obj["processed"] = true;
+    }
     if (state.complete && !state.sheet.isEmpty()) {
         obj["sheet"] = state.sheet;
         if (state.status == TradeStatusEnum::DONE && !state.paged && state.checkpoint > 0
@@ -260,6 +263,15 @@ CommandRunner::CommandRunner(GameObserver &observer, CommandList &commands, Publ
         }
     });
     m_observer.sig2_itemBlock.connect(m_lifetime, [this](const ItemBlock &block) {
+        if (bracketed() && m_op->state.step == 2 && m_op->replying && !block.peek
+            && block.owner == QStringLiteral("you")) {
+            const auto expected = m_op->state.action == QStringLiteral("inventory")
+                                      ? ItemBlockKindEnum::INVENTORY
+                                      : ItemBlockKindEnum::EQUIPMENT;
+            if (block.kind == expected) {
+                m_op->bracket->listed = block.complete;
+            }
+        }
         if (block.kind == ItemBlockKindEnum::INVENTORY && !block.peek && block.complete) {
             auto [total, items] = inventorySnapshotOf(block);
             m_lastInventoryCount = total;
@@ -547,6 +559,12 @@ void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &cont
         || (!sourceValue.isUndefined() && !sourceValue.isNull() && !sourceValue.isString())) {
         return refuse("invalid arguments");
     }
+    const auto bracket = boolOption(payload, "bracket");
+    if (!bracket || (*bracket && (!*isAutoOpt || *holdOpt
+                                 || (text != QStringLiteral("inventory")
+                                     && text != QStringLiteral("equipment"))))) {
+        return refuse("invalid arguments");
+    }
     const bool isAuto = *sheet || *isAutoOpt;
     const bool instant = text == QStringLiteral("info") || text == QStringLiteral("stat")
                          || text == QStringLiteral("info MMXP %l %x %X %t %T");
@@ -590,6 +608,18 @@ void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &cont
         tryStartQueuedRead();
     }
 
+    if (*bracket) {
+        const auto recent = std::count_if(m_instantReads.begin(), m_instantReads.end(),
+                                          [this](const int64_t at) {
+                                              return m_commands.now() - at < INSTANT_WINDOW_MS;
+                                          });
+        if (recent > static_cast<int>(MAX_INSTANT_READS) - 2) {
+            return refuse("marker budget");
+        }
+        if (!canStartQuiet(policy) || !m_commands.canContinueListing() || m_commands.hasUnanswered()) {
+            return refuse("busy");
+        }
+    }
     const QString wire = *sheet ? marked_info::command() : text;
     if (canStartQuiet(policy)) {
         Operation op;
@@ -599,7 +629,13 @@ void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &cont
         op.state.action = wire;
         op.state.step = 1;
         op.source = source;
-        op.commands << wire;
+        if (*bracket) {
+            op.bracket = Bracket{m_commands.now() + CommandList::STEP_TIMEOUT_MS};
+            op.commands << marked_info::boundary() << wire << marked_info::boundary();
+            op.instantRead = true;
+        } else {
+            op.commands << wire;
+        }
         op.serial = ++m_serial;
         m_op.emplace(std::move(op));
         updateQueuedReasons();
@@ -747,7 +783,9 @@ CommandRequest CommandRunner::stepRequest(const int step) const
     request.owner = op.serial;
     request.step = step;
     if (op.kind == KindEnum::QUIET) {
-        request.id = op.state.id;
+        if (!op.bracket || step == 2) {
+            request.id = op.state.id;
+        }
         request.sender = QStringLiteral("read");
         request.source = op.source;
         return request;
@@ -812,7 +850,8 @@ void CommandRunner::finish(const TradeStatusEnum status,
         }
         QuietReplyState reply;
         reply.id = op.state.id;
-        reply.text = op.commands.front();
+        reply.text = op.bracket ? op.state.action : op.commands.front();
+        reply.processed = op.bracket && op.bracket->processed;
         reply.status = status;
         reply.reason = reason;
         reply.lines = op.stepText;
@@ -911,6 +950,11 @@ void CommandRunner::beforePlayerLine(const QString &text)
     if (!m_op.has_value()) {
         return;
     }
+    if (bracketed()) {
+        quitPager();
+        abort(QStringLiteral("player input"));
+        return;
+    }
     if (quiet()) {
         if (m_commands.pagerOwned()) {
             quitPager();
@@ -968,6 +1012,9 @@ void CommandRunner::onCommandLeft(const ListedCommand &command)
         m_observer.observeQuietCommand(QuietCommandEnum::BEGIN, command.request.text);
         return;
     }
+    if (bracketed()) {
+        abort(QStringLiteral("overlapping command"));
+    }
     if (command.request.owner != 0) {
         return;
     }
@@ -977,6 +1024,10 @@ void CommandRunner::onCommandLeft(const ListedCommand &command)
 
 void CommandRunner::onEmptyLineLeft()
 {
+    if (bracketed()) {
+        abort(QStringLiteral("overlapping command"));
+        return;
+    }
     onForeignLine(QString{});
 }
 
@@ -1389,6 +1440,12 @@ void CommandRunner::evaluateCheckRead(const Operation &op, const TradeStatusEnum
 void CommandRunner::onQuietLine(const QString &raw)
 {
     Operation &op = *m_op;
+    if (op.bracket && op.state.step != 2) {
+        if (marked_info::matchesBoundary(op.commands.at(op.state.step - 1), raw)) {
+            op.bracket->matched = true;
+        }
+        return;
+    }
     const QString line = chompLine(raw);
     if (!line.trimmed().isEmpty()) {
         ++op.replyLines;
@@ -1407,6 +1464,10 @@ bool CommandRunner::onPager(const PagerLine &pager)
     const ListedCommand *const oldest = m_commands.oldestSent();
     const bool owned = m_op.has_value() && m_op->replying
                        && (quiet() ? pager.hidden : oldest == nullptr || isStep(*oldest));
+    if (bracketed() && (!owned || m_op->state.step != 2)) {
+        abort(QStringLiteral("pager open"));
+        return false;
+    }
     if (!owned) {
         return false;
     }
@@ -1432,9 +1493,66 @@ bool CommandRunner::onPager(const PagerLine &pager)
     return true;
 }
 
+bool CommandRunner::bracketExpired()
+{
+    if (!bracketed() || m_commands.now() < m_op->bracket->deadline) {
+        return false;
+    }
+    quitPager();
+    finish(TradeStatusEnum::FAILED, QStringLiteral("timeout"), true);
+    return true;
+}
+
+void CommandRunner::onBracketPrompt()
+{
+    if (bracketExpired() || !m_op->replying) {
+        return;
+    }
+    Operation &op = *m_op;
+    Bracket &bracket = *op.bracket;
+    if (op.state.step != 2 && !bracket.matched) {
+        if (op.ended) {
+            finish(TradeStatusEnum::FAILED, QStringLiteral("invalid marker"), false);
+        }
+        return;
+    }
+    if (op.state.step == 3) {
+        bracket.processed = true;
+        if (bracket.listed && !op.truncated) {
+            finish(TradeStatusEnum::DONE, QString{}, false);
+        } else {
+            finish(TradeStatusEnum::FAILED, QStringLiteral("unrecognised listing"), false);
+        }
+        return;
+    }
+    // A redraw after unrelated XML traffic can precede the listing or its pager.
+    const auto &lines = m_commands.block().lines;
+    if (op.state.step == 2 && !op.ended
+        && std::none_of(lines.begin(), lines.end(), [](const AnswerBlock::Line &line) {
+               return line.mark == MudLineMarkEnum::PLAIN && !line.text.trimmed().isEmpty();
+           })) {
+        return;
+    }
+    if (!m_commands.canContinueListing()) {
+        abort(QStringLiteral("interrupted"));
+        return;
+    }
+    if (!op.ended) {
+        m_observer.observeQuietCommand(QuietCommandEnum::END);
+    }
+    ++op.state.step;
+    bracket.matched = false;
+    op.replying = false;
+    op.ended = false;
+    op.instantRead = op.state.step == 3;
+    m_commands.submit(stepRequest(op.state.step));
+}
+
 void CommandRunner::onPrompt()
 {
-    if (quiet() && m_op->ended) {
+    if (bracketed()) {
+        onBracketPrompt();
+    } else if (quiet() && m_op->ended) {
         if (m_op->replyLines > 0) {
             finish(TradeStatusEnum::DONE, QString{}, false);
         } else {
@@ -1457,6 +1575,10 @@ void CommandRunner::onPrompt()
 
 void CommandRunner::onFightStarted()
 {
+    if (bracketed()) {
+        quitPager();
+        abort(QStringLiteral("fight"));
+    }
     if (m_op.has_value() && !quiet()) {
         m_op->state.unanswered = m_op->replying || (m_op->stepDispatched && !m_op->stepCounted);
         finish(TradeStatusEnum::STOPPED,
@@ -1479,6 +1601,7 @@ void CommandRunner::onFightStarted()
 
 void CommandRunner::onTick()
 {
+    bracketExpired();
     if (m_op.has_value() && !quiet() && m_op->waitingNextStep && !m_commands.hasUnanswered()) {
         m_op->waitingNextStep = false;
         startStep();

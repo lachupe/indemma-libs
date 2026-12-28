@@ -528,6 +528,27 @@ void TestItemLines::itemEventTest()
     QCOMPARE(e.action, A::WEAR);
     QCOMPARE(e.slot, QStringLiteral("back"));
 
+    e = eventOf(QStringLiteral("You put a crossbow over your shoulder."));
+    QCOMPARE(e.action, A::WEAR);
+    QCOMPARE(e.item, QStringLiteral("a crossbow"));
+    QCOMPARE(e.slot, QStringLiteral("across_back"));
+    e = eventOf(QStringLiteral("You put an old length of iron chain around your neck."));
+    QCOMPARE(e.action, A::WEAR);
+    QCOMPARE(e.item, QStringLiteral("an old length of iron chain"));
+    QCOMPARE(e.slot, QStringLiteral("neck"));
+    e = eventOf(QStringLiteral("You cover your arms with a fine pair of rigid leather sleeves."));
+    QCOMPARE(e.action, A::WEAR);
+    QCOMPARE(e.item, QStringLiteral("a fine pair of rigid leather sleeves"));
+    QCOMPARE(e.slot, QStringLiteral("arms"));
+    e = eventOf(QStringLiteral("You put a ring in a pouch over your shoulder."));
+    QCOMPARE(e.action, A::PUT);
+    QCOMPARE(e.container, QStringLiteral("a pouch over your shoulder"));
+
+    e = eventOf(QStringLiteral(
+        "You awkwardly wield a bejewelled oak staff, ready to strike your foes."));
+    QCOMPARE(e.action, A::WIELD);
+    QCOMPARE(e.item, QStringLiteral("a bejewelled oak staff"));
+    QVERIFY(e.place.isEmpty());
     e = eventOf(QStringLiteral("You wield a mighty dwarven axe, looking evil-minded."));
     QCOMPARE(e.action, A::WIELD);
     QCOMPARE(e.item, QStringLiteral("a mighty dwarven axe"));
@@ -667,6 +688,11 @@ void TestItemLines::notItemEventTest()
           QStringLiteral("You grab the handle firmly and begin to turn a wooden crank clockwise."),
           QStringLiteral("You grab the ladder with both hands and feet, and glide down into the "
                          "guardhouse."),
+          QStringLiteral("You cover a campfire."),
+          QStringLiteral("You cover your tracks with leaves."),
+          QStringLiteral("You put a blanket over your campfire."),
+          QStringLiteral("You put a cord around your pack."),
+          QStringLiteral("You put a ring into a pouch over your shoulder."),
           QStringLiteral("You put all your weight against the rock, trying to open it."),
           QStringLiteral("You give a final, mighty thrust of the pickaxe and break down the last "
                          "chunk of the wall, but the strain breaks your pickaxe as well."),
@@ -1064,7 +1090,12 @@ void TestItemLines::quaffAndDrawTest()
         draw.receiveLine(removed);
         draw.receiveEvent(eventOf(removed));
         draw.receiveLine(line);
+        if (const auto event = parseItemEvent(line)) {
+            draw.receiveEvent(*event);
+        }
         done = draw.finish(true);
+        QCOMPARE(done.size(), size_t{1});
+        QCOMPARE(done.front().successes, 1);
         QCOMPARE(done.front().action, QStringLiteral("draw"));
         QVERIFY2(done.front().status == QStringLiteral("observed"), qPrintable(line));
     }

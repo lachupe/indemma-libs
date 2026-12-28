@@ -12,6 +12,7 @@
 #include "mumetext/CharLines.h"
 #include "mumetext/ChunkFrame.h"
 #include "mumetext/GameStateLines.h"
+#include "mumetext/ItemLines.h"
 #include "mumetext/QuietCapture.h"
 #include "mumetext/TradeLines.h"
 
@@ -1447,6 +1448,80 @@ void TestCommandRunner::quietFailuresTest()
     released.trade->setDriving(false);
     QCOMPARE(released.reason(), QStringLiteral("session released"));
     QCOMPARE(released.quiet, (QStringList{"begin", "end"}));
+}
+
+void TestCommandRunner::markedListingTest()
+{
+    const char *request = R"({"id":"read","text":"inventory","auto":true,"bracket":true})";
+    const auto answer = [](Whole &game, QuietTrafficEnum traffic = QuietTrafficEnum::REPLY) {
+        game.flush();
+        game.chunk(false,
+                   game.sent.back().mid(5).replace(QStringLiteral("%l"), QStringLiteral("10"))
+                       + QLatin1Char('\n'),
+                   traffic);
+        game.prompt();
+    };
+    Whole game;
+    game.requestQuiet(request);
+    QCOMPARE(game.sent.size(), 1);
+    QVERIFY(game.sent.first().startsWith(QStringLiteral("info B")));
+    answer(game);
+    QCOMPARE(game.sent.size(), 2);
+    QCOMPARE(game.sent.back(), QStringLiteral("inventory"));
+    game.flush();
+    game.other("A pony leaves.");
+    game.prompt();
+    QCOMPARE(game.sent.size(), 2);
+    game.lines({"You are carrying:", "a lantern", ""});
+    game.observer.observeItemBlock(ItemBlock{});
+    game.prompt();
+    QCOMPARE(game.sent.size(), 3);
+    QVERIFY(game.sent.first() != game.sent.back());
+    answer(game);
+    QVERIFY(!game.replies.empty());
+    QCOMPARE(game.status(), QStringLiteral("done"));
+    QVERIFY(game.last()["processed"].toBool());
+    QVERIFY(game.last()["complete"].toBool());
+    QCOMPARE(game.replyLines(), (QStringList{"You are carrying:", "a lantern"}));
+    QVERIFY(game.shown.contains(QStringLiteral("A pony leaves.\n")));
+    QVERIFY(!game.shown.join(QString{}).contains(game.sent.first().mid(5, 17)));
+    game.requestQuiet(request);
+    QCOMPARE(game.reason(), QStringLiteral("marker budget"));
+    QCOMPARE(game.sent.size(), 3);
+
+    Whole missing;
+    missing.requestQuiet(R"({"id":"eq","text":"equipment","auto":true,"bracket":true})");
+    QCOMPARE(missing.sent.size(), 1);
+    answer(missing);
+    QCOMPARE(missing.sent.back(), QStringLiteral("equipment"));
+    missing.flush();
+    missing.lines({"Unknown equipment format."});
+    missing.prompt();
+    QCOMPARE(missing.sent.size(), 3);
+    answer(missing);
+    QVERIFY(!missing.replies.empty());
+    QCOMPARE(missing.status(), QStringLiteral("failed"));
+    QCOMPARE(missing.reason(), QStringLiteral("unrecognised listing"));
+    QVERIFY(missing.last()["processed"].toBool());
+    QVERIFY(!missing.last()["complete"].toBool());
+    QVERIFY(missing.shown.contains(QStringLiteral("Unknown equipment format.\n")));
+
+    Whole delayed;
+    delayed.requestQuiet(request);
+    QCOMPARE(delayed.sent.size(), 1);
+    delayed.clock += CommandList::STEP_TIMEOUT_MS - 1;
+    answer(delayed);
+    delayed.flush();
+    delayed.lines({"Unknown inventory format."});
+    delayed.prompt();
+    QCOMPARE(delayed.sent.size(), 3);
+    answer(delayed, QuietTrafficEnum::OTHER);
+    ++delayed.clock;
+    delayed.commands->expire();
+    QVERIFY(!delayed.replies.empty());
+    QVERIFY(!delayed.last()["processed"].toBool());
+    QCOMPARE(delayed.reason(), QStringLiteral("timeout"));
+    QCOMPARE(delayed.sent.size(), 3);
 }
 
 void TestCommandRunner::markedInfoTest()

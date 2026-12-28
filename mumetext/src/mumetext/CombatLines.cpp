@@ -735,6 +735,8 @@ const QRegularExpression g_assistRefused{QStringLiteral(R"(^Who do you want to a
 
 const QRegularExpression g_death{QStringLiteral(
     R"(^(?<w>.+?) (?:is dead! R\.I\.P\.|has drawn (?:his|her|its) last breath! R\.I\.P\.)$)")};
+const QRegularExpression g_disappeared{
+    QStringLiteral(R"(^(?<w>[\p{L}\p{M}0-9 ()*-]+) disappears into nothing\.$)")};
 const QRegularExpression g_youDead{QStringLiteral(R"(^You are dead!\s+Sorry\.\.\.$)")};
 // A death cry in the room: "You hear a rooster's death cry as it collapses.", "Your blood freezes
 // as you hear *a Dwarf*'s death cry." (the logs survey: some 8,000 lines of the first form, 1,600
@@ -2005,6 +2007,17 @@ std::optional<CombatEvent> parseCombatLine(const QString &raw)
         event.actor = who(m.captured(u"w"));
         return event;
     }
+    if ((m = g_disappeared.match(line)).hasMatch()) {
+        CombatEvent event = make(CombatKindEnum::DEATH, line);
+        event.actor = who(m.captured(u"w"));
+        event.detail = QStringLiteral("disappeared");
+        return event;
+    }
+    if (line == QStringLiteral("You receive your share of experience.")) {
+        CombatEvent event = make(CombatKindEnum::EXPERIENCE, line);
+        event.actor = QStringLiteral("you");
+        return event;
+    }
     if (g_youDead.match(line).hasMatch()) {
         CombatEvent event = make(CombatKindEnum::DEATH, line);
         event.actor = QStringLiteral("you");
@@ -2250,6 +2263,8 @@ std::string_view to_string_view(const CombatKindEnum kind)
         return "condition";
     case CombatKindEnum::DEATH:
         return "death";
+    case CombatKindEnum::EXPERIENCE:
+        return "experience";
     case CombatKindEnum::CAST:
         return "cast";
     case CombatKindEnum::SELF:

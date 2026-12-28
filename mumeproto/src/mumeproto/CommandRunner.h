@@ -63,6 +63,7 @@ struct NODISCARD QuietReplyState final
     bool paged = false;
     bool complete = false;
     QJsonObject sheet;
+    bool processed = false;
     int64_t checkpoint = 0;
     int64_t wireThrough = 0;
 };
@@ -114,6 +115,13 @@ private:
         QUIET
     };
     enum class NODISCARD ReadPolicy : uint8_t { MANUAL, AUTO, INSTANT };
+    struct NODISCARD Bracket final
+    {
+        int64_t deadline = 0;
+        bool matched = false;
+        bool listed = false;
+        bool processed = false;
+    };
     struct NODISCARD Operation final
     {
         TradeOperationState state;
@@ -126,6 +134,7 @@ private:
         std::optional<int64_t> sessionsLeft;
         QString item;
 
+        std::optional<Bracket> bracket;
         int64_t readSequence = 0;
         bool instantRead = false;
         bool replying = false;
@@ -256,6 +265,9 @@ private:
     void refuse(const QString &id, const QString &action, const QString &reason);
     void onPractised();
     void onQuietLine(const QString &line);
+    void onBracketPrompt();
+    bool bracketExpired();
+    NODISCARD bool bracketed() const { return quiet() && m_op->bracket.has_value(); }
     void noteSettings(const QString &line);
     void clearBaselines();
     void clearPurseAndPackBaselines();

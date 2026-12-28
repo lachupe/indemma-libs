@@ -73,7 +73,9 @@ enum class NODISCARD CombatKindEnum : uint8_t {
     /// somebody getting on or off a mount, told in one line. The detail says which: mount,
     /// dismount, unseated (the mount fell or died under the rider). The rider is the actor
     /// ("you" for the player), the mount the target.
-    RIDE
+    RIDE,
+    /// MUME explicitly awarded the player a share of experience.
+    EXPERIENCE
 };
 
 /// A blow stopped by a block or by somebody stepping in to take it is a PARRY, with detail

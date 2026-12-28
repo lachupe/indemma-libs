@@ -808,6 +808,12 @@ bool CommandList::isQuiet(const bool allowFight) const
            && (!m_quietFrom.has_value() || now() - *m_quietFrom >= QUIET_MS);
 }
 
+bool CommandList::canContinueListing() const
+{
+    return listing() && !fightInRoom() && !quietBlocked() && !hasLeaving() && !m_pagerOpen
+           && !m_spinnerTurnedAt.has_value();
+}
+
 bool CommandList::settled() const
 {
     const int64_t at = now();
