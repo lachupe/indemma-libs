@@ -183,6 +183,7 @@ LineFate LineEngine::run(const LineInput &input, const bool count) const
     };
 
     std::array<PowwowSpan, 10> spans;
+    const SpokenLine spoken{fate.cleaned, fate.xml};
 
     size_t reactionsFrom = 0;
     for (size_t i = 0; i < m_rules.size(); ++i) {
@@ -208,12 +209,14 @@ LineFate LineEngine::run(const LineInput &input, const bool count) const
         }
         const bool byKind = !spec.kindId.isEmpty() && spec.pattern.isEmpty();
         std::optional<PowwowCaptures> found;
+        int from = 0;
         if (byKind) {
             if (fate.kindId != spec.kindId) {
                 continue;
             }
         } else {
-            found = rule.pattern.captures(fate.cleaned, &spans);
+            found = isAction ? rule.pattern.capturesUnsaid(spoken, &spans)
+                             : rule.pattern.captures(fate.cleaned, &spans, &from);
             if (!found.has_value()) {
                 continue;
             }
@@ -261,7 +264,9 @@ LineFate LineEngine::run(const LineInput &input, const bool count) const
                     mark.end = span.end;
                 }
             } else if (!spec.partText.isEmpty()) {
-                const int at = static_cast<int>(fate.cleaned.indexOf(spec.partText));
+                const qsizetype inMatch = fate.cleaned.indexOf(spec.partText, from);
+                const int at = static_cast<int>(
+                    inMatch >= 0 ? inMatch : fate.cleaned.indexOf(spec.partText));
                 if (at >= 0) {
                     mark.start = at;
                     mark.end = at + static_cast<int>(spec.partText.size());

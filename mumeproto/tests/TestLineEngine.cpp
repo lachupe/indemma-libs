@@ -658,6 +658,106 @@ void TestLineEngine::xmlRangesThroughCleaningTest()
     QVERIFY(engine.evaluate(blank).xml.front().empty());
 }
 
+namespace {
+
+NODISCARD LineInput spoken(const QString &before,
+                           const char *const tag,
+                           const QString &speech,
+                           const QString &after = QString())
+{
+    LineInput input = plainLine(before + speech + after);
+    input.xml = {span(1, tag, before.size(), before.size() + speech.size())};
+    return input;
+}
+
+NODISCARD QStringList fired(const QString &pattern, const LineInput &input)
+{
+    LineEngine engine;
+    std::ignore = engine.setRules({action(QStringLiteral("a"), pattern)});
+    const LineFate fate = engine.evaluate(input);
+    if (fate.actions.empty()) {
+        return {};
+    }
+    const PowwowCaptures &found = fate.actions.front().captures;
+    return {found[0], found[1], found[2], found[3]};
+}
+
+} // namespace
+
+void TestLineEngine::actionsIgnoreSpeechTest()
+{
+    const QString unlocks = QStringLiteral("^&3 unlocks the $1.");
+    QCOMPARE(fired(unlocks, plainLine(QStringLiteral("An Orc unlocks the gate."))).value(1),
+             QStringLiteral("gate"));
+    for (const char *const tag : {"say", "tell", "narrate", "shout", "yell", "song", "pray"}) {
+        const LineInput said = spoken({}, tag, QStringLiteral("Bob tells you 'Orc unlocks the gate.'"));
+        QVERIFY2(fired(unlocks, said).isEmpty(), tag);
+        QVERIFY2(fired(QStringLiteral("unlocks the $1."), said).isEmpty(), tag);
+        QVERIFY2(fired(QStringLiteral("&1"), said).isEmpty(), tag);
+    }
+    QVERIFY(fired(unlocks, spoken({}, "emote", QStringLiteral("Bob unlocks the gate."))).isEmpty());
+    QVERIFY(fired(QStringLiteral("^*&3* unlocks the $1."),
+                  spoken({}, "say", QStringLiteral("*Bob* says '*x* unlocks the gate.'")))
+                .isEmpty());
+    QVERIFY(fired(unlocks,
+                  spoken({},
+                         "tell",
+                         QStringLiteral("Bob tells you \u2018\u00e9\u4e2d\U0001F600 unlocks the gate.\u2019")))
+                .isEmpty());
+    LineInput nextLine = spoken({}, "tell", QStringLiteral("Orc unlocks the gate.'"));
+    nextLine.xml.front().continued = true;
+    QVERIFY(fired(unlocks, nextLine).isEmpty());
+}
+
+void TestLineEngine::actionsWrittenForSpeechTest()
+{
+    const LineInput said = spoken({}, "tell", QStringLiteral("Bob tells you 'follow me'"));
+    QCOMPARE(fired(QStringLiteral("^$1 tells you '&2'"), said).value(2), QStringLiteral("follow me"));
+    QCOMPARE(fired(QStringLiteral("$1 tells you"), said).value(1), QStringLiteral("Bob"));
+    QCOMPARE(fired(QStringLiteral("^$1 tells you 'follow $2'"), said).value(2), QStringLiteral("me"));
+    QCOMPARE(fired(QStringLiteral("^&1 tells you '&2'"),
+                   spoken({}, "tell", QStringLiteral("The guard's captain tells you 'halt'")))
+                 .value(1),
+             QStringLiteral("The guard's captain"));
+    QCOMPARE(fired(QStringLiteral("^$1 smiles at you."),
+                   spoken({}, "social", QStringLiteral("Bob smiles at you.")))
+                 .value(1),
+             QStringLiteral("Bob"));
+}
+
+void TestLineEngine::actionsAroundSpeechTest()
+{
+    const QString said = QStringLiteral("Bob says 'Elf unlocks the gate.'");
+    const QStringList after = fired(QStringLiteral("unlocks the $1."),
+                                    spoken({}, "say", said, QStringLiteral(" An Orc unlocks the hatch.")));
+    QCOMPARE(after.value(1), QStringLiteral("hatch"));
+    QCOMPARE(after.value(0), said + QStringLiteral(" An Orc unlocks the hatch."));
+    QCOMPARE(fired(QStringLiteral("^&3 unlocks the $1."),
+                   spoken(QStringLiteral("An Orc unlocks the hatch. "), "say", said))
+                 .value(1),
+             QStringLiteral("hatch"));
+}
+
+void TestLineEngine::actionsWithoutRangesTest()
+{
+    QCOMPARE(fired(QStringLiteral("^&3 unlocks the $1."),
+                   plainLine(QStringLiteral("Bob tells you 'Orc unlocks the gate.'")))
+                 .value(1),
+             QStringLiteral("gate"));
+}
+
+void TestLineEngine::markPartInsideTheMatchTest()
+{
+    LineEngine engine;
+    FateRuleSpec rule = mark(QStringLiteral("m"), QStringLiteral("the orc dies"), "red");
+    rule.partText = QStringLiteral("orc");
+    std::ignore = engine.setRules({rule});
+    const LineFate fate = engine.evaluate(plainLine(QStringLiteral("An orc sees the orc dies")));
+    QVERIFY(fate.mark.has_value());
+    QCOMPARE(fate.mark->start, 16);
+    QCOMPARE(fate.mark->end, 19);
+}
+
 void TestLineEngine::performanceTest()
 {
     LineEngine engine = shipped();

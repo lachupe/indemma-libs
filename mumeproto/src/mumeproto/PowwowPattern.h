@@ -23,6 +23,22 @@ struct NODISCARD PowwowSpan final
     NODISCARD bool valid() const { return start >= 0 && end > start; }
 };
 
+class NODISCARD SpokenLine final
+{
+private:
+    QString m_line;
+    QString m_masked;
+    std::vector<PowwowSpan> m_words;
+
+public:
+    SpokenLine(const QString &line, const std::vector<XmlSpan> &xml);
+
+    NODISCARD const QString &line() const { return m_line; }
+    NODISCARD const QString &masked() const { return m_masked; }
+    NODISCARD bool hasWords() const { return !m_words.empty(); }
+    NODISCARD bool isSaid(int at) const;
+};
+
 class NODISCARD PowwowPattern final
 {
 private:
@@ -44,7 +60,18 @@ public:
     NODISCARD bool matches(const QString &line) const;
     NODISCARD std::optional<PowwowCaptures> captures(const QString &line) const;
     NODISCARD std::optional<PowwowCaptures> captures(const QString &line,
-                                                     std::array<PowwowSpan, 10> *spans) const;
+                                                     std::array<PowwowSpan, 10> *spans,
+                                                     int *from = nullptr) const;
+    NODISCARD std::optional<PowwowCaptures> capturesUnsaid(const SpokenLine &spoken,
+                                                           std::array<PowwowSpan, 10> *spans) const;
+
+private:
+    using Pieces = std::vector<WildcardPattern::Span>;
+    NODISCARD std::optional<Pieces> piecesIn(const QString &line) const;
+    NODISCARD PowwowCaptures capturesOf(const Pieces &pieces,
+                                        const QString &line,
+                                        std::array<PowwowSpan, 10> *spans) const;
+    NODISCARD bool namesUnsaid(const Pieces &pieces, const SpokenLine &spoken) const;
 };
 
 NODISCARD QString cleanLine(const QString &plain, std::vector<XmlSpan> *xml = nullptr);
