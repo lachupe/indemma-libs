@@ -197,6 +197,7 @@ public:
     NODISCARD std::optional<GmcpMessage> stateOf(const QString &id) const;
     NODISCARD int64_t wireSequence() const { return m_wireSequence; }
     NODISCARD bool settled() const;
+    NODISCARD bool canContinueListing() const;
     NODISCARD bool fightInRoom() const;
     NODISCARD int64_t now() const;
     NODISCARD bool isQuiet(bool allowFight = false) const;

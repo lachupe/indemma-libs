@@ -1,5 +1,6 @@
 #include "MarkedInfo.h"
 
+#include <algorithm>
 #include <array>
 
 #include <QRandomGenerator>
@@ -44,8 +45,18 @@ QString marked_info::command()
     return format(QStringLiteral("I%1").arg(id, 10, 16, QLatin1Char('0')));
 }
 
+QString marked_info::boundary()
+{
+    const auto id = QRandomGenerator::system()->generate64();
+    return QStringLiteral("info B%1[%l]").arg(id, 16, 16, QLatin1Char('0'));
+}
+
 QString marked_info::tokenOf(const QString &command)
 {
+    if (command.size() == 26 && command.startsWith(QStringLiteral("info B"))
+        && command.endsWith(QStringLiteral("[%l]"))) {
+        return command.mid(5, 17);
+    }
     if (!command.startsWith(QStringLiteral("info I"))) {
         return {};
     }
@@ -53,9 +64,25 @@ QString marked_info::tokenOf(const QString &command)
     return command == format(token) ? token : QString{};
 }
 
+bool marked_info::matchesBoundary(const QString &command, const QString &answer)
+{
+    const QString token = tokenOf(command);
+    if (!token.startsWith(QLatin1Char('B'))) {
+        return false;
+    }
+    const QString line = answer.trimmed();
+    const QString value = line.mid(token.size() + 1, line.size() - token.size() - 2);
+    return line.startsWith(token + QLatin1Char('[')) && line.endsWith(QLatin1Char(']'))
+           && !value.isEmpty() && value.size() <= 3
+           && std::all_of(value.cbegin(), value.cend(), [](QChar c) { return c.isDigit(); });
+}
+
 bool marked_info::append(const QString &token, QString &answer, const QString &plain)
 {
     const QString line = plain.trimmed();
+    if (token.startsWith(QLatin1Char('B'))) {
+        return matchesBoundary(QStringLiteral("info ") + token + QStringLiteral("[%l]"), line);
+    }
     if (answer.isEmpty() && !line.startsWith(token + QLatin1Char('['))) {
         return false;
     }
