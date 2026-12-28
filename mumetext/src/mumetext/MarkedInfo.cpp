@@ -97,15 +97,15 @@ bool marked_info::append(const QString &token, QString &answer, const QString &p
         const bool atSeparator = line.startsWith(QLatin1Char('|'))
                                  || line.startsWith(QLatin1Char(']'));
         const bool points = separators == 1 && line.startsWith(QLatin1Char('('));
-        if ((!atField && !atSeparator && !points)
-            || (separators < 2 && !line.contains(QLatin1Char('|')) && !points)) {
+        const bool wrapped = closing || points || line.contains(QLatin1Char('|'));
+        if (!wrapped && !((atField || atSeparator) && separators >= 2)) {
             answer.clear();
             return false;
         }
         answer += QLatin1Char(' ');
     }
     answer += line;
-    return closing && !parse(token, answer).isEmpty();
+    return closing;
 }
 
 QJsonObject marked_info::parse(const QString &token, const QString &answer)
@@ -131,24 +131,23 @@ QJsonObject marked_info::parse(const QString &token, const QString &answer)
         if (field.code == 'c' || field.code == 'K') {
             static const QRegularExpression citizen{QStringLiteral(R"(^[\p{L}][\p{L} ,'-]*$)")};
             static const QRegularExpression fame{
-                QStringLiteral(R"(^[\p{L}][\p{L} '-]* \(-?\d[\d,]*\)$)")};
-            if (!(field.code == 'c' ? citizen : fame).match(value).hasMatch()) {
-                return {};
+                QStringLiteral(R"(^[\p{L}][\p{L} '-]*(?<! )(?: \(-?\d[\d,]*\))?$)")};
+            if ((field.code == 'c' ? citizen : fame).match(value).hasMatch()) {
+                obj.insert(key, value);
             }
-            obj.insert(key, value);
             continue;
         }
         if (field.code == 'P') {
             static const QRegularExpression hours{QStringLiteral(R"(^(?:\d{1,3}(?:,\d{3})+|\d+)$)")};
             if (!hours.match(value).hasMatch()) {
-                return {};
+                continue;
             }
             value.remove(QLatin1Char(','));
         }
         bool ok = false;
         const int number = value.toInt(&ok);
         if (!ok) {
-            return {};
+            continue;
         }
         obj.insert(key, number);
     }

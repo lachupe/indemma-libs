@@ -293,7 +293,6 @@ void QuietCapture::hold(const QString &plain, const QuietTrafficEnum traffic, Re
 void QuietCapture::readMarkedLine(const QString &plain, Held &held)
 {
     if (held.kind != HeldEnum::TEXT) {
-        m_sheetStart.reset();
         return;
     }
     const QString line = plain.trimmed();
@@ -310,7 +309,7 @@ void QuietCapture::readMarkedLine(const QString &plain, Held &held)
     }
     if (marked_info::append(m_sheetToken, m_sheetAnswer, line)) {
         for (size_t i = *m_sheetStart; i < m_held.size(); ++i) {
-            m_held[i].answer = true;
+            m_held[i].answer = m_held[i].kind == HeldEnum::TEXT;
         }
         held.answer = true;
         m_sheetStart.reset();

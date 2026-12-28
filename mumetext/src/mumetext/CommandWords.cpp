@@ -225,9 +225,8 @@ NODISCARD AnswerFit fitRead(const QString &command, const AnswerBlock &block)
     if (!token.isEmpty()) {
         QString answer;
         for (const auto &line : block.lines) {
-            if (line.mark != MudLineMarkEnum::PLAIN) {
-                answer.clear();
-            } else if (marked_info::append(token, answer, line.text)) {
+            if (line.mark == MudLineMarkEnum::PLAIN
+                && marked_info::append(token, answer, line.text)) {
                 return done();
             }
         }
