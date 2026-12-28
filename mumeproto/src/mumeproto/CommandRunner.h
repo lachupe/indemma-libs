@@ -89,6 +89,8 @@ public:
     static constexpr int MAX_ARGUMENT_CHARS = 100;
     static constexpr size_t MAX_QUEUED_READS = 8;
     static constexpr size_t MAX_INSTANT_READS = 3;
+    static constexpr size_t MAX_SENT_MARKS = 16;
+    static constexpr int64_t SENT_MARK_MS = 60000;
     static constexpr int64_t INSTANT_WINDOW_MS = 5000;
 
     struct NODISCARD Context final
@@ -224,6 +226,13 @@ private:
     std::optional<Operation> m_op;
     std::deque<QueuedRead> m_queuedReads;
     std::deque<int64_t> m_instantReads;
+    /// The tokens of the marked commands we sent lately: their answers are never shown.
+    struct NODISCARD SentMark final
+    {
+        QString token;
+        int64_t at = 0;
+    };
+    std::deque<SentMark> m_sentMarks;
     uint64_t m_serial = 0;
     bool m_driving = false;
     std::optional<int64_t> m_lastCopper;

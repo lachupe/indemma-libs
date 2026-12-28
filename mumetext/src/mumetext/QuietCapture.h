@@ -71,6 +71,7 @@ class NODISCARD QuietCapture final
 {
 public:
     using Release = std::function<void(bool answer)>;
+    using SentMarks = std::function<bool(const QString &token)>;
 
     struct NODISCARD Verdict final
     {
@@ -85,6 +86,8 @@ private:
     {
         HeldEnum kind = HeldEnum::NOTHING;
         bool answer = false;
+        /// Of an answer to a command we sent: shown to nobody, whether or not it was read.
+        bool ours = false;
         Release release;
     };
 
@@ -101,10 +104,19 @@ private:
     std::optional<size_t> m_sheetStart;
     bool m_sheetSeen = false;
     std::vector<Held> m_held;
+    SentMarks m_sentMarks;
+    // The marked answer being followed by its token, which outlives the read it belongs to.
+    QString m_run;
+    QString m_runAnswer;
+    int m_runLines = 0;
 
 public:
     void receiveCommand(QuietCommandEnum what, const QString &line);
     NODISCARD bool isOpen() const { return m_open; }
+    void setSentMarks(SentMarks fn) { m_sentMarks = std::move(fn); }
+    /// Whether the line may be of an answer to a command we sent, and so has to be held.
+    NODISCARD bool claims(const QString &plain) const;
+    void forgetRun();
 
     void hold(const QString &plain, QuietTrafficEnum traffic, Release release);
     NODISCARD Verdict receivePager(const PagerLine &pager);
@@ -112,6 +124,8 @@ public:
     void reset();
 
 private:
+    NODISCARD bool wasSent(const QString &token) const;
+    NODISCARD QString takeMark(const QString &plain);
     void readMarkedLine(const QString &plain, Held &held);
     void judgeText(bool repeatedPager);
     void judgeBlanks();

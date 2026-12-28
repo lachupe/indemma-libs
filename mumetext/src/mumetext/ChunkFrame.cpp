@@ -74,9 +74,10 @@ void ChunkFrame::hideQuietChunk(MudChunk &chunk)
         chunk.hidden = verdict.hidden;
         m_quietEnded = verdict.ended;
     }
-    chunk.held = m_quiet.isOpen()
-                 && (chunk.kind == MudChunkKindEnum::LINE
-                     || chunk.kind == MudChunkKindEnum::TWIDDLER);
+    chunk.held = (m_quiet.isOpen()
+                  && (chunk.kind == MudChunkKindEnum::LINE
+                      || chunk.kind == MudChunkKindEnum::TWIDDLER))
+                 || (chunk.kind == MudChunkKindEnum::LINE && m_quiet.claims(chunk.plain));
 }
 
 void ChunkFrame::end()
@@ -97,5 +98,6 @@ void ChunkFrame::reset()
     m_chunk = MudChunkKindEnum::LINE;
     m_pagerOpen = false;
     m_quiet.reset();
+    m_quiet.forgetRun();
     m_quietEnded = false;
 }

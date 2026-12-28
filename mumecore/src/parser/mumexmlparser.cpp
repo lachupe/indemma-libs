@@ -157,6 +157,8 @@ MumeXmlParser::MumeXmlParser(MumeClock &mc,
                                          [this](const QuietCommandEnum what, const QString &line) {
                                              m_chunkFrame.receiveQuietCommand(what, line);
                                          });
+    m_chunkFrame.setSentMarks(
+        [this](const QString &token) { return m_observer.sentQuietMark(token); });
     // "X opens the chest." is told in a door's words: a word that names a container is no door.
     m_doorTracker.setNotDoor([](const QString &word) { return namesContainer(word); });
     // Every line reader, in one list: the commands go to each, and a reason resets each that

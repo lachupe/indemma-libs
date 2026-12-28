@@ -64,6 +64,12 @@ QString marked_info::tokenOf(const QString &command)
     return command == format(token) ? token : QString{};
 }
 
+QString marked_info::leadingToken(const QString &line)
+{
+    static const QRegularExpression start{QStringLiteral(R"(^(I[0-9a-f]{10}|B[0-9a-f]{16})\[)")};
+    return start.match(line.trimmed()).captured(1);
+}
+
 bool marked_info::matchesBoundary(const QString &command, const QString &answer)
 {
     const QString token = tokenOf(command);
@@ -98,7 +104,9 @@ bool marked_info::append(const QString &token, QString &answer, const QString &p
                                  || line.startsWith(QLatin1Char(']'));
         const bool points = separators == 1 && line.startsWith(QLatin1Char('('));
         const bool wrapped = closing || points || line.contains(QLatin1Char('|'));
-        if (!wrapped && !((atField || atSeparator) && separators >= 2)) {
+        const bool overfull = separators + line.count(QLatin1Char('|'))
+                              >= static_cast<qsizetype>(fields.size());
+        if (overfull || (!wrapped && !((atField || atSeparator) && separators >= 2))) {
             answer.clear();
             return false;
         }

@@ -394,6 +394,11 @@ CommandRunner::CommandRunner(GameObserver &observer, CommandList &commands, Publ
             clearPurseAndPackBaselines();
         }
     });
+    m_observer.sig2_quietMark.connect(m_lifetime, [this](const QString &token, bool *const sent) {
+        for (const SentMark &mark : m_sentMarks) {
+            *sent = *sent || (mark.token == token && m_commands.now() - mark.at < SENT_MARK_MS);
+        }
+    });
     const auto resetConnection = [this]() {
         clearBaselines();
         m_capturedBaselines.clear();
@@ -401,6 +406,7 @@ CommandRunner::CommandRunner(GameObserver &observer, CommandList &commands, Publ
         m_viewerClaim.reset();
         m_pretypeSent = false;
         m_pretypeSetByPlayer = false;
+        m_sentMarks.clear();
     };
     m_observer.sig2_connected.connect(m_lifetime, resetConnection);
     m_observer.sig2_disconnected.connect(m_lifetime, resetConnection);
@@ -1110,6 +1116,13 @@ void CommandRunner::noteSettings(const QString &line)
 void CommandRunner::onCommandLeft(const ListedCommand &command)
 {
     const auto &request = command.request;
+    const QString token = request.owner != 0 ? marked_info::tokenOf(request.text) : QString{};
+    if (!token.isEmpty()) {
+        if (m_sentMarks.size() >= MAX_SENT_MARKS) {
+            m_sentMarks.pop_front();
+        }
+        m_sentMarks.push_back({token, m_commands.now()});
+    }
     const bool automaticAlias = request.text == QStringLiteral("alias")
                                 && (request.sender == QStringLiteral("read")
                                     || request.sender == QStringLiteral("action")
