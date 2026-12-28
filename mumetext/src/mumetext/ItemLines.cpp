@@ -108,11 +108,14 @@ const QRegularExpression g_wear{
     QStringLiteral(R"(^You wear (.+?) (on|about|around|across|over) your (.+)\.$)")};
 const QRegularExpression g_fasten{
     QStringLiteral(R"(^You fasten (.+?) on your (.+?)(?:, (?:becoming|looking) .+)?\.$)")};
+const QRegularExpression g_coverArms{QStringLiteral(R"(^You cover your arms with (.+)\.$)")};
+const QRegularExpression g_putOverOrAround{QStringLiteral(
+    R"(^You put (?!.* into )(.+?) (?:over your (shoulder)|around your (neck))\.$)")};
 const QRegularExpression g_putOnYour{QStringLiteral(R"(^You put (.+?) (?:on|across) your (.+)\.$)")};
 const QRegularExpression g_putOn{QStringLiteral(R"(^You put (.+?) on (.+)\.$)")};
 const QRegularExpression g_putIn{QStringLiteral(R"(^You put (.+) in (.+)\.$)")};
 const QRegularExpression g_wield{QStringLiteral(
-    R"(^You wield (.+?)(?: as (two-handed) weapon)?(?:, (?:looking|having|becoming) .+)?\.$)")};
+    R"(^You (?:awkwardly )?wield (.+?)(?: as (two-handed) weapon)?(?:, (?:looking|having|becoming|ready to) .+)?\.$)")};
 const QRegularExpression g_hold{QStringLiteral(R"(^You hold (?!on )(.+)\.$)")};
 const QRegularExpression g_grab{
     QStringLiteral(R"(^You grab (?!the handle |the ladder )([^,]+)\.$)")};
@@ -331,6 +334,9 @@ std::optional<ItemEvent> parseItemEvent(const QString &line)
             // "on your belt", and a shield "on your arm, becoming very impressive".
             return placed(A::WEAR, m.captured(1), m.captured(2), text);
         }
+        if (const auto m = g_coverArms.match(text); m.hasMatch()) {
+            return placed(A::WEAR, m.captured(1), QStringLiteral("arms"), text);
+        }
         if (const auto m = g_putOnYour.match(text); m.hasMatch()) {
             // The keyring is a container; a finger, a head or a back is a place.
             if (m.captured(2) == QStringLiteral("keyring")) {
@@ -350,6 +356,9 @@ std::optional<ItemEvent> parseItemEvent(const QString &line)
             ItemEvent result = event(A::PUT, m.captured(1), text);
             result.container = m.captured(2);
             return result;
+        }
+        if (const auto m = g_putOverOrAround.match(text); m.hasMatch()) {
+            return placed(A::WEAR, m.captured(1), m.captured(m.lastCapturedIndex()), text);
         }
         if (const auto m = g_wield.match(text); m.hasMatch()) {
             return placed(A::WIELD, m.captured(1), m.captured(2), text);
