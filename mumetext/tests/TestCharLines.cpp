@@ -1237,4 +1237,55 @@ void TestCharLines::resetTest()
     QVERIFY(tracker.receivePrompt().empty());
 }
 
+void TestCharLines::statCutShortTest()
+{
+    const char *const first = "OB: 7%, DB: -45%, PB: 0%, Armour: 0%. Wimpy: 36. Mood: wimpy.";
+    const char *const second = "Needed: 1,000 xp, 0 tp. Gold: 1. Alert: normal.";
+    const char *const fight = "You barely slash an orc's right hand.";
+
+    const CharReplies cut = feed({first,
+                                  second,
+                                  "Affected by:",
+                                  "- a light wound at the head (clean)",
+                                  fight,
+                                  "- bless",
+                                  PROMPT});
+    QCOMPARE(cut.stats.size(), size_t{1});
+    QVERIFY(!cut.stats.front().complete);
+    QCOMPARE(cut.stats.front().wounds, list({"a light wound at the head (clean)"}));
+
+    CharLinesTracker tracker;
+    for (const char *const line : {first, second, "Affected by:", "- bless"}) {
+        QVERIFY(tracker.receiveLine(QString::fromUtf8(line)).empty());
+    }
+    tracker.reset();
+    QVERIFY(tracker.receivePrompt().empty());
+}
+
+void TestCharLines::infoCutShortTest()
+{
+    const char *const bonus = "Offensive Bonus: 60%, Dodging Bonus: 62%, Parrying Bonus: 60%.";
+    const char *const heading = "You are subjected to the following temporary effects:";
+    const char *const fight = "You barely slash an orc's right hand.";
+
+    for (const char *const interruption :
+         {fight,
+          "37/37 hits, 66/66 mana, and 13/121 moves.",
+          "OB: 7%, DB: -45%, PB: 0%, Armour: 0%. Wimpy: 36. Mood: wimpy."}) {
+        const CharReplies cut = feed({bonus, heading, "- shield", interruption, PROMPT});
+        QVERIFY(!cut.scores.empty());
+        QCOMPARE(cut.scores.front().reply, QString("info"));
+        QVERIFY2(!cut.scores.front().effectsKnown, interruption);
+    }
+
+    const CharReplies blank = feed({bonus, heading, "- shield", "", fight, PROMPT});
+    QCOMPARE(blank.scores.size(), size_t{1});
+    QVERIFY(blank.scores.front().effectsKnown);
+    QCOMPARE(blank.scores.front().effects, list({"shield"}));
+
+    const CharReplies whole = feed({bonus, heading, "- shield", PROMPT});
+    QCOMPARE(whole.scores.size(), size_t{1});
+    QVERIFY(whole.scores.front().effectsKnown);
+}
+
 QTEST_MAIN(TestCharLines)

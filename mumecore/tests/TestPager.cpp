@@ -275,6 +275,38 @@ void statTest()
           "a whole stat still ends what it does not list");
 }
 
+void cutShortTest()
+{
+    const std::string wound = "- a light wound at the head (clean)\r\n";
+    const std::string fight = "You barely slash an orc's right hand.\r\n";
+    const std::string info = "Offensive Bonus: 60%, Dodging Bonus: 62%, Parrying Bonus: 60%.\r\n"
+                             "You are subjected to the following temporary effects:\r\n";
+    Game game;
+    game.type("stat");
+    game.feed(STAT + wound + "\r\n" + PROMPT);
+    check(game.has("MMapper.Char.Affects", "light wound"), "stat tells the wounds");
+    game.clear();
+
+    game.type("stat");
+    game.feed(STAT + fight + PROMPT);
+    check(game.count("MMapper.Char.Stat", R"("complete":false)") == 1,
+          "a fight line cuts stat short");
+    check(game.count("MMapper.Char.Affects") == 0, "and drops no wound");
+    game.clear();
+
+    game.type("info");
+    game.feed(info + "- shield\r\n" + fight + wound + "\r\n" + PROMPT);
+    check(game.count("MMapper.Char.Affects") == 0, "a fight line inside info drops no wound");
+    check(!game.has("MMapper.Char.Score", R"("effects")"), "and info tells no partial effects");
+    game.clear();
+
+    game.type("info");
+    game.feed(info + "- shield\r\n\r\n" + PROMPT);
+    check(game.count("MMapper.Char.Affects") == 1
+              && !game.has("MMapper.Char.Affects", "light wound"),
+          "a whole info still drops the wounds it does not list");
+}
+
 void infoTest()
 {
     const std::string head = "Offensive Bonus: 60%, Dodging Bonus: 62%, Parrying Bonus: 60%.\r\n"
@@ -638,6 +670,7 @@ int main()
     plainTest();
     quitTest();
     statTest();
+    cutShortTest();
     infoTest();
     containerTest();
     shownAgainTest();
