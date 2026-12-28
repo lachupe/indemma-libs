@@ -13,11 +13,12 @@ struct Fake final
     const char *line;
     const char *package;
     const char *needle;
+    bool logged = true;
 };
 
 const Fake g_acted[] = {
     {"A wight-noble disappears into nothing.", "MMapper.Combat.Event", R"("detail":"disappeared")"},
-    {"You receive your share of experience.", "MMapper.Combat.Event", R"("kind":"experience")"},
+    {"You receive your share of experience.", "MMapper.Combat.Event", R"("kind":"experience")", false},
     {"Bob stores your stuff in the safe, and helps you into your chamber.",
      "MMapper.Session.State",
      R"("game":"rented")"},
@@ -69,8 +70,13 @@ void factsTest()
             check(!game.has(fake.package, fake.needle), open + line + " is no " + fake.package);
             check(game.has("MMapper.Xml.Element", R"("tag":")" + tag),
                   open + line + " is still Xml.Element");
-            check(game.has("MMapper.Log.Line", R"("comm.)" + tag),
-                  open + line + " keeps its tag in the Log");
+            if (fake.logged) {
+                check(game.has("MMapper.Log.Line", R"("comm.)" + tag),
+                      open + line + " keeps its tag in the Log");
+            } else {
+                check(!game.has("MMapper.Log.Line", line),
+                      open + line + " still follows the priority-zero XP rule");
+            }
             game.enter();
             game.feed(open + line + "\r\n" + close + PROMPT);
             check(!game.has(fake.package, fake.needle),
