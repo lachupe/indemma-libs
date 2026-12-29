@@ -267,10 +267,11 @@ CommandList::CommandList(GameObserver &observer,
         }
         m_room = position.serverId;
     });
-    m_observer.setCommandLookup([this](const CommandMatchFn &accepts,
-                                       const CommandMatchEnum
-                                           match) { return findCommand(accepts, match); },
-                                [this](const QString &id) { return commandPending(id); });
+    m_observer.setCommandLookup(
+        [this](const CommandMatchFn &accepts, const CommandMatchEnum match) {
+            return findCommand(accepts, match);
+        },
+        [this](const QString &id) { return commandPending(id); });
 }
 
 CommandList::~CommandList()
@@ -724,28 +725,33 @@ std::optional<GmcpMessage> CommandList::stateOf(const QString &id) const
 bool CommandList::hasLeaving() const
 {
     const int64_t at = now();
-    return isSending() || std::any_of(m_leaving.begin(), m_leaving.end(), [at](const Leaving &one) {
-               return at - one.since < STEP_TIMEOUT_MS;
-           });
+    return isSending()
+           || std::any_of(m_leaving.begin(), m_leaving.end(), [at](const Leaving &one) {
+                  return at - one.since < STEP_TIMEOUT_MS;
+              });
 }
 
 size_t CommandList::inFlightScriptCount() const
 {
-    return static_cast<size_t>(
-        std::count_if(m_commands.begin(), m_commands.end(), [](const Entry &entry) {
-            return isScriptSender(entry->request.sender)
-                   && (entry->state == S::SENT
-                       || (entry->state == S::WAITING && entry->reason == g_leaving));
-        }));
+    return static_cast<size_t>(std::count_if(m_commands.begin(),
+                                             m_commands.end(),
+                                             [](const Entry &entry) {
+                                                 return isScriptSender(entry->request.sender)
+                                                        && (entry->state == S::SENT
+                                                            || (entry->state == S::WAITING
+                                                                && entry->reason == g_leaving));
+                                             }));
 }
 
 size_t CommandList::waitingScriptCount() const
 {
-    return static_cast<size_t>(
-        std::count_if(m_commands.begin(), m_commands.end(), [](const Entry &entry) {
-            return isScriptSender(entry->request.sender) && entry->state == S::WAITING
-                   && entry->reason == g_scriptLimit;
-        }));
+    return static_cast<size_t>(std::count_if(m_commands.begin(),
+                                             m_commands.end(),
+                                             [](const Entry &entry) {
+                                                 return isScriptSender(entry->request.sender)
+                                                        && entry->state == S::WAITING
+                                                        && entry->reason == g_scriptLimit;
+                                             }));
 }
 
 bool CommandList::hasHeldScript() const
@@ -757,7 +763,8 @@ bool CommandList::quietBlocked() const
 {
     return m_waitingFlag || m_bashedFlag || hasHeldScript()
            || std::any_of(m_commands.begin(), m_commands.end(), [](const Entry &entry) {
-                  return entry->state == S::SENT && entry->request.sender != QStringLiteral("read")
+                  return entry->state == S::SENT
+                         && entry->request.sender != QStringLiteral("read")
                          && entry->request.sender != QStringLiteral("core");
               });
 }

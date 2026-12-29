@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
+#include "FakeCommandList.h"
 #include "TestTradeLines.h"
 
-#include "FakeCommandList.h"
 #include "TradeReaders.h"
 #include "mumetext/ChunkFrame.h"
 #include "mumetext/QuietCapture.h"

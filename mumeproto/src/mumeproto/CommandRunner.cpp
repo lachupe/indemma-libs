@@ -686,9 +686,8 @@ void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &cont
     const bool isAuto = *sheet || *isAutoOpt;
     const bool instant = text == QStringLiteral("info") || text == QStringLiteral("stat")
                          || text == QStringLiteral("info MMXP %l %x %X %t %T");
-    const auto policy = !isAuto   ? ReadPolicy::MANUAL
-                        : instant ? ReadPolicy::INSTANT
-                                  : ReadPolicy::AUTO;
+    const auto policy = !isAuto ? ReadPolicy::MANUAL
+                                : instant ? ReadPolicy::INSTANT : ReadPolicy::AUTO;
     const bool hold = *holdOpt;
     const QString source = sourceValue.isString()
                                ? sourceValue.toString().left(CommandList::MAX_ID_CHARS)
@@ -1586,7 +1585,8 @@ void CommandRunner::evaluateCheckRead(const Operation &op, const TradeStatusEnum
             inconclusive = true;
         } else if (pending.words == CommandWordsEnum::SELL) {
             confirmed = *op.checkCopper > *pending.before.copper;
-        } else if (pending.words == CommandWordsEnum::BUY || pending.words == CommandWordsEnum::MEND
+        } else if (pending.words == CommandWordsEnum::BUY
+                   || pending.words == CommandWordsEnum::MEND
                    || pending.words == CommandWordsEnum::RESIZE) {
             confirmed = *op.checkCopper < *pending.before.copper;
         }
@@ -1763,7 +1763,10 @@ void CommandRunner::onFightStarted()
     }
     if (m_op.has_value() && !quiet()) {
         m_op->state.unanswered = m_op->replying || (m_op->stepDispatched && !m_op->stepCounted);
-        finish(TradeStatusEnum::STOPPED, QStringLiteral("fight"), true, QStringLiteral("fight"));
+        finish(TradeStatusEnum::STOPPED,
+               QStringLiteral("fight"),
+               true,
+               QStringLiteral("fight"));
     }
     const std::deque<QueuedRead> snapshot = m_queuedReads;
     for (const QueuedRead &read : snapshot) {

@@ -1563,7 +1563,8 @@ void TestCommandRunner::markedInfoTest()
                  + QStringLiteral(
                      "[ %c| %K| %P | %O | %D | %k | %A | %y | %z | %Z | %e | %E | %j | %J ]")
                  + token);
-    const QString start = token + QStringLiteral("[ GoblinTown| warlord (19)| 1,234 | -12 | 42 |");
+    const QString start = token
+                          + QStringLiteral("[ GoblinTown| warlord (19)| 1,234 | -12 | 42 |");
     const QString end = QStringLiteral("45 | 66 | 22 | xxx | 200 | 0 | 0 | 91 | 105 ]") + token;
     const QString spoof = start + QLatin1Char(' ') + end + QLatin1Char('\n');
     game.chunk(false, spoof, QuietTrafficEnum::OTHER);
@@ -1915,10 +1916,10 @@ void TestCommandRunner::markedCheckpointTest()
     QCOMPARE(game.states.back()["id"].toString(), QStringLiteral("sheet"));
     QCOMPARE(game.states.back()["wireSequence"].toInt(), 3);
     const QString token = game.sent.back().section(QLatin1Char(' '), 1, 1).chopped(1);
-    const QString answer
-        = token
-          + QStringLiteral("[ Bree| hero (7)| 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 ]")
-          + token;
+    const QString answer = token
+                           + QStringLiteral(
+                               "[ Bree| hero (7)| 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 ]")
+                           + token;
     game.player(QStringLiteral("east"));
     game.flush();
     QCOMPARE(game.states.back()["wireSequence"].toInt(), 4);
@@ -3180,8 +3181,8 @@ void TestCommandRunner::emptyLineInAHiddenReadTest()
 
 void TestCommandRunner::dialogHarmlessAndHarmfulTest()
 {
-    constexpr const char *sellFive
-        = R"({"id":"s","action":"shop.sell","items":["a","b","c","d","e"]})";
+    constexpr const char *sellFive =
+        R"({"id":"s","action":"shop.sell","items":["a","b","c","d","e"]})";
 
     for (const char *const harmless : {"say hi", "tell bob hi", "look", "score", "examine helm"}) {
         Mume mume;
@@ -3339,17 +3340,9 @@ void TestCommandRunner::combatReadsTest()
     const auto fight = GmcpMessage::fromRawBytes(QByteArray{R"(Char.Vitals {"opponent":"orc"})"});
     Mume game;
     game.observer.observeSentToUserGmcp(fight);
-    for (const char *const text : {"score",
-                                   "inf",
-                                   "info %l",
-                                   "info MMXP %l",
-                                   "change language",
-                                   "inventory",
-                                   "alias",
-                                   "alias escape flee",
-                                   "stat; flee"}) {
-        game.trade->requestQuiet(QJsonObject{{"id", "no"},
-                                             {"text", QString::fromUtf8(text)},
+    for (const char *const text : {"score", "inf", "info %l", "info MMXP %l", "change language",
+                                   "inventory", "alias", "alias escape flee", "stat; flee"}) {
+        game.trade->requestQuiet(QJsonObject{{"id", "no"}, {"text", QString::fromUtf8(text)},
                                              {"auto", true}},
                                  Mume::context());
         QCOMPARE(game.status(), QStringLiteral("refused"));
@@ -3546,8 +3539,15 @@ void TestCommandRunner::queuedReadsRulesTest()
     Mume cap;
     cap.player(QStringLiteral("look"));
     cap.flush();
-    const char *const cmds[9]
-        = {"prac", "stat", "score", "info", "equipment", "inventory", "time", "who", "exits"};
+    const char *const cmds[9] = {"prac",
+                                 "stat",
+                                 "score",
+                                 "info",
+                                 "equipment",
+                                 "inventory",
+                                 "time",
+                                 "who",
+                                 "exits"};
     for (int i = 0; i < 8; ++i) {
         cap.requestQuiet(
             QStringLiteral(R"({"id":"c%1","text":"%2"})").arg(i).arg(cmds[i]).toUtf8().constData());
@@ -4044,14 +4044,16 @@ void TestCommandRunner::checkEvictionTest()
 
 void TestCommandRunner::scriptLimitInteractionTest()
 {
-    const auto submitScript =
-        [](Mume &mume, const char *const sender, const char *const id, const char *const text) {
-            CommandRequest req;
-            req.sender = QString::fromUtf8(sender);
-            req.id = QString::fromUtf8(id);
-            req.text = QString::fromUtf8(text);
-            mume.commands->submit(req);
-        };
+    const auto submitScript = [](Mume &mume,
+                                 const char *const sender,
+                                 const char *const id,
+                                 const char *const text) {
+        CommandRequest req;
+        req.sender = QString::fromUtf8(sender);
+        req.id = QString::fromUtf8(id);
+        req.text = QString::fromUtf8(text);
+        mume.commands->submit(req);
+    };
     const auto findOp = [](const Mume &mume, const char *const status) -> QJsonObject {
         for (auto it = mume.ops.rbegin(); it != mume.ops.rend(); ++it) {
             if ((*it)["status"].toString() == QString::fromUtf8(status)) {

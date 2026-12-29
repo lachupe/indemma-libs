@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
+#include "../../mumetext/tests/FakeCommandList.h"
 #include "TestFrontend.h"
 
 #include "../../mumeproto/tests/TestHost.h"
 #include "../../mumesync/tests/PackMap.h"
-#include "../../mumetext/tests/FakeCommandList.h"
 #include "../src/frontend/FrontendHostRoom.h"
 #include "../src/frontend/FrontendSync.h"
 #include "../src/global/HideQDebug.h"
@@ -34,9 +34,9 @@
 #include "mumetext/ItemLines.h"
 #include "mumetext/LoginLines.h"
 #include "mumetext/RoomContents.h"
+#include "mumetext/TrackLines.h"
 #include "mumetext/RoomDoors.h"
 #include "mumetext/RoomSocial.h"
-#include "mumetext/TrackLines.h"
 #include "mumetext/WeatherLines.h"
 #include "mumetext/XmlElement.h"
 
@@ -1048,9 +1048,8 @@ void TestFrontend::combatEventTest()
         QStringLiteral("You hear the long howl of a wolf from above."));
     QVERIFY(howl.has_value());
     QCOMPARE(frontend_messages::makeCombatEvent(*howl).toRawBytes(),
-             QByteArray(
-                 R"(MMapper.Combat.Event {"detail":"far-howl","direction":"up",)"
-                 R"("kind":"special","text":"You hear the long howl of a wolf from above."})"));
+             QByteArray(R"(MMapper.Combat.Event {"detail":"far-howl","direction":"up",)"
+                        R"("kind":"special","text":"You hear the long howl of a wolf from above."})"));
     const std::optional<CombatEvent> web = parseCombatLine(QStringLiteral(
         "A great, dark spider quickly begins to weave a tight, sticky web around your body!"));
     QVERIFY(web.has_value());
@@ -1064,11 +1063,9 @@ void TestFrontend::combatEventTest()
     const std::optional<CombatEvent> mount = parseCombatLine(
         QStringLiteral("You pick up a pack horse's reins and start riding him."));
     QVERIFY(mount.has_value());
-    QCOMPARE(
-        frontend_messages::makeCombatEvent(*mount).toRawBytes(),
-        QByteArray(
-            R"(MMapper.Combat.Event {"actor":"you","detail":"mount","kind":"ride",)"
-            R"("target":"a pack horse","text":"You pick up a pack horse's reins and start riding him."})"));
+    QCOMPARE(frontend_messages::makeCombatEvent(*mount).toRawBytes(),
+             QByteArray(R"(MMapper.Combat.Event {"actor":"you","detail":"mount","kind":"ride",)"
+                        R"("target":"a pack horse","text":"You pick up a pack horse's reins and start riding him."})"));
     const std::optional<CombatEvent> unseated = parseCombatLine(
         QStringLiteral("Halvard dismounts from a pack horse as he falls to the ground."));
     QVERIFY(unseated.has_value());
