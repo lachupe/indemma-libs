@@ -1500,6 +1500,26 @@ void TestCharLines::statPagerAffectTest()
         QCOMPARE(affects.affects().front().name, QString("bless"));
     }
 
+    // An effect that starts during the wait is not in the list, and stays.
+    const char *const started = "You feel protected.";
+    CharLinesTracker during;
+    CharAffectsTracker gained;
+    QVERIFY(gained.receiveStat(list({"bless"})));
+    for (const char *const line : {first, second, "Affected by:", "- bless"}) {
+        QVERIFY(during.receiveLine(QString::fromUtf8(line)).empty());
+    }
+    during.receivePager(40);
+    QVERIFY(during.receiveLine(started).empty());
+    const auto start = parseCombatLine(started);
+    QVERIFY(start.has_value());
+    QVERIFY(gained.receiveEvent(*start, 100));
+    const CharReplies late = during.receivePrompt();
+    QCOMPARE(late.stats.size(), size_t{1});
+    QVERIFY(!late.stats.front().complete);
+    QVERIFY(!gained.receiveStat(late.stats.front().affects, late.stats.front().complete));
+    QCOMPARE(gained.affects().size(), size_t{2});
+    QCOMPARE(gained.affects().back().name, QString("shield"));
+
     CharLinesTracker again;
     for (const char *const line : {first, second, "Affected by:", "- armour"}) {
         QVERIFY(again.receiveLine(QString::fromUtf8(line)).empty());
