@@ -195,8 +195,8 @@ set_target_properties(
 )
 add_test(NAME TestCommandFlow COMMAND TestCommandFlow)
 
-# MMapper.Input.Quiet's "room": whose room display is hidden. Each case waits out the 5 s of
-# quiet in real time.
+# MMapper.Input.Quiet's "room": whose room display is hidden. The test drives the command list's
+# clock (mumeproto/CommandClock.h), so the 5 s of quiet cost no real time.
 add_executable(TestQuietRoom TestQuietRoom.cpp)
 target_link_libraries(TestQuietRoom mumecore)
 set_target_properties(

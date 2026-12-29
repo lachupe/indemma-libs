@@ -4,17 +4,16 @@
 // MMapper.Input.Quiet with "room": the frontend's own look or examine of the room is hidden
 // whole, and every room display that may be somebody else's is shown.
 
+#include "../../mumeproto/src/mumeproto/CommandClock.h"
 #include "../../mumesync/tests/PackMap.h"
 #include "../src/core/MumeCore.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <tuple>
 #include <vector>
 
@@ -22,6 +21,8 @@ namespace {
 
 int g_failures = 0;
 int g_checks = 0;
+/// The command list's clock: only wait() moves it.
+int64_t g_commandMs = 1000000;
 
 void check(const bool ok, const std::string &what)
 {
@@ -120,7 +121,7 @@ public:
     }
     std::string wait()
     {
-        std::this_thread::sleep_for(std::chrono::milliseconds(5100));
+        g_commandMs += 5100;
         m_now = std::max(m_now, m_core.nextTimerDueMs().value_or(m_now)) + 5100;
         m_core.tick(m_now);
         take();
@@ -370,6 +371,7 @@ void refusedTest()
 
 int main()
 {
+    command_clock::g_forTests = []() { return g_commandMs; };
     writeMap();
     aloneTest();
     typedBeforeTest();

@@ -4,6 +4,7 @@
 #include "mumeproto/CommandList.h"
 
 #include "global/parserutils.h"
+#include "mumeproto/CommandClock.h"
 #include "mumeproto/gameobserver.h"
 #include "mumetext/LineReader.h"
 #include "mumetext/MarkedInfo.h"
@@ -44,6 +45,9 @@ NODISCARD bool isScriptSender(const QString &sender)
 NODISCARD int64_t steadyNowMs()
 {
     using namespace std::chrono;
+    if (command_clock::g_forTests != nullptr) {
+        return command_clock::g_forTests();
+    }
     return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
 }
 
