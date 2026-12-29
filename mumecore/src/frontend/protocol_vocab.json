@@ -714,6 +714,14 @@
     "wire": "death"
    },
    {
+    "name": "STORED",
+    "wire": "stored"
+   },
+   {
+    "name": "EXPERIENCE",
+    "wire": "experience"
+   },
+   {
     "name": "CAST",
     "wire": "cast"
    },

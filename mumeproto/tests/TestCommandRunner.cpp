@@ -338,7 +338,7 @@ struct NODISCARD Whole final
         XmlElement element;
         element.tag = XmlTagEnum::STATUS;
         element.text = figure;
-        chunk(false, text + QStringLiteral("\n"), quietTrafficOf(false, false, text, {element}, {}));
+        chunk(false, text + QStringLiteral("\n"), quietTrafficOf(false, text, {element}, {}));
     }
     void prompt() { chunk(true, QStringLiteral("o W C Mana:Hot>")); }
     void pager(const int percent)

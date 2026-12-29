@@ -21,8 +21,9 @@ enum class NODISCARD QuietCommandEnum : uint8_t { BEGIN, FOREIGN, END };
 
 enum class NODISCARD QuietTrafficEnum : uint8_t { REPLY, OTHER, UNSURE };
 
+NODISCARD bool tellsOfWorld(const QString &line);
+
 NODISCARD QuietTrafficEnum quietTrafficOf(bool inRoom,
-                                          bool combatProse,
                                           const QString &line,
                                           const std::vector<XmlElement> &closed,
                                           const std::vector<XmlTagEnum> &open);
