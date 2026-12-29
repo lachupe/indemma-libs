@@ -191,6 +191,28 @@ void readsWaitTest()
     check(sent == "stat\r\n", "and the read goes out after it: " + sent);
 }
 
+void seriesStopsTest()
+{
+    const auto sell = [](Game &game, const std::string &after) {
+        const std::string first = game.request("MMapper.Trade.Request",
+                                               R"({"id":"s","action":"shop.sell",)"
+                                               R"("items":["sword","helm"]})");
+        check(first == "sell sword\r\n", "a series sends its first line: " + first);
+        game.feed("An armourer tells you 'Here you have 38 gold for that.'\r\n"
+                  "You sell a sword.\r\n"
+                  + after);
+    };
+    Game on;
+    sell(on, PROMPT);
+    check(on.has("MMapper.Trade.Operation", R"("step":2)"), "and goes on at the prompt");
+    Game asked;
+    sell(asked, RETIRE + "\r\n" + PROMPT);
+    check(isOpen(asked), "a question that comes with it stays open");
+    check(asked.has("MMapper.Trade.Operation", R"("reason":"question open")")
+              && !asked.has("MMapper.Trade.Operation", R"("step":2)"),
+          "and stops the series before its next line");
+}
+
 } // namespace
 
 int main()
@@ -200,6 +222,7 @@ int main()
     closesTest();
     lateFrontendTest();
     readsWaitTest();
+    seriesStopsTest();
     std::printf("%d of %d checks failed\n", g_failures, g_checks);
     return g_failures == 0 ? 0 : 1;
 }

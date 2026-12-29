@@ -3647,7 +3647,25 @@ void TestCommandRunner::openQuestionTest()
     viewer.prompt();
     QVERIFY(!viewer.sent.isEmpty());
 
-    // A lost connection, or enough time, ends the wait.
+    // Nor does a series of ours go on into it: its next line would be the answer.
+    Mume series;
+    series.request(R"({"id":"s","action":"shop.sell","items":["sword","helm"]})");
+    series.flush();
+    series.line(QStringLiteral("You sell a sword."));
+    series.observer.observeShopDeal(deal(ShopDealKindEnum::SELL));
+    series.observer.observeQuestion(question);
+    series.prompt();
+    QCOMPARE(series.sent, QStringList{"sell sword"});
+    QCOMPARE(series.status(), QStringLiteral("stopped"));
+    QCOMPARE(series.reason(), QStringLiteral("question open"));
+    QCOMPARE(series.last()["step"].toInt(), 1);
+    QCOMPARE(stateOf(series, "s#1"), QStringLiteral("done"));
+    QVERIFY(!series.trade->busy());
+    series.observer.observeQuestionOver();
+    series.prompt();
+    QCOMPARE(series.sent, QStringList{"sell sword"});
+
+    // A lost connection ends the wait; time alone does not.
     Mume lost;
     quiet(lost);
     lost.observer.observeQuestion(question);
@@ -3661,11 +3679,13 @@ void TestCommandRunner::openQuestionTest()
     quiet(idle);
     idle.observer.observeQuestion(question);
     idle.requestQuiet(autoStat);
-    idle.clock += CommandRunner::QUESTION_HOLD_MS - 1;
+    idle.clock += int64_t{24} * 60 * 60 * 1000;
     idle.commands->expire();
+    idle.prompt();
     QCOMPARE(idle.sent, QStringList{});
-    idle.clock += 1;
-    idle.commands->expire();
+    QCOMPARE(stateOf(idle, "a"), QStringLiteral("waiting: question open"));
+    idle.observer.observeQuestionOver();
+    quiet(idle);
     QCOMPARE(idle.sent, QStringList{"stat"});
 }
 

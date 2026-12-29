@@ -92,8 +92,6 @@ public:
     static constexpr size_t MAX_SENT_MARKS = 16;
     static constexpr int64_t SENT_MARK_MS = 60000;
     static constexpr int64_t INSTANT_WINDOW_MS = 5000;
-    /// MUME does not say when it drops a question by itself: past this the reads go on.
-    static constexpr int64_t QUESTION_HOLD_MS = 300000;
 
     struct NODISCARD Context final
     {
@@ -237,7 +235,7 @@ private:
     std::deque<SentMark> m_sentMarks;
     uint64_t m_serial = 0;
     bool m_driving = false;
-    std::optional<int64_t> m_questionSince;
+    bool m_questionOpen = false;
     std::optional<int64_t> m_lastCopper;
     std::optional<int> m_lastInventoryCount;
     std::map<QString, int> m_lastInventory;

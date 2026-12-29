@@ -276,7 +276,7 @@ bool CommandRunner::canBracket() const
 
 bool CommandRunner::questionHolds() const
 {
-    return m_questionSince.has_value() && m_commands.now() - *m_questionSince < QUESTION_HOLD_MS;
+    return m_questionOpen;
 }
 
 void CommandRunner::observeProof(const Proof proof, const bool complete)
@@ -406,8 +406,7 @@ CommandRunner::CommandRunner(GameObserver &observer, CommandList &commands, Publ
         }
     });
     m_observer.sig2_questionState.connect(m_lifetime, [this](const QuestionState &state) {
-        m_questionSince = state.question.has_value() ? std::optional{m_commands.now()}
-                                                     : std::nullopt;
+        m_questionOpen = state.question.has_value();
     });
     const auto resetConnection = [this]() {
         clearBaselines();
@@ -928,6 +927,10 @@ CommandRequest CommandRunner::stepRequest(const int step) const
 
 void CommandRunner::startStep()
 {
+    if (m_op->state.step > 0 && questionHolds()) {
+        finish(TradeStatusEnum::STOPPED, QStringLiteral("question open"), true);
+        return;
+    }
     Operation &op = *m_op;
     ++op.state.step;
     op.replying = false;
