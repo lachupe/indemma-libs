@@ -1735,6 +1735,11 @@ void TestTradeLines::quietTrafficTest()
     QCOMPARE(of("", none, {XmlTagEnum::ROOM}), QuietTrafficEnum::ROOM);
     QCOMPARE(of("Exits: north.", {element(XmlTagEnum::EXITS, "Exits: north.")}),
              QuietTrafficEnum::ROOM);
+    // Inside a display only a fight's line is not the room's: what the other readers know of
+    // the world, a display may hold itself.
+    QCOMPARE(of("Bob smiles happily.", none, {XmlTagEnum::ROOM}), QuietTrafficEnum::ROOM);
+    QCOMPARE(of("A black wolf hits your arm.", none, {XmlTagEnum::ROOM}),
+             QuietTrafficEnum::OTHER);
     // The display's closing tag shares its line with what follows it.
     QCOMPARE(of("An orc scratches its head.",
                 {element(XmlTagEnum::ROOM, "A dark cave\nA barrel stands here.\n")}),
