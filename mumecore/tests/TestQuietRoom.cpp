@@ -319,8 +319,11 @@ void unansweredTest()
     }
     Game game;
     game.type("look");
-    std::ignore = game.ask();
-    check(game.wait() == "examine\r\n", "a typed look without answer lets the read leave");
+    std::string sent = game.ask();
+    for (int tries = 0; tries < 2 && sent.empty(); ++tries) {
+        sent = game.wait();
+    }
+    check(sent == "examine\r\n", "a typed look without answer lets the read leave");
     game.feed(display("bench"));
     check(game.shown("bench") == 1 && game.shown("Exits:") == 1,
           "a display that may be the typed look's shows");

@@ -504,6 +504,10 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                                  chunkText.trimmed(),
                                  elements,
                                  m_xmlTracker.openTags());
+        // Speech inside a display is not the display.
+        if (spoken && traffic == QuietTrafficEnum::ROOM) {
+            traffic = QuietTrafficEnum::OTHER;
+        }
     }
     const MudChunk chunk = m_chunkFrame.begin(data.type == TelnetDataEnum::Prompt,
                                               data.type == TelnetDataEnum::Backspace,

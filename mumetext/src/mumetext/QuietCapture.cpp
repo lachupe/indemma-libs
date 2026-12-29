@@ -146,21 +146,28 @@ QuietTrafficEnum quietTrafficOf(const bool inRoom,
         }
     }
     bool unsure = combatProse;
+    bool closedRoom = false;
+    bool covered = false;
     for (const XmlElement &xml : closed) {
         if (!marksOther(xml.tag)) {
             continue;
         }
+        const QString text = plainTextOf(xml);
         if (toXmlCategory(xml.tag) == XmlCategoryEnum::ROOM) {
-            room = true;
+            closedRoom = true;
+            covered = covered || line.isEmpty() || text.contains(line);
             continue;
         }
-        const QString text = plainTextOf(xml);
         if (!text.isEmpty() && !line.isEmpty() && text.contains(line)) {
             return QuietTrafficEnum::OTHER;
         }
         unsure = true;
     }
-    if (room) {
+    // A line behind the display's closing tag that no element of it holds is not the room's.
+    if (closedRoom && !room && !covered) {
+        return QuietTrafficEnum::OTHER;
+    }
+    if (room || closedRoom) {
         return combatProse ? QuietTrafficEnum::OTHER : QuietTrafficEnum::ROOM;
     }
     return unsure ? QuietTrafficEnum::UNSURE : QuietTrafficEnum::REPLY;

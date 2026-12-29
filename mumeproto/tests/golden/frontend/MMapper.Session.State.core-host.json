@@ -19,7 +19,7 @@
             "Room.Social",
             "Xml.Element.verb"
         ],
-        "quiet": 5,
+        "quiet": 6,
         "rememberedAccount": null,
         "role": "driving",
         "trade": 1,
