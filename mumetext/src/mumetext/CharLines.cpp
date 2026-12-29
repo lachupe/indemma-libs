@@ -20,6 +20,7 @@ constexpr int MAX_REPLY_LINES = 200;
 /// Lines that are none of the sheet's own before it is taken to have ended without a prompt:
 /// an old sheet's "You are a citizen of: GoblinTown" is one.
 constexpr int MAX_SHEET_STRANGERS = 8;
+/// The same for an effects list that has begun: more such lines than this and it is partial.
 constexpr int MAX_LIST_STRANGERS = 40;
 
 NODISCARD std::optional<int64_t> captured(const QRegularExpressionMatch &match, const int group)

@@ -314,6 +314,7 @@ private:
     enum class NODISCARD StatSectionEnum : uint8_t { HEAD, PROXY, AFFECTS };
     StatSectionEnum m_statSection = StatSectionEnum::HEAD;
     bool m_statHasSecondLine = false;
+    /// Lines of something else read since the open `stat` list began.
     int m_statStrangers = 0;
     PagedListing m_statPaging;
 
@@ -327,6 +328,7 @@ private:
     bool m_sheetAfterPerception = false;
     bool m_sheetHasFigure = false;
     int m_sheetStrangers = 0;
+    /// The sheet's effects list was cut short, so its names are not all of them.
     bool m_sheetListBroken = false;
     PagedListing m_sheetPaging;
     /// The first part of a sentence MUME wrapped over two lines inside an open reply, held
