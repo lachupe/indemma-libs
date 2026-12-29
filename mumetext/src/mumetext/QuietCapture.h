@@ -17,9 +17,15 @@
 
 NODISCARD bool quietCommandAllowed(const QString &line);
 
-enum class NODISCARD QuietCommandEnum : uint8_t { BEGIN, FOREIGN, END };
+/// `look` or `examine` with no argument, whose answer is the room's own display.
+NODISCARD bool quietRoomCommand(const QString &line);
 
-enum class NODISCARD QuietTrafficEnum : uint8_t { REPLY, OTHER, UNSURE };
+/// BEGIN_ROOM: a read of the room's own display, the next one owed to us. BEGIN_SHOWN: the same
+/// read while a display may be owed to somebody else, so nothing of it is hidden.
+enum class NODISCARD QuietCommandEnum : uint8_t { BEGIN, FOREIGN, END, BEGIN_ROOM, BEGIN_SHOWN };
+
+/// ROOM is a line of a room display, which only a read of the room takes for its answer.
+enum class NODISCARD QuietTrafficEnum : uint8_t { REPLY, OTHER, UNSURE, ROOM };
 
 NODISCARD QuietTrafficEnum quietTrafficOf(bool inRoom,
                                           bool combatProse,
@@ -80,7 +86,8 @@ public:
     };
 
 private:
-    enum class NODISCARD HeldEnum : uint8_t { NOTHING, BLANK, TEXT, UNSURE, OTHER };
+    enum class NODISCARD HeldEnum : uint8_t { NOTHING, BLANK, TEXT, UNSURE, OTHER, ROOM };
+    enum class NODISCARD ModeEnum : uint8_t { TEXT, ROOM, SHOWN };
 
     struct NODISCARD Held final
     {
@@ -88,10 +95,16 @@ private:
         bool answer = false;
         /// Of an answer to a command we sent: shown to nobody, whether or not it was read.
         bool ours = false;
+        // A line that says why a look shows no room.
+        bool dark = false;
         Release release;
     };
 
     bool m_open = false;
+    ModeEnum m_mode = ModeEnum::TEXT;
+    // Of the block being gathered: whether the player was moved, and its room displays.
+    bool m_moved = false;
+    int m_rooms = 0;
     bool m_replied = false;
     bool m_shown = false;
     bool m_foreign = false;
@@ -119,6 +132,10 @@ public:
     void forgetRun();
 
     void hold(const QString &plain, QuietTrafficEnum traffic, Release release);
+    /// The exits of a room display, which the parser prints apart from its lines.
+    void holdExits(Release release);
+    void noteMoved() { m_moved = m_open; }
+    void noteRoom() { m_rooms += m_open ? 1 : 0; }
     NODISCARD Verdict receivePager(const PagerLine &pager);
     NODISCARD Verdict receivePrompt();
     void reset();
@@ -127,6 +144,7 @@ private:
     NODISCARD bool wasSent(const QString &token) const;
     NODISCARD QString takeMark(const QString &plain);
     void readMarkedLine(const QString &plain, Held &held);
+    void judge(bool repeatedPager);
     void judgeText(bool repeatedPager);
     void judgeBlanks();
     NODISCARD bool hasAnswer() const;

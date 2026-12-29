@@ -325,7 +325,11 @@ void MumeXmlParser::parseGmcpEventMoved(const JsonObj &obj)
 void MumeXmlParser::parseGmcpRoomInfo(const JsonObj &obj)
 {
     using namespace mume_xml_parser_gmcp_detail;
-    m_serverId = getServerId(obj);
+    const ServerRoomId serverId = getServerId(obj);
+    if (m_serverId != INVALID_SERVER_ROOMID && serverId != m_serverId) {
+        m_chunkFrame.noteQuietMoved();
+    }
+    m_serverId = serverId;
 
     m_commonData.terrain = getTerrain(obj);
     m_commonData.roomArea = getRoomArea(obj);

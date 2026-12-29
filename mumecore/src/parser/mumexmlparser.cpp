@@ -50,6 +50,12 @@ namespace { // anonymous
 const QString nullString{};
 const QByteArray emptyByteArray{""};
 
+// A room display's lines and another source's are alike to everything but a quiet read of a room.
+NODISCARD bool isAside(const QuietTrafficEnum traffic)
+{
+    return traffic == QuietTrafficEnum::OTHER || traffic == QuietTrafficEnum::ROOM;
+}
+
 void decodeXmlEntities(QString &s)
 {
     s = entities::decode(entities::EncodedString{s});
@@ -250,8 +256,15 @@ void MumeXmlParser::forgetRoom()
 
 void MumeXmlParser::sendRoomExits(const std::string &text)
 {
-    m_chunkFrame.hold(QString{}, QuietTrafficEnum::OTHER, [this, text](bool) {
-        sendToUser(SendToUserSourceEnum::SimulatedOutput, text);
+    m_chunkFrame.holdExits([this, text](const bool answer) {
+        if (!answer) {
+            sendToUser(SendToUserSourceEnum::SimulatedOutput, text);
+            return;
+        }
+        for (const QString &line : line_text::plainOf(mmqt::toQStringUtf8(text))
+                                       .split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+            m_observer.observeQuietLine(line);
+        }
     });
 }
 
@@ -536,12 +549,11 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                                                         == XmlCategoryEnum::ROOM;
                                              });
         m_observer.observeMudLine(MudLine{chunk.plain,
-                                          keeper     ? MudLineMarkEnum::KEEPER
-                                          : spoken   ? MudLineMarkEnum::OTHER
-                                          : roomText ? MudLineMarkEnum::ROOM
-                                          : traffic == QuietTrafficEnum::OTHER
-                                              ? MudLineMarkEnum::OTHER
-                                              : MudLineMarkEnum::PLAIN});
+                                          keeper             ? MudLineMarkEnum::KEEPER
+                                          : spoken           ? MudLineMarkEnum::OTHER
+                                          : roomText         ? MudLineMarkEnum::ROOM
+                                          : isAside(traffic) ? MudLineMarkEnum::OTHER
+                                                             : MudLineMarkEnum::PLAIN});
     } else if (chunk.kind == MudChunkKindEnum::TWIDDLER) {
         m_observer.observeMudLine(MudLine{{}, MudLineMarkEnum::OTHER, true});
     }
@@ -629,7 +641,7 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         // Replies to the player's container commands: "Ok.", "*click*", a listing. A prompt
         // is not one, and ends the reply being gathered instead (below).
         if (!isGoAhead) {
-            if (traffic != QuietTrafficEnum::OTHER) {
+            if (!isAside(traffic)) {
                 m_itemCommands.receiveLine(plain);
             }
             {
@@ -674,8 +686,7 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                                                                            withoutSpeech(elements),
                                                                            m_xmlTracker.openTags())
                                                           : traffic;
-                if (behindSpeech != QuietTrafficEnum::OTHER
-                    && !(endsSpeech && plain.trimmed().isEmpty())) {
+                if (!isAside(behindSpeech) && !(endsSpeech && plain.trimmed().isEmpty())) {
                     whoisLine = receiveWhoisLine(plain, behindSpeech, need);
                 }
                 if (need) {
@@ -1126,6 +1137,12 @@ bool MumeXmlParser::element(const QString &line)
 {
     using namespace char_consts;
     const auto length = line.length();
+
+    if (line.startsWith("movement")) {
+        m_chunkFrame.noteQuietMoved();
+    } else if (line.startsWith("/room") && !m_lineFlags.isSnoop()) {
+        m_chunkFrame.noteQuietRoom();
+    }
 
     // The attributes of this tag are parsed by parseXmlAttributes(), which
     // XmlElementTracker feeds to the frontend. The room state machine below has never

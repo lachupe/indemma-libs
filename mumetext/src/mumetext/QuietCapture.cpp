@@ -3,6 +3,7 @@
 
 #include "QuietCapture.h"
 
+#include "CharRefused.h"
 #include "MarkedInfo.h"
 
 #include <algorithm>
@@ -113,6 +114,17 @@ bool quietCommandAllowed(const QString &line)
     return knownCommand(line).allowed;
 }
 
+bool quietRoomCommand(const QString &line)
+{
+    if (!knownCommand(line).allowed) {
+        return false;
+    }
+    const SentCommand command{line.trimmed()};
+    return command.args.isEmpty()
+           && ((command.verb.size() >= 3 && QStringLiteral("examine").startsWith(command.verb))
+               || (!command.verb.isEmpty() && QStringLiteral("look").startsWith(command.verb)));
+}
+
 QuietAnswerEnum quietAnswerOf(const QString &line)
 {
     return knownCommand(line).answer;
@@ -124,12 +136,13 @@ QuietTrafficEnum quietTrafficOf(const bool inRoom,
                                 const std::vector<XmlElement> &closed,
                                 const std::vector<XmlTagEnum> &open)
 {
-    if (inRoom) {
-        return QuietTrafficEnum::OTHER;
-    }
+    bool room = inRoom;
     for (const XmlTagEnum tag : open) {
         if (marksOther(tag)) {
-            return QuietTrafficEnum::OTHER;
+            if (toXmlCategory(tag) != XmlCategoryEnum::ROOM) {
+                return QuietTrafficEnum::OTHER;
+            }
+            room = true;
         }
     }
     bool unsure = combatProse;
@@ -137,12 +150,18 @@ QuietTrafficEnum quietTrafficOf(const bool inRoom,
         if (!marksOther(xml.tag)) {
             continue;
         }
+        if (toXmlCategory(xml.tag) == XmlCategoryEnum::ROOM) {
+            room = true;
+            continue;
+        }
         const QString text = plainTextOf(xml);
-        if (toXmlCategory(xml.tag) == XmlCategoryEnum::ROOM
-            || (!text.isEmpty() && !line.isEmpty() && text.contains(line))) {
+        if (!text.isEmpty() && !line.isEmpty() && text.contains(line)) {
             return QuietTrafficEnum::OTHER;
         }
         unsure = true;
+    }
+    if (room) {
+        return combatProse ? QuietTrafficEnum::OTHER : QuietTrafficEnum::ROOM;
     }
     return unsure ? QuietTrafficEnum::UNSURE : QuietTrafficEnum::REPLY;
 }
@@ -216,8 +235,13 @@ void QuietCapture::receiveCommand(const QuietCommandEnum what, const QString &li
 {
     switch (what) {
     case QuietCommandEnum::BEGIN:
+    case QuietCommandEnum::BEGIN_ROOM:
+    case QuietCommandEnum::BEGIN_SHOWN:
         reset();
         m_open = true;
+        m_mode = what == QuietCommandEnum::BEGIN_ROOM    ? ModeEnum::ROOM
+                 : what == QuietCommandEnum::BEGIN_SHOWN ? ModeEnum::SHOWN
+                                                         : ModeEnum::TEXT;
         m_command = line;
         m_sheetToken = marked_info::tokenOf(line);
         m_reader = QuietAnswerReader{line};
@@ -234,6 +258,7 @@ void QuietCapture::receiveCommand(const QuietCommandEnum what, const QString &li
 void QuietCapture::reset()
 {
     m_open = false;
+    m_mode = ModeEnum::TEXT;
     m_replied = false;
     m_shown = false;
     m_foreign = false;
@@ -291,8 +316,10 @@ QString QuietCapture::takeMark(const QString &plain)
 
 void QuietCapture::hold(const QString &plain, const QuietTrafficEnum traffic, Release release)
 {
-    const QString mark = plain.isEmpty() || traffic == QuietTrafficEnum::OTHER ? QString{}
-                                                                               : takeMark(plain);
+    const bool room = traffic == QuietTrafficEnum::ROOM;
+    const QString mark = plain.isEmpty() || room || traffic == QuietTrafficEnum::OTHER
+                             ? QString{}
+                             : takeMark(plain);
     // An answer that is not of the open read came late: it is only hidden.
     if (!mark.isEmpty() && mark != m_sheetToken) {
         return;
@@ -306,15 +333,22 @@ void QuietCapture::hold(const QString &plain, const QuietTrafficEnum traffic, Re
     held.ours = !mark.isEmpty();
     if (plain.isEmpty()) {
         held.kind = HeldEnum::NOTHING;
-    } else if (traffic == QuietTrafficEnum::OTHER) {
+    } else if (room && m_mode == ModeEnum::ROOM) {
+        held.kind = HeldEnum::ROOM;
+    } else if (room || traffic == QuietTrafficEnum::OTHER) {
         held.kind = HeldEnum::OTHER;
     } else {
         const bool blank = plain.trimmed().isEmpty();
         held.kind = blank                                 ? HeldEnum::BLANK
                     : traffic == QuietTrafficEnum::UNSURE ? HeldEnum::UNSURE
                                                           : HeldEnum::TEXT;
-        if (m_sheetToken.isEmpty()) {
+        if (m_sheetToken.isEmpty() && m_mode == ModeEnum::TEXT) {
             held.answer = m_reader.receiveLine(plain);
+        }
+        if (m_mode == ModeEnum::ROOM) {
+            const auto refused = parseRefusedLine(plain);
+            held.dark = refused && refused->action == QStringLiteral("look")
+                        && refused->reason == QStringLiteral("dark");
         }
         if (!m_leadingBlank.has_value()) {
             m_leadingBlank = blank;
@@ -331,9 +365,28 @@ void QuietCapture::hold(const QString &plain, const QuietTrafficEnum traffic, Re
     }
     const bool nothingToJudge = std::none_of(m_held.begin(), m_held.end(), [kind](const Held &one) {
         return one.kind == HeldEnum::TEXT || one.kind == HeldEnum::UNSURE
+               || one.kind == HeldEnum::ROOM
                || (kind == HeldEnum::NOTHING && one.kind == HeldEnum::BLANK);
     });
     if (nothingToJudge) {
+        releaseHeld();
+    }
+}
+
+void QuietCapture::holdExits(Release release)
+{
+    if (!m_open) {
+        release(false);
+        return;
+    }
+    Held held;
+    held.kind = m_mode == ModeEnum::ROOM ? HeldEnum::ROOM : HeldEnum::NOTHING;
+    held.release = std::move(release);
+    m_held.push_back(std::move(held));
+    if (m_mode != ModeEnum::ROOM && std::none_of(m_held.begin(), m_held.end(), [](const Held &one) {
+            return one.kind == HeldEnum::TEXT || one.kind == HeldEnum::UNSURE
+                   || one.kind == HeldEnum::BLANK;
+        })) {
         releaseHeld();
     }
 }
@@ -383,6 +436,27 @@ bool QuietCapture::inTurn() const
               });
 }
 
+void QuietCapture::judge(const bool repeatedPager)
+{
+    if (m_mode == ModeEnum::SHOWN) {
+        return;
+    }
+    if (m_mode == ModeEnum::ROOM) {
+        // A display the player was moved into, or a second one, is not surely ours.
+        if (m_moved || m_rooms > 1) {
+            return;
+        }
+        const bool display = std::any_of(m_held.begin(), m_held.end(), [](const Held &held) {
+            return held.kind == HeldEnum::ROOM;
+        });
+        for (Held &held : m_held) {
+            held.answer = display ? held.kind == HeldEnum::ROOM : held.dark;
+        }
+        return;
+    }
+    judgeText(repeatedPager);
+}
+
 void QuietCapture::judgeText(const bool repeatedPager)
 {
     if (m_reader.hasWords()) {
@@ -426,6 +500,8 @@ void QuietCapture::startBlock()
     m_sheetAnswer.clear();
     m_sheetStart.reset();
     m_sheetSeen = false;
+    m_moved = false;
+    m_rooms = 0;
 }
 
 void QuietCapture::releaseHeld()
@@ -449,7 +525,7 @@ QuietCapture::Verdict QuietCapture::receivePager(const PagerLine &pager)
     if (!m_open) {
         return verdict;
     }
-    judgeText(m_replied && m_pagerPercent == pager.percent);
+    judge(m_replied && m_pagerPercent == pager.percent);
     judgeBlanks();
     m_replied = m_replied || hasAnswer();
     verdict.hidden = m_replied;
@@ -472,10 +548,11 @@ QuietCapture::Verdict QuietCapture::receivePrompt()
     if (!m_open) {
         return verdict;
     }
-    judgeText(false);
+    judge(false);
     judgeBlanks();
     m_replied = m_replied || hasAnswer();
-    verdict.ended = m_replied || m_sheetSeen || (m_foreign && inTurn());
+    verdict.ended = m_replied || m_sheetSeen || (m_foreign && inTurn()) || m_mode == ModeEnum::SHOWN
+                    || (m_mode == ModeEnum::ROOM && (m_rooms > 1 || (!m_moved && inTurn())));
     const bool replied = m_replied;
     bool shown = m_shown;
     for (const Held &held : m_held) {

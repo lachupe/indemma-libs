@@ -105,6 +105,7 @@ public:
     static constexpr int64_t SETTLE_MS = 500;
     static constexpr int64_t QUIET_MS = 5000;
     static constexpr int PACING_MS = 250;
+    static constexpr int64_t LATE_ANSWER_MS = 60000;
     static constexpr int64_t RETIRE_REPEAT_MS = 60000;
     static constexpr int MAX_ANSWER_LINES = 32;
     static constexpr int MAX_ANSWER_CHARS = 1024;
@@ -153,6 +154,7 @@ private:
     int64_t m_wireSequence = 0;
     int64_t m_lastActivityAt = 0;
     std::optional<int64_t> m_quietFrom;
+    std::optional<int64_t> m_unansweredAt;
     std::optional<int64_t> m_pagerSince;
     std::optional<int64_t> m_spinnerTurnedAt;
     QString m_endReason;
@@ -202,6 +204,9 @@ public:
     NODISCARD int64_t now() const;
     NODISCARD bool isQuiet(bool allowFight = false) const;
     NODISCARD bool hasUnanswered() const;
+    /// Whether a command of another owner may still be answered: it waits for one, or gave up
+    /// waiting less than LATE_ANSWER_MS ago.
+    NODISCARD bool mayBeAnswered(uint64_t exceptOwner) const;
     NODISCARD bool echo() const;
     NODISCARD bool pagerOpen() const { return m_pagerOpen; }
     NODISCARD bool pagerOwned() const { return m_pagerOpen && m_pagerOwned; }

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 The MMapper Authors
 
-#include "FakeCommandList.h"
 #include "TestTradeLines.h"
 
+#include "FakeCommandList.h"
 #include "TradeReaders.h"
 #include "mumetext/ChunkFrame.h"
 #include "mumetext/QuietCapture.h"
@@ -1699,7 +1699,7 @@ void TestTradeLines::quietTrafficTest()
     QCOMPARE(of("Obvious exits:",
                 {element(XmlTagEnum::HEADER, "Obvious exits:")},
                 {XmlTagEnum::ROOM}),
-             QuietTrafficEnum::OTHER);
+             QuietTrafficEnum::ROOM);
 
     // A line an element of other traffic covers is that traffic: speech, a movement, a blow,
     // magic, the weather, an achievement.
@@ -1731,11 +1731,11 @@ void TestTradeLines::quietTrafficTest()
                          "line's end'")}),
              QuietTrafficEnum::OTHER);
 
-    // A room display is nobody's reply, whatever the line.
-    QCOMPARE(of("A dark cave", none, {}, true), QuietTrafficEnum::OTHER);
-    QCOMPARE(of("", none, {XmlTagEnum::ROOM}), QuietTrafficEnum::OTHER);
+    // A room display is nobody's reply but that of a read asked for it, whatever the line.
+    QCOMPARE(of("A dark cave", none, {}, true), QuietTrafficEnum::ROOM);
+    QCOMPARE(of("", none, {XmlTagEnum::ROOM}), QuietTrafficEnum::ROOM);
     QCOMPARE(of("Exits: north.", {element(XmlTagEnum::EXITS, "Exits: north.")}),
-             QuietTrafficEnum::OTHER);
+             QuietTrafficEnum::ROOM);
 
     QCOMPARE(of("You are hit hard.", none, {}, false, true), QuietTrafficEnum::UNSURE);
     QCOMPARE(of("Somebody said: Gandalf tells you 'x' and more",
@@ -1759,7 +1759,7 @@ void TestTradeLines::quietTrafficTest()
     QCOMPARE(of("Woden", none, {XmlTagEnum::CHARACTER, XmlTagEnum::PLAYER}),
              QuietTrafficEnum::REPLY);
     QCOMPARE(of("Woden the Wandering Wizard is standing here.", {playerChar}, {}, true),
-             QuietTrafficEnum::OTHER);
+             QuietTrafficEnum::ROOM);
     QCOMPARE(of("Woden arrives from the south.",
                 {element(XmlTagEnum::MOVE_IN, "Woden arrives from the south."), playerChar}),
              QuietTrafficEnum::OTHER);

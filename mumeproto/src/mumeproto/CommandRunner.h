@@ -164,6 +164,7 @@ private:
         }
         int64_t readSequence = 0;
         bool instantRead = false;
+        bool room = false;
         bool replying = false;
         bool stepDispatched = false;
         bool stepCounted = false;
@@ -197,6 +198,7 @@ private:
         ReadPolicy policy = ReadPolicy::MANUAL;
         Proof proof = Proof::NONE;
         bool hold = false;
+        bool room = false;
         bool internal = false;
         QString checkFor;
     };
