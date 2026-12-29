@@ -3,6 +3,7 @@
 
 #include "PowwowPattern.h"
 
+#include "mumetext/XmlElement.h"
 #include "mumetext/support/Text.h"
 
 #include <algorithm>
@@ -118,19 +119,18 @@ std::optional<PowwowCaptures> PowwowPattern::captures(const QString &line) const
     return captures(line, nullptr);
 }
 
-std::optional<PowwowCaptures> PowwowPattern::captures(const QString &line,
-                                                      std::array<PowwowSpan, 10> *const spans) const
+std::optional<PowwowPattern::Pieces> PowwowPattern::piecesIn(const QString &line) const
 {
-    if (!valid()) {
+    if (!valid() || (!m_literal.isEmpty() && !line.contains(m_literal))) {
         return std::nullopt;
     }
-    if (!m_literal.isEmpty() && !line.contains(m_literal)) {
-        return std::nullopt;
-    }
-    const auto found = m_pattern.match(line);
-    if (!found.has_value()) {
-        return std::nullopt;
-    }
+    return m_pattern.match(line);
+}
+
+PowwowCaptures PowwowPattern::capturesOf(const Pieces &pieces,
+                                         const QString &line,
+                                         std::array<PowwowSpan, 10> *const spans) const
+{
     PowwowCaptures out;
     out[0] = line;
     if (spans != nullptr) {
@@ -139,13 +139,100 @@ std::optional<PowwowCaptures> PowwowPattern::captures(const QString &line,
     }
     for (size_t i = 0; i < m_slotOrder.size(); ++i) {
         const size_t slot = static_cast<size_t>(m_slotOrder[i]);
-        const WildcardPattern::Span span = (*found)[m_slotPieces[i]];
+        const WildcardPattern::Span span = pieces[m_slotPieces[i]];
         out[slot] = line.mid(span.start, span.end - span.start);
         if (spans != nullptr) {
             (*spans)[slot] = PowwowSpan{static_cast<int>(span.start), static_cast<int>(span.end)};
         }
     }
     return out;
+}
+
+std::optional<PowwowCaptures> PowwowPattern::captures(const QString &line,
+                                                      std::array<PowwowSpan, 10> *const spans,
+                                                      int *const from) const
+{
+    const std::optional<Pieces> pieces = piecesIn(line);
+    if (!pieces.has_value()) {
+        return std::nullopt;
+    }
+    if (from != nullptr) {
+        *from = static_cast<int>(pieces->front().start);
+    }
+    return capturesOf(*pieces, line, spans);
+}
+
+bool PowwowPattern::namesUnsaid(const Pieces &pieces, const SpokenLine &spoken) const
+{
+    for (size_t i = 0; i < pieces.size(); ++i) {
+        if (std::find(m_slotPieces.begin(), m_slotPieces.end(), i) != m_slotPieces.end()) {
+            continue;
+        }
+        for (qsizetype at = pieces[i].start; at < pieces[i].end; ++at) {
+            if (spoken.line().at(at).isLetter() && !spoken.isSaid(static_cast<int>(at))) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+std::optional<PowwowCaptures> PowwowPattern::capturesUnsaid(
+    const SpokenLine &spoken, std::array<PowwowSpan, 10> *const spans) const
+{
+    if (!spoken.hasWords()) {
+        return captures(spoken.line(), spans);
+    }
+    for (const QString *const seen : {&spoken.line(), &spoken.masked()}) {
+        const std::optional<Pieces> pieces = piecesIn(*seen);
+        if (pieces.has_value() && namesUnsaid(*pieces, spoken)) {
+            return capturesOf(*pieces, spoken.line(), spans);
+        }
+    }
+    return std::nullopt;
+}
+
+SpokenLine::SpokenLine(const QString &line, const std::vector<XmlSpan> &xml)
+    : m_line{line}
+{
+    for (const XmlSpan &span : xml) {
+        const XmlTagEnum tag = toXmlTag(span.name);
+        if (span.empty() || toXmlCategory(tag) != XmlCategoryEnum::COMMUNICATION
+            || tag == XmlTagEnum::SOCIAL) {
+            continue;
+        }
+        qsizetype start = span.start;
+        if (!span.continued && tag != XmlTagEnum::EMOTE) {
+            const QStringView said = QStringView{m_line}.sliced(span.start, span.end - span.start);
+            const qsizetype single = said.indexOf(QLatin1String(" '"));
+            const qsizetype twice = said.indexOf(QLatin1String(" \""));
+            const qsizetype quote = single < 0 ? twice
+                                               : (twice < 0 ? single : std::min(single, twice));
+            if (quote < 0) {
+                continue;
+            }
+            start += quote + 1;
+        }
+        m_words.push_back(PowwowSpan{static_cast<int>(start), static_cast<int>(span.end)});
+    }
+    if (m_words.empty()) {
+        return;
+    }
+    m_masked = m_line;
+    for (const PowwowSpan &words : m_words) {
+        for (int at = words.start; at < words.end; ++at) {
+            if (m_masked.at(at).isLetterOrNumber()) {
+                m_masked[at] = QChar{0xE000};
+            }
+        }
+    }
+}
+
+bool SpokenLine::isSaid(const int at) const
+{
+    return std::any_of(m_words.begin(), m_words.end(), [at](const PowwowSpan &words) {
+        return words.start <= at && at < words.end;
+    });
 }
 
 QString cleanLine(const QString &plain, std::vector<XmlSpan> *const xml)

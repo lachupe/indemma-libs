@@ -1489,6 +1489,27 @@ void TestCommandRunner::markedListingTest()
     QCOMPARE(game.reason(), QStringLiteral("marker budget"));
     QCOMPARE(game.sent.size(), 3);
 
+    Whole shop;
+    shop.trade->request(json(R"({"id":"l","action":"shop.list","bracket":true})"), Mume::context());
+    QCOMPARE(shop.sent.size(), 1);
+    answer(shop);
+    QCOMPARE(shop.sent.back(), QStringLiteral("list"));
+    shop.flush();
+    shop.other("A pony leaves.");
+    shop.prompt();
+    QCOMPARE(shop.sent.size(), 2);
+    shop.lines({"Huh?!"});
+    shop.prompt();
+    QCOMPARE(shop.sent.size(), 3);
+    answer(shop);
+    QCOMPARE(shop.status(), QStringLiteral("failed"));
+    QVERIFY(shop.last()["processed"].toBool());
+    QVERIFY(shop.shown.contains(QStringLiteral("A pony leaves.\n")));
+    QVERIFY(shop.shown.contains(QStringLiteral("Huh?!\n")));
+    for (const int index : {0, 2}) {
+        QVERIFY(!shop.shown.join(QString{}).contains(shop.sent.at(index).mid(5, 17)));
+    }
+
     Whole missing;
     missing.requestQuiet(R"({"id":"eq","text":"equipment","auto":true,"bracket":true})");
     QCOMPARE(missing.sent.size(), 1);
@@ -3987,6 +4008,208 @@ void TestCommandRunner::scriptLimitInteractionTest()
     const qsizetype beforeEmpty = emptyThrottled.sent.size();
     submitScript(emptyThrottled, "script", "e3", "");
     QCOMPARE(emptyThrottled.sent.size(), beforeEmpty);
+}
+
+namespace {
+void answerMarker(Mume &game)
+{
+    QVERIFY(!game.sent.isEmpty() && game.sent.back().startsWith(QStringLiteral("info B")));
+    game.flush();
+    game.quietLine(game.sent.back().mid(5).replace(QStringLiteral("%l"), QStringLiteral("10")));
+    game.quietPrompt();
+}
+} // namespace
+
+void TestCommandRunner::markedTradeTest()
+{
+    const char *request = R"({"id":"read","action":"shop.list","bracket":true})";
+    for (const int mode : {0, 1, 2}) {
+        Mume game;
+        game.request(request);
+        answerMarker(game);
+        QCOMPARE(game.sent.back(), QStringLiteral("list"));
+        game.flush();
+        game.prompt();
+        QCOMPARE(game.sent.size(), 2);
+        if (mode == 0) {
+            game.line(QStringLiteral("Huh?!"));
+        } else {
+            game.line(QStringLiteral("You can buy:"));
+            game.pager(40);
+            QCOMPARE(game.sent.back(), QString{});
+            game.flush();
+            ShopList list;
+            list.complete = mode == 2;
+            game.observer.observeShopList(list);
+        }
+        game.prompt();
+        QCOMPARE(game.status(), QStringLiteral("running"));
+        QVERIFY(game.sent.first() != game.sent.back());
+        answerMarker(game);
+        QCOMPARE(game.status(), mode == 2 ? QStringLiteral("done") : QStringLiteral("failed"));
+        QVERIFY(game.last()["processed"].toBool());
+        QCOMPARE(game.last()["complete"].toBool(), mode == 2);
+        QCOMPARE(game.last()["steps"].toInt(), 1);
+        QCOMPARE(game.last()["done"].toInt(), mode == 2 ? 1 : 0);
+        if (mode == 0) {
+            QCOMPARE(game.last()["text"].toArray().at(0).toString(), QStringLiteral("Huh?!"));
+        }
+    }
+
+    Mume value;
+    value.request(R"({"id":"v","action":"shop.value","item":"2.jerkin","bracket":true})");
+    answerMarker(value);
+    value.flush();
+    value.line(
+        QStringLiteral("An armourer tells you 'Well ... I wouldn't give more than one silver and"));
+    value.line(QStringLiteral("thirty-six copper for that.'"));
+    value.prompt();
+    answerMarker(value);
+    QCOMPARE(value.status(), QStringLiteral("done"));
+    QCOMPARE(value.last()["text"].toArray().size(), 2);
+    QCOMPARE(value.ops[value.ops.size() - 2]["amountCopper"].toInt(), 136);
+
+    for (const auto *read : {R"({"id":"g","action":"guild.list","bracket":true})",
+                             R"({"id":"o","action":"inn.offer","bracket":true})",
+                             R"({"id":"t","action":"char.trophies","bracket":true})"}) {
+        Mume game;
+        game.request(read);
+        answerMarker(game);
+        game.flush();
+        if (game.sent.back() == QStringLiteral("prac")) {
+            game.line(QStringLiteral("You have eleven practice sessions left."));
+            game.observer.observeGuildTeacher(GuildTeacher{});
+        } else if (game.sent.back() == QStringLiteral("offer")) {
+            game.line(QStringLiteral("Erienal tells you 'It will cost you 12 gold coins per day.'"));
+            game.observer.observeInnOffer(InnOffer{});
+        } else {
+            game.line(QStringLiteral("Total kills: 12 (3 distinct)."));
+            game.observer.observeCharTrophies(CharTrophies{});
+        }
+        game.prompt();
+        answerMarker(game);
+        QCOMPARE(game.status(), QStringLiteral("done"));
+        QVERIFY(game.last()["processed"].toBool());
+    }
+
+    Mume timeout;
+    timeout.request(request);
+    answerMarker(timeout);
+    timeout.flush();
+    timeout.line(QStringLiteral("You can buy:"));
+    timeout.observer.observeShopList(ShopList{});
+    timeout.prompt();
+    timeout.flush();
+    timeout.clock += CommandList::STEP_TIMEOUT_MS;
+    timeout.commands->expire();
+    QCOMPARE(timeout.status(), QStringLiteral("failed"));
+    QCOMPARE(timeout.reason(), QStringLiteral("timeout"));
+    QVERIFY(!timeout.last()["processed"].toBool());
+    QCOMPARE(timeout.sent.size(), 3);
+
+    Mume interrupted;
+    interrupted.request(request);
+    answerMarker(interrupted);
+    interrupted.flush();
+    interrupted.player(QStringLiteral("north"));
+    QCOMPARE(interrupted.status(), QStringLiteral("stopped"));
+    QCOMPARE(interrupted.sent.size(), 3);
+    QCOMPARE(interrupted.sent.back(), QStringLiteral("north"));
+    QVERIFY(!interrupted.last()["processed"].toBool());
+
+    Mume fallback;
+    fallback.request(request);
+    answerMarker(fallback);
+    fallback.flush();
+    fallback.line(QStringLiteral("You can buy:"));
+    fallback.observer.observeShopList(ShopList{});
+    fallback.prompt();
+    answerMarker(fallback);
+    fallback.request(R"({"id":"p","action":"shop.pieces","number":23,"bracket":true})");
+    QCOMPARE(fallback.sent.back(), QStringLiteral("list 23"));
+    fallback.flush();
+    fallback.line(QStringLiteral("You can buy:"));
+    ShopList wrong;
+    wrong.piecesOf = 24;
+    fallback.observer.observeShopList(wrong);
+    fallback.prompt();
+    QCOMPARE(fallback.status(), QStringLiteral("failed"));
+    QVERIFY(!fallback.last()["processed"].toBool());
+    QCOMPARE(fallback.sent.size(), 4);
+
+    Mume unsafe;
+    unsafe.request(R"({"id":"x","action":"shop.buy","number":1,"bracket":true})");
+    QVERIFY(unsafe.sent.isEmpty());
+    QCOMPARE(unsafe.status(), QStringLiteral("refused"));
+}
+
+void TestCommandRunner::markedDetailTest()
+{
+    const char *request
+        = R"({"id":"c","text":"examine inventory.2.backpack","bracket":true,"container":true})";
+    for (const int mode : {0, 1, 2, 3}) {
+        Mume game;
+        game.requestQuiet(request);
+        answerMarker(game);
+        QCOMPARE(game.sent.back(), QStringLiteral("examine inventory.2.backpack"));
+        game.flush();
+        game.quietLine(QStringLiteral("A backpack contains:"));
+        game.quietLine(QStringLiteral("a lantern"));
+        if (mode != 0) {
+            ItemBlock block;
+            block.kind = ItemBlockKindEnum::CONTAINER;
+            block.target = mode == 1 ? QStringLiteral("inventory.1.backpack")
+                                     : QStringLiteral("inventory.2.backpack");
+            block.complete = mode != 2;
+            game.observer.observeItemBlock(block);
+        }
+        game.quietPrompt();
+        answerMarker(game);
+        QCOMPARE(game.status(), mode == 3 ? QStringLiteral("done") : QStringLiteral("failed"));
+        QVERIFY(game.last()["processed"].toBool());
+        QCOMPARE(game.last()["complete"].toBool(), mode == 3);
+        QCOMPARE(game.last()["lines"].toArray().size(), 2);
+        game.requestQuiet(request);
+        QCOMPARE(game.reason(), QStringLiteral("marker budget"));
+        QCOMPARE(game.sent.size(), 3);
+    }
+
+    for (const auto *detail : {R"({"id":"s","text":"show 12","bracket":true})",
+                               R"({"id":"e","text":"examine cloak","auto":true,"bracket":true})"}) {
+        Mume game;
+        game.requestQuiet(detail);
+        answerMarker(game);
+        game.flush();
+        game.quietLine(QStringLiteral("A blue cloak."));
+        game.quietPrompt();
+        answerMarker(game);
+        QCOMPARE(game.status(), QStringLiteral("done"));
+        QCOMPARE(game.last()["lines"].toArray().size(), 1);
+        QVERIFY(game.last()["processed"].toBool());
+    }
+
+    for (const auto *read : {R"({"id":"s","text":"stat","bracket":true})",
+                             R"({"id":"s","text":"score","bracket":true})",
+                             R"({"id":"s","text":"prac","bracket":true})"}) {
+        Mume game;
+        game.requestQuiet(read);
+        answerMarker(game);
+        game.flush();
+        game.quietLine(QStringLiteral("Readout"));
+        if (game.sent.back() == QStringLiteral("stat")) {
+            game.observer.observeCharStat(CharStat{});
+        } else if (game.sent.back() == QStringLiteral("score")) {
+            CharScore score;
+            score.reply = QStringLiteral("score");
+            game.observer.observeCharScore(score);
+        } else {
+            game.observer.observeCharSkills(CharSkills{});
+        }
+        game.quietPrompt();
+        answerMarker(game);
+        QCOMPARE(game.status(), QStringLiteral("done"));
+        QVERIFY(game.last()["processed"].toBool());
+    }
 }
 
 QTEST_MAIN(TestCommandRunner)

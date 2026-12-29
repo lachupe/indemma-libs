@@ -38,6 +38,8 @@ private Q_SLOTS:
     static void quietFailuresTest();
     static void markedInfoTest();
     static void markedListingTest();
+    static void markedTradeTest();
+    static void markedDetailTest();
     static void markedCheckpointTest();
     static void quietWholeTest();
     void quietSpamTest_data();

@@ -19,6 +19,18 @@
 
 namespace {
 
+NODISCARD std::optional<bool> boolOption(const QJsonObject &obj, const char *key)
+{
+    const QJsonValue value = obj.value(QLatin1String{key});
+    if (value.isUndefined() || value.isNull()) {
+        return false;
+    }
+    if (!value.isBool()) {
+        return std::nullopt;
+    }
+    return value.toBool();
+}
+
 NODISCARD QString chompLine(QString line)
 {
     while (!line.isEmpty()
@@ -195,6 +207,10 @@ GmcpMessage makeTradeOperation(const TradeOperationState &state)
     obj["done"] = state.done;
     obj["unclear"] = state.unclear;
     obj["notSent"] = state.notSent;
+    if (state.processed) {
+        obj["processed"] = true;
+        obj["complete"] = state.status == TradeStatusEnum::DONE;
+    }
     const QByteArray json = QJsonDocument{obj}.toJson(QJsonDocument::Compact);
     return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_TRADE_OPERATION,
                        GmcpJson{QString::fromUtf8(json)}};
@@ -237,6 +253,41 @@ GmcpMessage makeQuietHidden(const QuietReplyState &state)
                        GmcpJson{QString::fromUtf8(json)}};
 }
 
+CommandRunner::Bracket::Bracket(const int64_t until)
+    : deadline{until}
+    , marker{marked_info::boundary()}
+{}
+
+bool CommandRunner::markerBudget(const size_t reserved) const
+{
+    const auto recent = std::count_if(m_instantReads.begin(),
+                                      m_instantReads.end(),
+                                      [this](const int64_t at) {
+                                          return m_commands.now() - at < INSTANT_WINDOW_MS;
+                                      });
+    return static_cast<size_t>(recent) + reserved <= MAX_INSTANT_READS;
+}
+
+bool CommandRunner::canBracket() const
+{
+    return !m_op && !m_commands.hasUnanswered() && m_commands.canContinueListing();
+}
+
+void CommandRunner::observeProof(const Proof proof, const bool complete)
+{
+    if (quiet() && m_op->replying && !m_op->marker() && m_op->proof == proof) {
+        m_op->verified = true;
+        m_op->incomplete |= !complete;
+    }
+}
+
+void CommandRunner::observeTrade(const KindEnum kind, const bool complete)
+{
+    if (m_op && m_op->guardTrade && m_op->kind == kind && m_op->replying && !m_op->marker()) {
+        m_op->incomplete |= !complete;
+    }
+}
+
 CommandRunner::CommandRunner(GameObserver &observer, CommandList &commands, PublishFn publish)
     : m_observer{observer}
     , m_commands{commands}
@@ -244,16 +295,37 @@ CommandRunner::CommandRunner(GameObserver &observer, CommandList &commands, Publ
 {
     m_commands.setListener(this);
     m_observer.sig2_quietLine.connect(m_lifetime, [this](const QString &line) {
-        if (quiet() && m_op->replying) {
+        if (capturing() && m_op->replying) {
             onQuietLine(line);
         }
     });
     m_observer.sig2_quietEnded.connect(m_lifetime, [this]() {
-        if (quiet() && m_op->replying) {
+        if (capturing() && m_op->replying) {
             m_op->ended = true;
         }
     });
+    m_observer.sig2_shopList.connect(m_lifetime, [this](const ShopList &list) {
+        if (m_op && m_op->guardTrade && m_op->kind == KindEnum::SHOP_LIST) {
+            const QString expected = m_op->commands.front().mid(5);
+            const bool pieces = m_op->state.action == QStringLiteral("shop.pieces");
+            const bool sameLot = pieces ? list.piecesOf == expected.toLongLong()
+                                        : list.piecesOf == 0;
+            observeTrade(KindEnum::SHOP_LIST,
+                         list.complete && sameLot
+                             && (list.query.isEmpty()
+                                 || list.query.compare(expected, Qt::CaseInsensitive) == 0));
+        }
+    });
+    m_observer.sig2_charTrophies.connect(m_lifetime, [this](const CharTrophies &list) {
+        observeTrade(KindEnum::CHAR_TROPHIES, list.complete);
+    });
+    m_observer.sig2_charStat.connect(m_lifetime, [this](const CharStat &stat) {
+        observeProof(Proof::STAT, stat.complete);
+    });
     m_observer.sig2_charScore.connect(m_lifetime, [this](const CharScore &score) {
+        if (score.reply == QStringLiteral("score")) {
+            observeProof(Proof::SCORE, score.complete);
+        }
         if (const auto copper = totalCopperOf(score)) {
             m_lastCopper = copper;
             if (quiet() && m_op->internal && m_op->replying
@@ -263,14 +335,16 @@ CommandRunner::CommandRunner(GameObserver &observer, CommandList &commands, Publ
         }
     });
     m_observer.sig2_itemBlock.connect(m_lifetime, [this](const ItemBlock &block) {
-        if (bracketed() && m_op->state.step == 2 && m_op->replying && !block.peek
-            && block.owner == QStringLiteral("you")) {
-            const auto expected = m_op->state.action == QStringLiteral("inventory")
-                                      ? ItemBlockKindEnum::INVENTORY
-                                      : ItemBlockKindEnum::EQUIPMENT;
-            if (block.kind == expected) {
-                m_op->bracket->listed = block.complete;
+        if (block.kind == ItemBlockKindEnum::CONTAINER) {
+            if (quiet() && m_op->proof == Proof::CONTAINER) {
+                const auto selector = m_op->state.action.section(QLatin1Char(' '), 1).trimmed();
+                observeProof(Proof::CONTAINER,
+                             block.complete && !block.peek && block.target == selector.toLower());
             }
+        } else if (!block.peek && block.owner == QStringLiteral("you")) {
+            observeProof(block.kind == ItemBlockKindEnum::INVENTORY ? Proof::INVENTORY
+                                                                    : Proof::EQUIPMENT,
+                         block.complete);
         }
         if (block.kind == ItemBlockKindEnum::INVENTORY && !block.peek && block.complete) {
             auto [total, items] = inventorySnapshotOf(block);
@@ -284,6 +358,8 @@ CommandRunner::CommandRunner(GameObserver &observer, CommandList &commands, Publ
         }
     });
     m_observer.sig2_guildTeacher.connect(m_lifetime, [this](const GuildTeacher &teacher) {
+        observeProof(Proof::SKILLS, teacher.complete);
+        observeTrade(KindEnum::GUILD_LIST, teacher.complete);
         if (teacher.sessionsLeft.has_value()) {
             m_lastSessionsLeft = teacher.sessionsLeft;
             if (quiet() && m_op->internal && m_op->replying
@@ -293,6 +369,8 @@ CommandRunner::CommandRunner(GameObserver &observer, CommandList &commands, Publ
         }
     });
     m_observer.sig2_charSkills.connect(m_lifetime, [this](const CharSkills &skills) {
+        observeProof(Proof::SKILLS, skills.complete);
+        observeTrade(KindEnum::GUILD_LIST, skills.complete);
         if (skills.sessionsLeft.has_value()) {
             m_lastSessionsLeft = skills.sessionsLeft;
             if (quiet() && m_op->internal && m_op->replying
@@ -342,7 +420,7 @@ CommandRunner::CommandRunner(GameObserver &observer, CommandList &commands, Publ
 CommandRunner::~CommandRunner()
 {
     m_commands.setListener(nullptr);
-    if (quiet() && m_op->replying) {
+    if (capturing() && m_op->replying) {
         m_observer.observeQuietCommand(QuietCommandEnum::END);
     }
 }
@@ -498,6 +576,25 @@ void CommandRunner::request(const QJsonObject &payload, const Context &context)
         return refuse(id, action, QStringLiteral("fight"));
     }
 
+    const auto bracket = boolOption(payload, "bracket");
+    if (!bracket) {
+        return refuse(id, action, invalid);
+    }
+    if (*bracket) {
+        if (op.kind != KindEnum::SHOP_LIST && op.kind != KindEnum::GUILD_LIST
+            && op.kind != KindEnum::SHOP_VALUE && op.kind != KindEnum::INN_OFFER
+            && op.kind != KindEnum::CHAR_TROPHIES) {
+            return refuse(id, action, invalid);
+        }
+        if (op.commands.front().contains(QLatin1Char(';'))) {
+            return refuse(id, action, invalid);
+        }
+        op.guardTrade = true;
+        if (canBracket() && markerBudget(2)) {
+            op.bracket.emplace(m_commands.now() + CommandList::STEP_TIMEOUT_MS);
+        }
+    }
+
     start(std::move(op));
 }
 
@@ -536,17 +633,6 @@ void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &cont
         return refuse("echo off");
     }
 
-    const auto boolOption = [](const QJsonObject &obj,
-                               const char *const key) -> std::optional<bool> {
-        const QJsonValue value = obj.value(QLatin1String{key});
-        if (value.isUndefined() || value.isNull()) {
-            return false;
-        }
-        if (!value.isBool()) {
-            return std::nullopt;
-        }
-        return value.toBool();
-    };
     const auto sheet = boolOption(payload, "sheet");
     if (!sheet.has_value() || (*sheet && text != QStringLiteral("info"))
         || !marked_info::tokenOf(text).isEmpty()) {
@@ -560,10 +646,32 @@ void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &cont
         return refuse("invalid arguments");
     }
     const auto bracket = boolOption(payload, "bracket");
-    if (!bracket || (*bracket && (!*isAutoOpt || *holdOpt
-                                 || (text != QStringLiteral("inventory")
-                                     && text != QStringLiteral("equipment"))))) {
+    const auto container = boolOption(payload, "container");
+    if (!bracket || !container || (*container && !*bracket)) {
         return refuse("invalid arguments");
+    }
+    Proof proof = Proof::NONE;
+    if (*bracket) {
+        static const QRegularExpression show{QStringLiteral(R"(^show [1-9][0-9]{0,5}$)")};
+        const bool examine = text.startsWith(QStringLiteral("examine "));
+        if (*holdOpt || (*container && (!examine || text.count(QLatin1Char(' ')) != 1))) {
+            return refuse("invalid arguments");
+        }
+        if (text == QStringLiteral("inventory") && *isAutoOpt) {
+            proof = Proof::INVENTORY;
+        } else if (text == QStringLiteral("equipment") && *isAutoOpt) {
+            proof = Proof::EQUIPMENT;
+        } else if (text == QStringLiteral("stat")) {
+            proof = Proof::STAT;
+        } else if (text == QStringLiteral("score")) {
+            proof = Proof::SCORE;
+        } else if (text == QStringLiteral("prac")) {
+            proof = Proof::SKILLS;
+        } else if (examine || show.match(text).hasMatch()) {
+            proof = *container ? Proof::CONTAINER : Proof::TEXT;
+        } else {
+            return refuse("invalid arguments");
+        }
     }
     const bool isAuto = *sheet || *isAutoOpt;
     const bool instant = text == QStringLiteral("info") || text == QStringLiteral("stat")
@@ -608,17 +716,11 @@ void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &cont
         tryStartQueuedRead();
     }
 
-    if (*bracket) {
-        const auto recent = std::count_if(m_instantReads.begin(), m_instantReads.end(),
-                                          [this](const int64_t at) {
-                                              return m_commands.now() - at < INSTANT_WINDOW_MS;
-                                          });
-        if (recent > static_cast<int>(MAX_INSTANT_READS) - 2) {
-            return refuse("marker budget");
-        }
-        if (!canStartQuiet(policy) || !m_commands.canContinueListing() || m_commands.hasUnanswered()) {
-            return refuse("busy");
-        }
+    const bool budget = markerBudget(proof == Proof::STAT ? 3 : 2);
+    const bool bounded = *bracket && budget && canBracket() && canStartQuiet(policy);
+    if (*bracket && !bounded
+        && (proof == Proof::INVENTORY || proof == Proof::EQUIPMENT || proof == Proof::CONTAINER)) {
+        return refuse(budget ? "busy" : "marker budget");
     }
     const QString wire = *sheet ? marked_info::command() : text;
     if (canStartQuiet(policy)) {
@@ -629,12 +731,10 @@ void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &cont
         op.state.action = wire;
         op.state.step = 1;
         op.source = source;
-        if (*bracket) {
-            op.bracket = Bracket{m_commands.now() + CommandList::STEP_TIMEOUT_MS};
-            op.commands << marked_info::boundary() << wire << marked_info::boundary();
-            op.instantRead = true;
-        } else {
-            op.commands << wire;
+        op.proof = proof;
+        op.commands << wire;
+        if (bounded) {
+            op.bracket.emplace(m_commands.now() + CommandList::STEP_TIMEOUT_MS);
         }
         op.serial = ++m_serial;
         m_op.emplace(std::move(op));
@@ -661,6 +761,7 @@ void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &cont
     read.source = source;
     read.serial = ++m_serial;
     read.policy = policy;
+    read.proof = proof;
     read.hold = hold;
     CommandRequest request;
     request.id = read.id;
@@ -732,6 +833,7 @@ void CommandRunner::tryStartQueuedRead()
     op.commands << read.text;
     op.serial = read.serial;
     op.internal = read.internal;
+    op.proof = read.proof;
     op.instantRead = read.policy == ReadPolicy::INSTANT;
     op.checkFor = read.checkFor;
     m_op.emplace(std::move(op));
@@ -782,10 +884,15 @@ CommandRequest CommandRunner::stepRequest(const int step) const
     request.text = index < op.commands.size() ? op.commands.at(index) : op.commands.back();
     request.owner = op.serial;
     request.step = step;
+    if (op.marker()) {
+        request.text = op.bracket->marker;
+        request.step = op.wireStep();
+        request.sender = QStringLiteral("read");
+        request.source = op.source;
+        return request;
+    }
     if (op.kind == KindEnum::QUIET) {
-        if (!op.bracket || step == 2) {
-            request.id = op.state.id;
-        }
+        request.id = op.state.id;
         request.sender = QStringLiteral("read");
         request.source = op.source;
         return request;
@@ -844,14 +951,14 @@ void CommandRunner::finish(const TradeStatusEnum status,
     }
     Operation op = std::move(*m_op);
     m_op.reset();
+    if (op.replying && (op.kind == KindEnum::QUIET || op.marker())) {
+        m_observer.observeQuietCommand(QuietCommandEnum::END);
+    }
     if (op.kind == KindEnum::QUIET) {
-        if (op.replying) {
-            m_observer.observeQuietCommand(QuietCommandEnum::END);
-        }
         QuietReplyState reply;
         reply.id = op.state.id;
-        reply.text = op.bracket ? op.state.action : op.commands.front();
-        reply.processed = op.bracket && op.bracket->processed;
+        reply.text = op.commands.front();
+        reply.processed = op.state.processed;
         reply.status = status;
         reply.reason = reason;
         reply.lines = op.stepText;
@@ -860,6 +967,13 @@ void CommandRunner::finish(const TradeStatusEnum status,
         }
         reply.paged = op.pages > 0;
         reply.complete = status == TradeStatusEnum::DONE && !op.truncated;
+        if (status == TradeStatusEnum::DONE && op.proof != Proof::NONE
+            && (op.truncated || op.incomplete
+                || (op.proof == Proof::TEXT ? op.replyLines == 0 : !op.verified))) {
+            reply.complete = false;
+            reply.status = TradeStatusEnum::FAILED;
+            reply.reason = QStringLiteral("unrecognised listing");
+        }
         const QString token = marked_info::tokenOf(reply.text);
         if (!token.isEmpty()) {
             reply.text = QStringLiteral("info");
@@ -892,12 +1006,14 @@ void CommandRunner::finish(const TradeStatusEnum status,
     }
     const int notSent = m_commands.dropHeld(op.serial, dropReason) + op.droppedSteps;
     if (op.tally != nullptr) {
-        const bool currentUnresolved = (op.replying || op.stepDispatched) && !op.stepCounted;
+        const bool opening = op.bracket && op.bracket->phase == Phase::OPEN;
+        const bool currentUnresolved = !opening && (op.replying || op.stepDispatched)
+                                       && !op.stepCounted;
         op.state.done = op.tally->done;
         op.state.unclear = op.tally->unclear + (currentUnresolved ? 1 : 0);
-        op.state.notSent = notSent;
+        op.state.notSent = opening ? 1 : notSent;
     }
-    if (op.replying) {
+    if (op.replying && !op.marker()) {
         const QStringList earlier = op.state.unanswered ? op.earlierText : QStringList{};
         op.stepText = (earlier + m_commands.block().allText(MAX_TEXT_LINES, MAX_TEXT_CHARS))
                           .mid(0, MAX_TEXT_LINES);
@@ -905,16 +1021,23 @@ void CommandRunner::finish(const TradeStatusEnum status,
     const bool reply = op.kind == KindEnum::SHOP_VALUE || op.kind == KindEnum::SHOP_MEND
                        || op.kind == KindEnum::SHOP_RESIZE;
     if (reply && status == TradeStatusEnum::DONE) {
-        ShopDeal deal = readKeeperReply(op.kind == KindEnum::SHOP_VALUE  ? ShopDealKindEnum::VALUE
-                                        : op.kind == KindEnum::SHOP_MEND ? ShopDealKindEnum::MEND
-                                                                         : ShopDealKindEnum::RESIZE,
-                                        m_commands.block().withoutSpeech());
+        const auto kind = op.kind == KindEnum::SHOP_VALUE  ? ShopDealKindEnum::VALUE
+                          : op.kind == KindEnum::SHOP_MEND ? ShopDealKindEnum::MEND
+                                                           : ShopDealKindEnum::RESIZE;
+        ShopDeal deal = op.bracket && op.bracket->quote
+                            ? *op.bracket->quote
+                            : readKeeperReply(kind, m_commands.block().withoutSpeech());
         deal.item = op.item;
         deal.request = op.state.id;
         m_observer.observeShopDeal(deal);
     }
     op.state.status = status;
     op.state.reason = reason;
+    if (status == TradeStatusEnum::DONE && op.incomplete) {
+        op.state.status = TradeStatusEnum::FAILED;
+        op.state.reason = QStringLiteral("incomplete listing");
+        op.state.done = 0;
+    }
     op.state.text = (withText || reply) ? op.stepText : QStringList{};
     m_publish(makeTradeOperation(op.state));
     updateQueuedReasons();
@@ -972,7 +1095,7 @@ void CommandRunner::beforePlayerLine(const QString &text)
 bool CommandRunner::isStep(const ListedCommand &command) const
 {
     return m_op.has_value() && command.request.owner == m_op->serial
-           && command.request.step == m_op->state.step;
+           && command.request.step == m_op->wireStep();
 }
 
 void CommandRunner::noteSettings(const QString &line)
@@ -991,7 +1114,9 @@ void CommandRunner::onCommandLeft(const ListedCommand &command)
                                 && (request.sender == QStringLiteral("read")
                                     || request.sender == QStringLiteral("action")
                                     || request.sender == QStringLiteral("script"));
-    if ((isStep(command) && m_op->instantRead) || automaticAlias) {
+    if ((isStep(command)
+         && (m_op->instantRead || m_op->marker() || (m_op->bracket && m_op->proof == Proof::STAT)))
+        || automaticAlias) {
         if (m_instantReads.size() >= MAX_INSTANT_READS) {
             m_instantReads.pop_front();
         }
@@ -1000,7 +1125,7 @@ void CommandRunner::onCommandLeft(const ListedCommand &command)
     captureBaseline(command);
     if (isStep(command)) {
         m_op->replying = true;
-        if (!quiet()) {
+        if (!capturing()) {
             return;
         }
         if (m_op->raced) {
@@ -1091,10 +1216,10 @@ void CommandRunner::onCommandChanged(const ListedCommand &command)
     if (!m_op.has_value() || command.request.owner != m_op->serial) {
         return;
     }
-    if (isStep(command)) {
+    if (isStep(command) && !m_op->marker()) {
         m_op->stepCounted = true;
     }
-    if (command.state == CommandStateEnum::DROPPED) {
+    if (command.state == CommandStateEnum::DROPPED && !m_op->marker()) {
         ++m_op->droppedSteps;
     }
     if (command.state == CommandStateEnum::DROPPED) {
@@ -1107,7 +1232,20 @@ void CommandRunner::onCommandChanged(const ListedCommand &command)
         }
         return;
     }
-    if (quiet() || !isStep(command)) {
+    if (capturing() || !isStep(command)) {
+        return;
+    }
+    if (bracketed()) {
+        Bracket &bracket = *m_op->bracket;
+        if (command.state == CommandStateEnum::DONE) {
+            bracket.result = TradeStatusEnum::DONE;
+        } else if (command.state == CommandStateEnum::REFUSED) {
+            bracket.result = TradeStatusEnum::REFUSED;
+            bracket.reason = command.reason;
+        } else if (command.state == CommandStateEnum::UNCLEAR) {
+            bracket.result = TradeStatusEnum::FAILED;
+            bracket.reason = QStringLiteral("no reply");
+        }
         return;
     }
     switch (command.state) {
@@ -1201,7 +1339,7 @@ void CommandRunner::onClockRanOut(const ListedCommand &command)
     if (!isStep(command)) {
         return;
     }
-    if (quiet()) {
+    if (quiet() || bracketed()) {
         quitPager();
         finish(TradeStatusEnum::FAILED, QStringLiteral("timeout"), true);
     } else {
@@ -1440,8 +1578,8 @@ void CommandRunner::evaluateCheckRead(const Operation &op, const TradeStatusEnum
 void CommandRunner::onQuietLine(const QString &raw)
 {
     Operation &op = *m_op;
-    if (op.bracket && op.state.step != 2) {
-        if (marked_info::matchesBoundary(op.commands.at(op.state.step - 1), raw)) {
+    if (op.marker()) {
+        if (marked_info::matchesBoundary(op.bracket->marker, raw)) {
             op.bracket->matched = true;
         }
         return;
@@ -1464,7 +1602,7 @@ bool CommandRunner::onPager(const PagerLine &pager)
     const ListedCommand *const oldest = m_commands.oldestSent();
     const bool owned = m_op.has_value() && m_op->replying
                        && (quiet() ? pager.hidden : oldest == nullptr || isStep(*oldest));
-    if (bracketed() && (!owned || m_op->state.step != 2)) {
+    if (bracketed() && (!owned || m_op->marker())) {
         abort(QStringLiteral("pager open"));
         return false;
     }
@@ -1510,41 +1648,60 @@ void CommandRunner::onBracketPrompt()
     }
     Operation &op = *m_op;
     Bracket &bracket = *op.bracket;
-    if (op.state.step != 2 && !bracket.matched) {
+    if (op.marker() && !bracket.matched) {
         if (op.ended) {
             finish(TradeStatusEnum::FAILED, QStringLiteral("invalid marker"), false);
         }
         return;
     }
-    if (op.state.step == 3) {
-        bracket.processed = true;
-        if (bracket.listed && !op.truncated) {
+    if (bracket.phase == Phase::CLOSE) {
+        op.state.processed = true;
+        if (quiet()) {
             finish(TradeStatusEnum::DONE, QString{}, false);
         } else {
-            finish(TradeStatusEnum::FAILED, QStringLiteral("unrecognised listing"), false);
+            op.state.unanswered = bracket.result == TradeStatusEnum::FAILED;
+            const auto reason = bracket.reason;
+            finish(bracket.result, reason, bracket.result != TradeStatusEnum::DONE);
         }
         return;
     }
-    // A redraw after unrelated XML traffic can precede the listing or its pager.
-    const auto &lines = m_commands.block().lines;
-    if (op.state.step == 2 && !op.ended
-        && std::none_of(lines.begin(), lines.end(), [](const AnswerBlock::Line &line) {
-               return line.mark == MudLineMarkEnum::PLAIN && !line.text.trimmed().isEmpty();
-           })) {
-        return;
+    if (bracket.phase == Phase::READ) {
+        // A redraw after unrelated XML traffic can precede the listing or its pager.
+        if (quiet()) {
+            const auto &lines = m_commands.block().lines;
+            if (!op.ended && !op.verified
+                && std::none_of(lines.begin(), lines.end(), [](const AnswerBlock::Line &line) {
+                       return line.mark == MudLineMarkEnum::PLAIN && !line.text.trimmed().isEmpty();
+                   })) {
+                return;
+            }
+        } else {
+            if (bracket.result == TradeStatusEnum::RUNNING) {
+                return;
+            }
+            op.stepText = m_commands.block().allText(MAX_TEXT_LINES, MAX_TEXT_CHARS);
+            if (op.kind == KindEnum::SHOP_VALUE && bracket.result == TradeStatusEnum::DONE) {
+                bracket.quote = readKeeperReply(ShopDealKindEnum::VALUE,
+                                                m_commands.block().withoutSpeech());
+            }
+        }
     }
     if (!m_commands.canContinueListing()) {
         abort(QStringLiteral("interrupted"));
         return;
     }
-    if (!op.ended) {
+    if (capturing() && !op.ended) {
         m_observer.observeQuietCommand(QuietCommandEnum::END);
     }
-    ++op.state.step;
+    if (bracket.phase == Phase::OPEN) {
+        bracket.phase = Phase::READ;
+    } else {
+        bracket.phase = Phase::CLOSE;
+        bracket.marker = marked_info::boundary();
+    }
     bracket.matched = false;
     op.replying = false;
     op.ended = false;
-    op.instantRead = op.state.step == 3;
     m_commands.submit(stepRequest(op.state.step));
 }
 
@@ -1559,7 +1716,7 @@ void CommandRunner::onPrompt()
             finish(TradeStatusEnum::FAILED, QStringLiteral("no reply"), true);
         }
     }
-    if (m_op.has_value() && !quiet() && m_op->replying) {
+    if (m_op.has_value() && !quiet() && !bracketed() && m_op->replying) {
         m_op->earlierText = (m_op->earlierText
                              + m_commands.block().allText(MAX_TEXT_LINES, MAX_TEXT_CHARS))
                                 .mid(0, MAX_TEXT_LINES);

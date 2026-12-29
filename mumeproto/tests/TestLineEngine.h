@@ -44,5 +44,10 @@ private Q_SLOTS:
     static void kindIdSyntaxTest();
     static void xmlRangesTest();
     static void xmlRangesThroughCleaningTest();
+    static void actionsIgnoreSpeechTest();
+    static void actionsWrittenForSpeechTest();
+    static void actionsAroundSpeechTest();
+    static void actionsWithoutRangesTest();
+    static void markPartInsideTheMatchTest();
     static void performanceTest();
 };

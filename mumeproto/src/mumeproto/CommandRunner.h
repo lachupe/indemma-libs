@@ -49,6 +49,7 @@ struct NODISCARD TradeOperationState final
     int done = 0;
     int unclear = 0;
     int notSent = 0;
+    bool processed = false;
 };
 
 NODISCARD GmcpMessage makeTradeOperation(const TradeOperationState &state);
@@ -115,12 +116,27 @@ private:
         QUIET
     };
     enum class NODISCARD ReadPolicy : uint8_t { MANUAL, AUTO, INSTANT };
+    enum class NODISCARD Phase : int { OPEN = -1, READ = 0, CLOSE = -2 };
+    enum class NODISCARD Proof : uint8_t {
+        NONE,
+        INVENTORY,
+        EQUIPMENT,
+        CONTAINER,
+        STAT,
+        SCORE,
+        SKILLS,
+        TEXT
+    };
     struct NODISCARD Bracket final
     {
-        int64_t deadline = 0;
+        explicit Bracket(int64_t deadline);
+        int64_t deadline;
+        Phase phase = Phase::OPEN;
+        QString marker;
         bool matched = false;
-        bool listed = false;
-        bool processed = false;
+        TradeStatusEnum result = TradeStatusEnum::RUNNING;
+        QString reason;
+        std::optional<ShopDeal> quote;
     };
     struct NODISCARD Operation final
     {
@@ -135,6 +151,15 @@ private:
         QString item;
 
         std::optional<Bracket> bracket;
+        Proof proof = Proof::NONE;
+        bool verified = false;
+        bool incomplete = false;
+        bool guardTrade = false;
+        NODISCARD bool marker() const { return bracket && bracket->phase != Phase::READ; }
+        NODISCARD int wireStep() const
+        {
+            return marker() ? static_cast<int>(bracket->phase) : state.step;
+        }
         int64_t readSequence = 0;
         bool instantRead = false;
         bool replying = false;
@@ -168,6 +193,7 @@ private:
         QString source;
         uint64_t serial = 0;
         ReadPolicy policy = ReadPolicy::MANUAL;
+        Proof proof = Proof::NONE;
         bool hold = false;
         bool internal = false;
         QString checkFor;
@@ -267,7 +293,12 @@ private:
     void onQuietLine(const QString &line);
     void onBracketPrompt();
     bool bracketExpired();
-    NODISCARD bool bracketed() const { return quiet() && m_op->bracket.has_value(); }
+    NODISCARD bool bracketed() const { return m_op && m_op->bracket; }
+    NODISCARD bool capturing() const { return m_op && (quiet() || m_op->marker()); }
+    NODISCARD bool markerBudget(size_t reserved) const;
+    NODISCARD bool canBracket() const;
+    void observeProof(Proof proof, bool complete);
+    void observeTrade(KindEnum kind, bool complete);
     void noteSettings(const QString &line);
     void clearBaselines();
     void clearPurseAndPackBaselines();
