@@ -97,6 +97,8 @@ private:
         bool ours = false;
         // A line that says why a look shows no room.
         bool dark = false;
+        // A line that answers a look of the room with no display at all.
+        bool noDisplay = false;
         Release release;
     };
 

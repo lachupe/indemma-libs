@@ -4,6 +4,7 @@
 #include "QuietCapture.h"
 
 #include "CharRefused.h"
+#include "ExitLooks.h"
 #include "MarkedInfo.h"
 
 #include <algorithm>
@@ -356,6 +357,9 @@ void QuietCapture::hold(const QString &plain, const QuietTrafficEnum traffic, Re
             const auto refused = parseRefusedLine(plain);
             held.dark = refused && refused->action == QStringLiteral("look")
                         && refused->reason == QStringLiteral("dark");
+            const QString said = plain.trimmed();
+            held.noDisplay = sightlessLine(said)
+                             || said == QStringLiteral("In your dreams, or what?");
         }
         if (!m_leadingBlank.has_value()) {
             m_leadingBlank = blank;
@@ -558,7 +562,12 @@ QuietCapture::Verdict QuietCapture::receivePrompt()
     judge(false);
     judgeBlanks();
     m_replied = m_replied || hasAnswer();
-    verdict.ended = m_replied || m_sheetSeen || (m_foreign && inTurn()) || m_mode == ModeEnum::SHOWN
+    // A look that was told why it shows no room is answered, whatever came before in its block.
+    const bool noDisplay = !m_moved && std::any_of(m_held.begin(), m_held.end(), [](const Held &one) {
+                               return one.noDisplay;
+                           });
+    verdict.ended = m_replied || m_sheetSeen || noDisplay || (m_foreign && inTurn())
+                    || m_mode == ModeEnum::SHOWN
                     || (m_mode == ModeEnum::ROOM && (m_rooms > 1 || (!m_moved && inTurn())));
     const bool replied = m_replied;
     bool shown = m_shown;

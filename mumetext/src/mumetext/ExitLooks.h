@@ -14,6 +14,9 @@
 #include <QString>
 #include <QStringList>
 
+/// MUME's answer to a look by somebody who cannot see what was looked at.
+NODISCARD bool sightlessLine(const QString &line);
+
 /// MUME's answers to `look <direction>`, paired with the looks that asked them
 /// (MMapper.Room.Look).
 ///

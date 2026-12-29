@@ -58,6 +58,17 @@ void addReason(QStringList &reasons, const char *reason)
 
 } // namespace
 
+bool sightlessLine(const QString &line)
+{
+    return startsWithAny(line,
+                         {"It is pitch black",
+                          "It's too dark",
+                          "It is too dark",
+                          "You can't see",
+                          "You cannot see",
+                          "You are blind"});
+}
+
 std::string_view to_string_view(const ExitLookKindEnum kind)
 {
     switch (kind) {
@@ -230,13 +241,7 @@ ExitLook ExitLookTracker::finish(const QString &command,
         addReason(look.reasons, "empty");
     } else if (lines.front().startsWith(QStringLiteral("You see nothing special"))) {
         look.kind = ExitLookKindEnum::NOTHING;
-    } else if (startsWithAny(lines.front(),
-                             {"It is pitch black",
-                              "It's too dark",
-                              "It is too dark",
-                              "You can't see",
-                              "You cannot see",
-                              "You are blind"})) {
+    } else if (sightlessLine(lines.front())) {
         look.kind = ExitLookKindEnum::DARK;
     } else if (startsWithAny(lines.front(), {"Alas, you cannot go that way"})) {
         look.kind = ExitLookKindEnum::NO_EXIT;
