@@ -3,7 +3,9 @@
 
 #include "TestCharLines.h"
 
+#include "mumetext/CharAffects.h"
 #include "mumetext/CharLines.h"
+#include "mumetext/CombatLines.h"
 
 #include <QtTest/QtTest>
 
@@ -1459,6 +1461,87 @@ void TestCharLines::affectBehindListTest()
         const CharReplies sheet = info.receiveLine(line);
         QVERIFY2(sheet.scores.size() == 1, line);
         QVERIFY2(!sheet.scores.front().effectsKnown, line);
+    }
+}
+
+void TestCharLines::statPagerAffectTest()
+{
+    const char *const first = "OB: 7%, DB: -45%, PB: 0%, Armour: 0%. Wimpy: 36. Mood: wimpy.";
+    const char *const second = "Needed: 1,000 xp, 0 tp. Gold: 1. Alert: normal.";
+    const char *const ended = "You feel less protected.";
+
+    for (const bool inList : {true, false}) {
+        CharLinesTracker tracker;
+        CharAffectsTracker affects;
+        QVERIFY(affects.receiveStat(list({"armour", "bless"})));
+        QVERIFY(tracker.receiveLine(first).empty());
+        QVERIFY(tracker.receiveLine(second).empty());
+        if (inList) {
+            QVERIFY(tracker.receiveLine("Affected by:").empty());
+            QVERIFY(tracker.receiveLine("- armour").empty());
+        }
+        tracker.receivePager(40);
+        QVERIFY(tracker.receiveLine(ended).empty());
+        const auto event = parseCombatLine(ended);
+        QVERIFY(event.has_value());
+        QVERIFY(affects.receiveEvent(*event, 100));
+        if (!inList) {
+            QVERIFY(tracker.receiveLine("Affected by:").empty());
+            QVERIFY(tracker.receiveLine("- armour").empty());
+        }
+        QVERIFY(tracker.receiveLine("- bless").empty());
+        const CharReplies r = tracker.receivePrompt();
+        QCOMPARE(r.stats.size(), size_t{1});
+        const CharStat &stat = r.stats.front();
+        QVERIFY(!stat.complete);
+        QCOMPARE(stat.affects, list({"bless"}));
+        QVERIFY(!affects.receiveStat(stat.affects, stat.complete));
+        QCOMPARE(affects.affects().size(), size_t{1});
+        QCOMPARE(affects.affects().front().name, QString("bless"));
+    }
+
+    CharLinesTracker again;
+    for (const char *const line : {first, second, "Affected by:", "- armour"}) {
+        QVERIFY(again.receiveLine(QString::fromUtf8(line)).empty());
+    }
+    again.receivePager(40);
+    QVERIFY(again.receiveLine(ended).empty());
+    const CharReplies cut = again.receivePrompt();
+    QCOMPARE(cut.stats.size(), size_t{1});
+    QVERIFY(cut.stats.front().affects.isEmpty());
+    for (const char *const line : {first, second, "Affected by:", "- armour"}) {
+        QVERIFY(again.receiveLine(QString::fromUtf8(line)).empty());
+    }
+    const CharReplies next = again.receivePrompt();
+    QCOMPARE(next.stats.size(), size_t{1});
+    QVERIFY(next.stats.front().complete);
+    QCOMPARE(next.stats.front().affects, list({"armour"}));
+}
+
+void TestCharLines::infoPagerAffectTest()
+{
+    const char *const bonus = "Offensive Bonus: 60%, Dodging Bonus: 62%, Parrying Bonus: 60%.";
+    const char *const heading = "You are subjected to the following temporary effects:";
+    const char *const wound = "- a light wound at the head (clean)";
+
+    for (const char *const line : {"You bleed from open wounds.", "You feel less protected."}) {
+        for (const bool inList : {true, false}) {
+            CharLinesTracker tracker;
+            QVERIFY(tracker.receiveLine(bonus).empty());
+            if (inList) {
+                QVERIFY(tracker.receiveLine(heading).empty());
+                QVERIFY(tracker.receiveLine("- armour").empty());
+            }
+            tracker.receivePager(40);
+            QVERIFY(tracker.receiveLine(line).empty());
+            if (!inList) {
+                QVERIFY(tracker.receiveLine(heading).empty());
+            }
+            QVERIFY(tracker.receiveLine(wound).empty());
+            const CharReplies r = tracker.receivePrompt();
+            QCOMPARE(r.scores.size(), size_t{1});
+            QVERIFY2(!r.scores.front().effectsKnown, line);
+        }
     }
 }
 

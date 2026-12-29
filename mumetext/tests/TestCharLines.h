@@ -43,6 +43,8 @@ private Q_SLOTS:
     static void statCutShortTest();
     static void statThenInfoTest();
     static void affectBehindListTest();
+    static void statPagerAffectTest();
+    static void infoPagerAffectTest();
     static void wimpyBehindListTest();
     static void scoreBehindInfoTest();
     static void infoCutShortTest();
