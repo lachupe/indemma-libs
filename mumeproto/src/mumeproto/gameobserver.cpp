@@ -12,6 +12,7 @@ void GameObserver::observeConnected()
 {
     m_gameState = GameStateEnum::UNKNOWN;
     m_echo = true;
+    observeQuestionOver();
     sig2_connected.invoke();
 }
 
@@ -19,6 +20,7 @@ void GameObserver::observeDisconnected()
 {
     m_gameState = GameStateEnum::UNKNOWN;
     m_echo = true;
+    observeQuestionOver();
     sig2_disconnected.invoke();
 }
 
@@ -30,6 +32,22 @@ void GameObserver::observeGameState(const GameStateEnum seen)
     }
     m_gameState = next;
     sig2_gameStateChanged.invoke(next);
+}
+
+void GameObserver::observeQuestion(const Question &question)
+{
+    ++m_question.id;
+    m_question.question = question;
+    sig2_questionState.invoke(m_question);
+}
+
+void GameObserver::observeQuestionOver()
+{
+    if (!m_question.question.has_value()) {
+        return;
+    }
+    m_question.question.reset();
+    sig2_questionState.invoke(m_question);
 }
 
 void GameObserver::observeSentToMud(const QString &input)

@@ -1,0 +1,12 @@
+{
+    "package": "MMapper.Question.State",
+    "payload": {
+        "choices": [
+            "yes",
+            "no"
+        ],
+        "id": 3,
+        "open": true,
+        "text": "Are you sure you want to leave retirement?"
+    }
+}

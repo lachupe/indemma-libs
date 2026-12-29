@@ -28,6 +28,7 @@
 #include "mumetext/LineReader.h"
 #include "mumetext/LineTags.h"
 #include "mumetext/LoginLines.h"
+#include "mumetext/QuestionLines.h"
 #include "mumetext/RoomContents.h"
 #include "mumetext/RoomDoors.h"
 #include "mumetext/RoomEvents.h"
@@ -110,6 +111,8 @@ private:
     AccountLinesTracker m_accountTracker;
     /// See LoginLinesTracker.
     LoginLinesTracker m_loginTracker;
+    /// See QuestionTracker.
+    QuestionTracker m_questionTracker;
     ItemCommandTracker m_itemCommands;
     /// The reply to the last `consider` sent, until its verdict comes (MMapper.Char.Consider).
     ConsiderReader m_considerReader;
@@ -176,6 +179,8 @@ private:
     void sendRoomExits(const std::string &text);
     /// Tells the GameObserver of the item commands that began or ended.
     void publishItemCommands();
+    /// Tells the GameObserver that the question is over, once it is.
+    void publishQuestionOver();
     NODISCARD QString characters(QString &ch);
     /// Appends what characters() makes of `ch` to m_lineToUser, noting a room's description.
     void appendToLine(QString &ch);

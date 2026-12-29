@@ -62,7 +62,7 @@ public:
             R"("MMapper.Weather 1","MMapper.Comm 1","MMapper.Room 1","MMapper.Char 1",)"
             R"("MMapper.Time 1","MMapper.Combat 1","MMapper.Xml 1","MMapper.Shop 1",)"
             R"("MMapper.Inn 1","MMapper.Guild 1","MMapper.Trade 1","MMapper.Input 1",)"
-            R"("Room 1","Char 1"])");
+            R"("MMapper.Question 1","Room 1","Char 1"])");
     }
 
     void attach()
@@ -106,12 +106,39 @@ public:
         m_core.typeLine(line);
         std::ignore = m_core.takeToMud();
     }
+    void connect()
+    {
+        m_core.connected();
+        takePackages();
+    }
+    void lose()
+    {
+        m_core.disconnected();
+        takePackages();
+    }
+    [[nodiscard]] std::string wait(const int64_t ms)
+    {
+        std::string sent;
+        for (int64_t passed = 0; passed < ms; passed += 250) {
+            g_now += 250;
+            m_core.tick(g_now);
+            sent += m_core.takeToMud();
+        }
+        takePackages();
+        return sent;
+    }
     [[nodiscard]] std::string request(const std::string &name, const std::string &json)
     {
         m_core.sendFromFrontend(name, json);
         return m_core.takeToMud();
     }
     void clear() { m_packages.clear(); }
+    void takePackages()
+    {
+        for (auto &package : m_core.takePackages()) {
+            m_packages.push_back(std::move(package));
+        }
+    }
 
     [[nodiscard]] int count(const std::string_view name, const std::string_view needle = {}) const
     {

@@ -83,4 +83,16 @@ GmcpMessage makeAccountReply(const AccountReply &reply)
     return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_ACCOUNT_REPLY, toGmcpJson(obj)};
 }
 
+GmcpMessage makeQuestionState(const QuestionState &state)
+{
+    QJsonObject obj;
+    obj["open"] = state.question.has_value();
+    obj["id"] = static_cast<qint64>(state.id);
+    if (state.question.has_value()) {
+        obj["text"] = state.question->text;
+        obj["choices"] = QJsonArray::fromStringList(state.question->choices);
+    }
+    return GmcpMessage{GmcpMessageTypeEnum::MMAPPER_QUESTION_STATE, toGmcpJson(obj)};
+}
+
 } // namespace frontend_messages

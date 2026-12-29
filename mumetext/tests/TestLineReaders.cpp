@@ -18,6 +18,7 @@
 #include "mumetext/LineTags.h"
 #include "mumetext/LineText.h"
 #include "mumetext/LoginLines.h"
+#include "mumetext/QuestionLines.h"
 #include "mumetext/RoomContents.h"
 #include "mumetext/RoomDoors.h"
 #include "mumetext/TradeLines.h"
@@ -56,6 +57,7 @@ struct NODISCARD AllReaders final
     CharLinesTracker chars;
     AccountLinesTracker account;
     LoginLinesTracker login;
+    QuestionTracker question;
     GroundTracker ground;
     RoomContentsTracker roomContents;
     OwnCastTracker ownCast;
@@ -76,6 +78,7 @@ struct NODISCARD AllReaders final
         readers.add(chars);
         readers.add(account);
         readers.add(login);
+        readers.add(question);
         readers.add(ground);
         readers.add(roomContents);
         readers.add(ownCast);
@@ -101,7 +104,7 @@ void TestLineReaders::everyReaderResetsOnDisconnectTest()
 {
     // A container reply queue or an own-cast tracker never survives a reconnect.
     AllReaders all;
-    QCOMPARE(all.readers.all().size(), size_t{16});
+    QCOMPARE(all.readers.all().size(), size_t{17});
     for (const LineReader *const reader : all.readers.all()) {
         QVERIFY(reader->resetsOn().has(R::DISCONNECTED));
     }
@@ -133,6 +136,7 @@ void TestLineReaders::resetOnlyWhereDeclaredTest()
     const std::vector<const LineReader *> notTheCharacters{&all.frame,
                                                            &all.account,
                                                            &all.login,
+                                                           &all.question,
                                                            &all.tagger};
     for (const LineReader *const reader : all.readers.all()) {
         const bool kept = std::find(notTheCharacters.begin(), notTheCharacters.end(), reader)

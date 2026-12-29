@@ -357,6 +357,11 @@
    "replay": "event"
   },
   {
+   "name": "MMapper.Question.State",
+   "id": "MMAPPER_QUESTION_STATE",
+   "replay": "whole"
+  },
+  {
    "name": "MMapper.Room.Container",
    "id": "MMAPPER_ROOM_CONTAINER",
    "replay": "event"
@@ -611,6 +616,10 @@
   {
    "name": "MMapper.Map",
    "id": "MMAPPER_MAP"
+  },
+  {
+   "name": "MMapper.Question",
+   "id": "MMAPPER_QUESTION"
   },
   {
    "name": "MMapper.Room",
