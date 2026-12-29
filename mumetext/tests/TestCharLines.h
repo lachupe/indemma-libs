@@ -40,4 +40,10 @@ private Q_SLOTS:
     static void wimpyTest();
     static void notCharTest();
     static void resetTest();
+    static void statCutShortTest();
+    static void statThenInfoTest();
+    static void affectBehindListTest();
+    static void wimpyBehindListTest();
+    static void scoreBehindInfoTest();
+    static void infoCutShortTest();
 };

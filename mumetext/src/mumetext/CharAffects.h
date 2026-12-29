@@ -76,6 +76,8 @@ struct NODISCARD CharAffect final
 /// Empty for what `stat` lists among the affects but is none: "stored spell fireball".
 NODISCARD QString charAffectName(const QString &name);
 
+NODISCARD bool isCharAffectEvent(const CombatEvent &event);
+
 /// The effects on the player's character, kept from MUME's lines and set right by `stat`.
 ///
 /// MUME gives no durations and no list of what is on, except when asked with `stat`. So an

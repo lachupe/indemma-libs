@@ -3,6 +3,8 @@
 
 #include "CharLines.h"
 
+#include "CharAffects.h"
+#include "CombatLines.h"
 #include "LineText.h"
 
 #include <algorithm>
@@ -18,6 +20,8 @@ constexpr int MAX_REPLY_LINES = 200;
 /// Lines that are none of the sheet's own before it is taken to have ended without a prompt:
 /// an old sheet's "You are a citizen of: GoblinTown" is one.
 constexpr int MAX_SHEET_STRANGERS = 8;
+/// The same for an effects list that has begun: more such lines than this and it is partial.
+constexpr int MAX_LIST_STRANGERS = 40;
 
 NODISCARD std::optional<int64_t> captured(const QRegularExpressionMatch &match, const int group)
 {
@@ -321,6 +325,19 @@ void readSheetInfo(const QString &text, CharScore &sheet)
             }
         }
     }
+}
+
+NODISCARD bool beginsSheet(const QString &text)
+{
+    return !isWeakSheetLine(text)
+           && (isSheetInfoOnly(text) || g_abilities.match(text).hasMatch()
+               || g_bonus.match(text).hasMatch() || g_speaking.match(text).hasMatch());
+}
+
+NODISCARD bool changesAffects(const QString &text)
+{
+    const std::optional<CombatEvent> event = parseCombatLine(text);
+    return event.has_value() && isCharAffectEvent(*event);
 }
 
 } // namespace
@@ -644,6 +661,12 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
         }
     }
     if (languagesHead.match(text).hasMatch()) {
+        if (holdsStatList()) {
+            out.append(closeStat());
+        }
+        if (holdsSheetList()) {
+            out.append(closeSheet());
+        }
         m_languages.emplace();
         m_languagesPaging = PagedListing{};
         m_lastKind = CharLineKindEnum::INFO;
@@ -658,13 +681,30 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
             return out;
         }
         if (acceptStat(text)) {
+            if (m_statStrangers > 0 && text.startsWith(QStringLiteral("- "))) {
+                m_stat->complete = false;
+            }
             m_statPaging.receiveRow();
             m_lastKind = CharLineKindEnum::STAT;
             return out;
         }
         if (!m_statPaging.waiting()) {
-            m_stat->complete = false;
-            out.append(closeStat());
+            const bool whole = holdsStatList() && m_statLines.size() <= MAX_REPLY_LINES;
+            if (whole && (g_statFirst.match(text).hasMatch() || beginsSheet(text))) {
+                out.append(closeStat());
+            } else if (!whole || changesAffects(text) || ++m_statStrangers > MAX_LIST_STRANGERS) {
+                m_stat->complete = false;
+                out.append(closeStat());
+            }
+        }
+    }
+
+    if (holdsSheetList() && !text.isEmpty() && !text.startsWith(QStringLiteral("- "))) {
+        if (g_statFirst.match(text).hasMatch() || beginsSheet(text)) {
+            out.append(closeSheet());
+        } else if (changesAffects(text) || ++m_sheetStrangers > MAX_LIST_STRANGERS) {
+            m_sheetListBroken = true;
+            out.append(closeSheet());
         }
     }
 
@@ -681,9 +721,15 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
         return out;
     }
 
-    // The reply to `change wimpy`: a line of its own, which is no part of an open sheet and
-    // does not count against it.
+    // The reply to `change wimpy`: a line of its own. An open reply takes its figure, so that
+    // publishing the reply afterwards does not bring the old one back.
     if (const auto wimpy = parseWimpyLine(text)) {
+        if (m_stat.has_value()) {
+            m_stat->wimpy = wimpy->wimpy;
+        }
+        if (m_sheet.has_value() && m_sheet->wimpy.has_value()) {
+            m_sheet->wimpy = wimpy->wimpy;
+        }
         out.wimpies.push_back(*wimpy);
         return out;
     }
@@ -701,7 +747,20 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
     }
 
     if (auto score = parseScoreLine(text)) {
-        out.append(closeSheet());
+        if (holdsSheetList()) {
+            for (const auto field : {&CharScore::hp,
+                                     &CharScore::maxhp,
+                                     &CharScore::mana,
+                                     &CharScore::maxmana,
+                                     &CharScore::mp,
+                                     &CharScore::maxmp}) {
+                if (((*score).*field).has_value()) {
+                    (*m_sheet).*field = (*score).*field;
+                }
+            }
+        } else {
+            out.append(closeSheet());
+        }
         out.scores.push_back(std::move(*score));
         m_lastKind = CharLineKindEnum::SCORE;
         return out;
@@ -720,11 +779,15 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
             return out;
         }
         if (readSheetLine(text, out)) {
+            if (m_sheetStrangers > 0 && text.startsWith(QStringLiteral("- "))) {
+                m_sheetListBroken = true;
+            }
             m_sheetPaging.receiveRow();
             m_lastKind = CharLineKindEnum::INFO;
             m_sheetLines.append(text);
             m_sheetStrangers = 0;
             if (m_sheetLines.size() > MAX_REPLY_LINES) {
+                m_sheetListBroken = m_sheetInEffects;
                 out.append(closeSheet());
             }
             return out;
@@ -733,7 +796,7 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
             return out;
         }
         if (m_sheetInEffects) {
-            out.append(closeSheet());
+            readAsideLine(text, out);
             return out;
         }
         m_sheetLines.append(text);
@@ -760,6 +823,7 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
     m_sheetAfterPerception = false;
     m_sheetHasFigure = false;
     m_sheetStrangers = 0;
+    m_sheetListBroken = false;
     if (readSheetLine(text, out)) {
         // A swim or climb sentence that opens the sheet is the reply to `swim` or `climb`, not
         // a line of `info`: `climb` answers "You will try to climb even under unsafe
@@ -774,6 +838,34 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
         m_sheet.reset();
     }
     return out;
+}
+
+bool CharLinesTracker::holdsStatList() const
+{
+    return m_stat.has_value() && m_statSection != StatSectionEnum::HEAD && !m_statPaging.waiting();
+}
+
+bool CharLinesTracker::holdsSheetList() const
+{
+    return m_sheet.has_value() && m_sheetInEffects && !m_sheetPaging.waiting();
+}
+
+void CharLinesTracker::readAsideLine(const QString &text, CharReplies &out)
+{
+    if (auto burden = parseBurdenLine(text)) {
+        out.burdens.push_back(std::move(*burden));
+        m_lastKind = CharLineKindEnum::INFO;
+        return;
+    }
+    const bool swim = g_swim.match(text).hasMatch();
+    if (swim || g_climb.match(text).hasMatch()) {
+        CharScore toggle;
+        toggle.reply = QStringLiteral("info");
+        (swim ? toggle.swim : toggle.climb) = text;
+        (swim ? m_sheet->swim : m_sheet->climb) = text;
+        toggle.text = text;
+        out.scores.push_back(std::move(toggle));
+    }
 }
 
 bool CharLinesTracker::acceptStat(const QString &text)
@@ -827,6 +919,7 @@ CharReplies CharLinesTracker::closeStat()
     m_statLines.clear();
     m_statSection = StatSectionEnum::HEAD;
     m_statHasSecondLine = false;
+    m_statStrangers = 0;
     if (stat.wimpy.has_value()) {
         out.wimpies.push_back(CharWimpy{*stat.wimpy});
     }
@@ -996,7 +1089,8 @@ CharReplies CharLinesTracker::closeSheet()
     CharScore sheet = std::move(*m_sheet);
     m_sheet.reset();
     sheet.complete = m_sheetPaging.complete();
-    sheet.effectsKnown = sheet.effectsKnown && sheet.complete;
+    sheet.effectsKnown = sheet.effectsKnown && sheet.complete && !m_sheetListBroken;
+    m_sheetListBroken = false;
     while (!m_sheetLines.isEmpty() && m_sheetLines.back().isEmpty()) {
         m_sheetLines.removeLast();
     }
@@ -1064,6 +1158,7 @@ void CharLinesTracker::reset()
     m_statLines.clear();
     m_statSection = StatSectionEnum::HEAD;
     m_statHasSecondLine = false;
+    m_statStrangers = 0;
     m_sheet.reset();
     m_sheetLines.clear();
     m_sheetInEffects = false;
@@ -1071,5 +1166,6 @@ void CharLinesTracker::reset()
     m_sheetAfterPerception = false;
     m_sheetHasFigure = false;
     m_sheetStrangers = 0;
+    m_sheetListBroken = false;
     m_wrapped.clear();
 }

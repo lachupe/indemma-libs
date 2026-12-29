@@ -26,7 +26,7 @@
 ///
 /// - `stat` is "OB: 60%, DB: 62%, PB: 60%, Armour: 66%. Wimpy: 120. Mood: wimpy.", then
 ///   "Needed: 1,136,776 xp, 0 tp. Gold: 103. Alert: normal." (at the highest level only "Gold:
-///   519. Alert: normal."), then "Affected by:" and one "- name" per affect, up to the blank line;
+///   519. Alert: normal."), then "Affected by:" and one "- name" per affect;
 /// - `score` is one line, "523/523 hits, 53/53 mana, and 155/155 moves.";
 /// - `info` is the whole sheet: sex and race, age, time played, rank and level, height and
 ///   weight, perception and alertness, the alignment sentence, where the character is welcome,
@@ -35,6 +35,14 @@
 ///   wimpy, experience and travel points, the renown line, what the next level needs, the
 ///   coins, the language, swimming and climbing, and "You are subjected to the following
 ///   temporary effects:" with its list.
+///
+/// A line of something else inside an effects list, of `stat` or `info`, does not end it: the
+/// line is read at once and the end of the block decides. A blank line or a prompt with no
+/// further row says the list was whole. It is partial, so that nothing is dropped, when a
+/// further row follows such a line, when the line is one CharAffectsTracker acts on (it ends the
+/// list there), or past 40 such lines or 200 lines of reply. Another reply with rows of its own
+/// ends the list whole, and the pager is waited for. The reply is published when the list ends,
+/// so it takes the wimpy, pools, swim or climb read meanwhile.
 ///
 /// A figure a reply did not state is left unset, never zero. Lines a mapper proxy added to
 /// the logs (Pandora's "Timers:" and "Countdowns:" sections, its "(up for - 04:56)" and
@@ -306,6 +314,8 @@ private:
     enum class NODISCARD StatSectionEnum : uint8_t { HEAD, PROXY, AFFECTS };
     StatSectionEnum m_statSection = StatSectionEnum::HEAD;
     bool m_statHasSecondLine = false;
+    /// Lines of something else read since the open `stat` list began.
+    int m_statStrangers = 0;
     PagedListing m_statPaging;
 
     std::optional<CharLanguages> m_languages;
@@ -318,6 +328,8 @@ private:
     bool m_sheetAfterPerception = false;
     bool m_sheetHasFigure = false;
     int m_sheetStrangers = 0;
+    /// The sheet's effects list was cut short, so its names are not all of them.
+    bool m_sheetListBroken = false;
     PagedListing m_sheetPaging;
     /// The first part of a sentence MUME wrapped over two lines inside an open reply, held
     /// until its next line completes it (Indemma FIX.219).
@@ -351,6 +363,9 @@ private:
     NODISCARD bool isWrapped(const QString &text) const;
     NODISCARD CharReplies closeStat();
     NODISCARD CharReplies closeSheet();
+    NODISCARD bool holdsStatList() const;
+    NODISCARD bool holdsSheetList() const;
+    void readAsideLine(const QString &text, CharReplies &out);
     NODISCARD bool acceptStat(const QString &text);
     /// True when the line is one of the sheet's own.
     NODISCARD bool readSheetLine(const QString &text, CharReplies &out);

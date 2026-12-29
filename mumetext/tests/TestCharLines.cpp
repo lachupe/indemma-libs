@@ -292,8 +292,8 @@ void TestCharLines::statBlankAndPromptTest()
     QVERIFY(!cut.stats.front().complete);
     QCOMPARE(cut.stats.front().ob, std::optional<int64_t>{7});
 
-    const CharReplies head = feed({"OB: 7%, DB: -45%, PB: 0%, Armour: 0%. Wimpy: 36. Mood: wimpy.",
-                                   PROMPT});
+    const CharReplies head = feed(
+        {"OB: 7%, DB: -45%, PB: 0%, Armour: 0%. Wimpy: 36. Mood: wimpy.", PROMPT});
     QCOMPARE(head.stats.size(), size_t{1});
     QVERIFY(!head.stats.front().complete);
 }
@@ -1235,6 +1235,272 @@ void TestCharLines::resetTest()
                 .empty());
     tracker.reset();
     QVERIFY(tracker.receivePrompt().empty());
+}
+
+void TestCharLines::statCutShortTest()
+{
+    const char *const first = "OB: 7%, DB: -45%, PB: 0%, Armour: 0%. Wimpy: 36. Mood: wimpy.";
+    const char *const second = "Needed: 1,000 xp, 0 tp. Gold: 1. Alert: normal.";
+    const char *const score = "37/37 hits, 66/66 mana, and 13/121 moves.";
+    const char *const wound = "- a light wound at the head (clean)";
+    const char *const fight = "You barely slash an orc's right hand.";
+    const char *const heading = "Affected by:";
+
+    const CharReplies cut = feed({first, second, heading, wound, fight, "- bless", PROMPT});
+    QCOMPARE(cut.stats.size(), size_t{1});
+    QVERIFY(!cut.stats.front().complete);
+    QCOMPARE(cut.stats.front().affects, list({"bless"}));
+    QCOMPARE(cut.stats.front().wounds, list({"a light wound at the head (clean)"}));
+
+    const CharReplies room = feed({first,
+                                   second,
+                                   heading,
+                                   "- bless",
+                                   "A Bare Hall",
+                                   "Stone walls close in on every side.",
+                                   "An orc is standing here.",
+                                   "",
+                                   PROMPT});
+    QCOMPARE(room.stats.size(), size_t{1});
+    QVERIFY(room.stats.front().complete);
+    QCOMPARE(room.stats.front().affects, list({"bless"}));
+    QVERIFY(!room.stats.front().text.contains("orc"));
+
+    for (const char *const interruption : {fight, score}) {
+        const CharReplies whole = feed({first, second, heading, "- bless", interruption, PROMPT});
+        QCOMPARE(whole.stats.size(), size_t{1});
+        QVERIFY2(whole.stats.front().complete, interruption);
+        const CharReplies more = feed(
+            {first, second, heading, "- bless", interruption, "- shield", PROMPT});
+        QCOMPARE(more.stats.size(), size_t{1});
+        QVERIFY2(!more.stats.front().complete, interruption);
+        QCOMPARE(more.stats.front().affects, list({"bless", "shield"}));
+    }
+
+    CharLinesTracker tracker;
+    for (const char *const line : {first, second, heading, "- bless"}) {
+        QVERIFY(tracker.receiveLine(QString::fromUtf8(line)).empty());
+    }
+    const CharReplies atOnce = tracker.receiveLine(score);
+    QCOMPARE(atOnce.scores.size(), size_t{1});
+    QVERIFY(atOnce.stats.empty());
+    QCOMPARE(tracker.lastLineKind(), CharLineKindEnum::SCORE);
+    QVERIFY(tracker.receiveLine(fight).empty());
+    QCOMPARE(tracker.lastLineKind(), CharLineKindEnum::NONE);
+    tracker.reset();
+    QVERIFY(tracker.receivePrompt().empty());
+
+    CharLinesTracker bounded;
+    for (const char *const line : {first, second, heading, "- bless"}) {
+        QVERIFY(bounded.receiveLine(QString::fromUtf8(line)).empty());
+    }
+    CharReplies flood;
+    for (int i = 0; i < 100; ++i) {
+        flood.append(bounded.receiveLine(fight));
+    }
+    QCOMPARE(flood.stats.size(), size_t{1});
+    QVERIFY(!flood.stats.front().complete);
+
+    CharLinesTracker endless;
+    for (const char *const line : {first, second, heading}) {
+        QVERIFY(endless.receiveLine(QString::fromUtf8(line)).empty());
+    }
+    CharReplies rows;
+    for (int i = 0; i < 300; ++i) {
+        rows.append(endless.receiveLine("- bless"));
+    }
+    rows.append(endless.receivePrompt());
+    QCOMPARE(rows.stats.size(), size_t{1});
+    QVERIFY(!rows.stats.front().complete);
+}
+
+void TestCharLines::statThenInfoTest()
+{
+    const char *const first = "OB: 7%, DB: -45%, PB: 0%, Armour: 0%. Wimpy: 36. Mood: wimpy.";
+    const char *const second = "Needed: 1,000 xp, 0 tp. Gold: 1. Alert: normal.";
+    const char *const heading = "You are subjected to the following temporary effects:";
+
+    const CharReplies both = feed({first,
+                                   second,
+                                   "Affected by:",
+                                   "- bless",
+                                   "You are a male Dwarf.",
+                                   "Offensive Bonus: 60%, Dodging Bonus: 62%, Parrying Bonus: 60%.",
+                                   heading,
+                                   "- shield",
+                                   PROMPT});
+    QCOMPARE(both.stats.size(), size_t{1});
+    QVERIFY(both.stats.front().complete);
+    QCOMPARE(both.stats.front().affects, list({"bless"}));
+    QCOMPARE(both.scores.size(), size_t{1});
+    QVERIFY(both.scores.front().effectsKnown);
+    QCOMPARE(both.scores.front().effects, list({"shield"}));
+
+    const CharReplies back = feed({"Offensive Bonus: 60%, Dodging Bonus: 62%, Parrying Bonus: 60%.",
+                                   heading,
+                                   "- shield",
+                                   first,
+                                   second,
+                                   "Affected by:",
+                                   "- bless",
+                                   PROMPT});
+    QCOMPARE(back.scores.size(), size_t{1});
+    QVERIFY(back.scores.front().effectsKnown);
+    QCOMPARE(back.scores.front().effects, list({"shield"}));
+    QCOMPARE(back.stats.size(), size_t{1});
+    QCOMPARE(back.stats.front().affects, list({"bless"}));
+
+    const CharReplies table = feed({first,
+                                    second,
+                                    "Affected by:",
+                                    "- bless",
+                                    "You have the following knowledge in these languages:",
+                                    "- shield",
+                                    PROMPT});
+    QCOMPARE(table.stats.size(), size_t{1});
+    QVERIFY(table.stats.front().complete);
+    QCOMPARE(table.stats.front().affects, list({"bless"}));
+}
+
+void TestCharLines::infoCutShortTest()
+{
+    const char *const bonus = "Offensive Bonus: 60%, Dodging Bonus: 62%, Parrying Bonus: 60%.";
+    const char *const heading = "You are subjected to the following temporary effects:";
+    const char *const fight = "You barely slash an orc's right hand.";
+    const char *const score = "37/37 hits, 66/66 mana, and 13/121 moves.";
+
+    for (const std::initializer_list<const char *> &lines :
+         {std::initializer_list<const char *>{bonus,
+                                              heading,
+                                              "- shield",
+                                              "An orc says 'You will regret this.'",
+                                              "An orc hits your left hand.",
+                                              "",
+                                              PROMPT},
+          std::initializer_list<const char *>{bonus,
+                                              heading,
+                                              "- shield",
+                                              "An orc leaves north.",
+                                              PROMPT},
+          std::initializer_list<const char *>{bonus, heading, "- shield", score, PROMPT}}) {
+        const CharReplies whole = feed(lines);
+        const auto &sheet = whole.scores.back();
+        QCOMPARE(sheet.reply, QString("info"));
+        QVERIFY(sheet.effectsKnown);
+        QCOMPARE(sheet.effects, list({"shield"}));
+    }
+
+    for (const char *const interruption : {fight, score, "You feel your bash improve."}) {
+        const CharReplies cut = feed({bonus, heading, "- shield", interruption, "- bless", PROMPT});
+        const auto &sheet = cut.scores.back();
+        QCOMPARE(sheet.reply, QString("info"));
+        QVERIFY2(!sheet.effectsKnown, interruption);
+        QCOMPARE(sheet.effects, list({"shield", "bless"}));
+    }
+
+    CharLinesTracker tracker;
+    for (const char *const line : {bonus, heading, "- shield"}) {
+        QVERIFY(tracker.receiveLine(QString::fromUtf8(line)).empty());
+    }
+    const CharReplies atOnce = tracker.receiveLine(score);
+    QCOMPARE(atOnce.scores.size(), size_t{1});
+    QCOMPARE(atOnce.scores.front().reply, QString("score"));
+    QCOMPARE(tracker.receiveLine("Your equipment weighs ten pounds.").burdens.size(), size_t{1});
+    const CharReplies toggle = tracker.receiveLine("You will swim if necessary.");
+    QCOMPARE(toggle.scores.size(), size_t{1});
+    QVERIFY(!toggle.scores.front().effectsKnown);
+
+    CharReplies flood;
+    for (int i = 0; i < 100; ++i) {
+        flood.append(tracker.receiveLine(fight));
+    }
+    QCOMPARE(flood.scores.size(), size_t{1});
+    QVERIFY(!flood.scores.front().effectsKnown);
+
+    CharLinesTracker endless;
+    for (const char *const line : {bonus, heading}) {
+        QVERIFY(endless.receiveLine(QString::fromUtf8(line)).empty());
+    }
+    CharReplies rows;
+    for (int i = 0; i < 300; ++i) {
+        rows.append(endless.receiveLine("- shield"));
+    }
+    rows.append(endless.receivePrompt());
+    QCOMPARE(rows.scores.size(), size_t{1});
+    QVERIFY(!rows.scores.front().effectsKnown);
+
+    const CharReplies blank = feed({bonus, heading, "- shield", "", fight, PROMPT});
+    QCOMPARE(blank.scores.size(), size_t{1});
+    QVERIFY(blank.scores.front().effectsKnown);
+    QCOMPARE(blank.scores.front().effects, list({"shield"}));
+}
+
+void TestCharLines::affectBehindListTest()
+{
+    const char *const first = "OB: 7%, DB: -45%, PB: 0%, Armour: 0%. Wimpy: 36. Mood: wimpy.";
+    const char *const second = "Needed: 1,000 xp, 0 tp. Gold: 1. Alert: normal.";
+    const char *const bonus = "Offensive Bonus: 60%, Dodging Bonus: 62%, Parrying Bonus: 60%.";
+    const char *const heading = "You are subjected to the following temporary effects:";
+
+    for (const char *const line :
+         {"You flee head over heels.", "You feel less protected.", "You bleed from open wounds."}) {
+        CharLinesTracker stat;
+        for (const char *const row : {first, second, "Affected by:", "- armour"}) {
+            QVERIFY(stat.receiveLine(QString::fromUtf8(row)).empty());
+        }
+        const CharReplies cut = stat.receiveLine(line);
+        QVERIFY2(cut.stats.size() == 1, line);
+        QVERIFY2(!cut.stats.front().complete, line);
+
+        CharLinesTracker info;
+        for (const char *const row : {bonus, heading, "- armour"}) {
+            QVERIFY(info.receiveLine(QString::fromUtf8(row)).empty());
+        }
+        const CharReplies sheet = info.receiveLine(line);
+        QVERIFY2(sheet.scores.size() == 1, line);
+        QVERIFY2(!sheet.scores.front().effectsKnown, line);
+    }
+}
+
+void TestCharLines::wimpyBehindListTest()
+{
+    const char *const first = "OB: 7%, DB: -45%, PB: 0%, Armour: 0%. Wimpy: 36. Mood: wimpy.";
+    const char *const second = "Needed: 1,000 xp, 0 tp. Gold: 1. Alert: normal.";
+
+    const CharReplies stat = feed(
+        {first, second, "Affected by:", "- bless", "Wimpy set to: 50", PROMPT});
+    QVERIFY(!stat.wimpies.empty());
+    QCOMPARE(stat.wimpies.back().wimpy, int64_t{50});
+    QCOMPARE(stat.stats.front().wimpy, std::optional<int64_t>{50});
+
+    const CharReplies info = feed(
+        {"Offensive Bonus: 60%, Dodging Bonus: 62%, Parrying Bonus: 60%.",
+         "Your mood is wimpy. You will flee if your hit points go below 315.",
+         "You are subjected to the following temporary effects:",
+         "- shield",
+         "Wimpy set to: 50",
+         PROMPT});
+    QVERIFY(!info.wimpies.empty());
+    QCOMPARE(info.wimpies.back().wimpy, int64_t{50});
+    QCOMPARE(info.scores.back().wimpy, std::optional<int64_t>{50});
+}
+
+void TestCharLines::scoreBehindInfoTest()
+{
+    const CharReplies r = feed({"You have 30/37 hit, 60/66 mana, and 100/121 movement points.",
+                                "You will swim if necessary.",
+                                "You are subjected to the following temporary effects:",
+                                "- shield",
+                                "37/37 hits, 66/66 mana, and 13/121 moves.",
+                                "You will not swim unless necessary.",
+                                PROMPT});
+    QVERIFY(!r.scores.empty());
+    const CharScore &sheet = r.scores.back();
+    QCOMPARE(sheet.reply, QString("info"));
+    QCOMPARE(sheet.hp, std::optional<int64_t>{37});
+    QCOMPARE(sheet.mana, std::optional<int64_t>{66});
+    QCOMPARE(sheet.mp, std::optional<int64_t>{13});
+    QCOMPARE(sheet.swim, QString("You will not swim unless necessary."));
 }
 
 QTEST_MAIN(TestCharLines)
