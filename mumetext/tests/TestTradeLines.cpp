@@ -1681,9 +1681,8 @@ void TestTradeLines::quietTrafficTest()
     const auto of = [&](const char *const line,
                         const std::vector<XmlElement> &closed,
                         const std::vector<XmlTagEnum> &open = {},
-                        const bool inRoom = false,
-                        const bool combatProse = false) {
-        return quietTrafficOf(inRoom, combatProse, QString::fromUtf8(line), closed, open);
+                        const bool inRoom = false) {
+        return quietTrafficOf(inRoom, QString::fromUtf8(line), closed, open);
     };
 
     // Plain text outside every element is the reply; so is text with only emphasis in it.
@@ -1713,7 +1712,7 @@ void TestTradeLines::quietTrafficTest()
                 {element(XmlTagEnum::MOVE_IN, "A black wolf arrives from the north.")}),
              QuietTrafficEnum::OTHER);
     const char *const blow = "A black wolf hits your arm.";
-    QCOMPARE(of(blow, {element(XmlTagEnum::HIT, blow)}, {}, false, true), QuietTrafficEnum::OTHER);
+    QCOMPARE(of(blow, {element(XmlTagEnum::HIT, blow)}), QuietTrafficEnum::OTHER);
     QCOMPARE(of("It starts to rain.", {element(XmlTagEnum::WEATHER, "It starts to rain.")}),
              QuietTrafficEnum::OTHER);
     QCOMPARE(of("You feel protected.", {element(XmlTagEnum::MAGIC, "You feel protected.")}),
@@ -1737,12 +1736,33 @@ void TestTradeLines::quietTrafficTest()
     QCOMPARE(of("Exits: north.", {element(XmlTagEnum::EXITS, "Exits: north.")}),
              QuietTrafficEnum::OTHER);
 
-    QCOMPARE(of("You are hit hard.", none, {}, false, true), QuietTrafficEnum::UNSURE);
+    for (const char *const world :
+         {"A black wolf hits your arm.",
+          "A brown-skinned orc opens the irondoor.",
+          "The irondoor closes quietly.",
+          "The door is opened from the other side.",
+          "The gate gave away under the pressure.",
+          "A tall man suddenly disappears.",
+          "A magic mushroom suddenly appears.",
+          "Bob smiles happily.",
+          "Tipp raises his hand."}) {
+        QVERIFY2(of(world, none) == QuietTrafficEnum::UNSURE, world);
+    }
+    for (const char *const answer :
+         {"The hangingbranch is closed.",
+          "The deadbark is open.",
+          "There is a portal here.",
+          "You do not see that here.",
+          "Woden is in an excellent condition.",
+          "Woden is using:",
+          "It is a sturdy door of oak, bound with iron."}) {
+        QVERIFY2(of(answer, none) == QuietTrafficEnum::REPLY, answer);
+    }
     QCOMPARE(of("Somebody said: Gandalf tells you 'x' and more",
                 {element(XmlTagEnum::TELL, "Gandalf tells you 'x'")}),
              QuietTrafficEnum::UNSURE);
     QCOMPARE(of("You are thirsty.", {element(XmlTagEnum::STATUS, "You are thirsty.")}),
-             QuietTrafficEnum::REPLY);
+             QuietTrafficEnum::UNSURE);
     QCOMPARE(of("Something new.", {element(XmlTagEnum::UNKNOWN, "Something new.")}),
              QuietTrafficEnum::REPLY);
     QCOMPARE(of("In a status block", none, {XmlTagEnum::STATUS}), QuietTrafficEnum::REPLY);
@@ -1832,6 +1852,26 @@ void TestTradeLines::quietCaptureTest()
     v = q.receivePrompt();
     QVERIFY(v.hidden && v.ended);
     QCOMPARE(captured.size(), qsizetype{2});
+
+    const auto judged = [&](const char *const text) {
+        line(text, quietTrafficOf(false, QString::fromUtf8(text), {}, {}));
+    };
+    begin("examine woden");
+    judged("Woden is in an excellent condition.");
+    judged("A brown-skinned orc opens the irondoor.");
+    judged("Woden is using:");
+    v = q.receivePrompt();
+    QVERIFY(!v.hidden && v.ended);
+    QCOMPARE(shown, list({"A brown-skinned orc opens the irondoor."}));
+    QCOMPARE(captured, list({"Woden is in an excellent condition.", "Woden is using:"}));
+
+    begin("examine woden");
+    judged("The irondoor closes quietly.");
+    v = q.receivePrompt();
+    QVERIFY(!v.hidden && !v.ended);
+    judged("Woden is in an excellent condition.");
+    QVERIFY(q.receivePrompt().ended);
+    QCOMPARE(shown, list({"The irondoor closes quietly."}));
 
     begin("prac");
     QVERIFY(!q.receivePager(half).hidden);

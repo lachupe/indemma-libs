@@ -485,7 +485,6 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
     QuietTrafficEnum traffic = QuietTrafficEnum::REPLY;
     if (!isGoAhead && !m_lineToUser.isEmpty()) {
         traffic = quietTrafficOf(inRoom,
-                                 parseCombatLine(chunkText).has_value(),
                                  chunkText.trimmed(),
                                  elements,
                                  m_xmlTracker.openTags());
@@ -664,7 +663,6 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                 const bool endsSpeech = std::any_of(elements.begin(), elements.end(), isSpeech);
                 const QuietTrafficEnum behindSpeech = endsSpeech
                                                           ? quietTrafficOf(inRoom,
-                                                                           combatLine.has_value(),
                                                                            plain.trimmed(),
                                                                            withoutSpeech(elements),
                                                                            m_xmlTracker.openTags())
