@@ -680,6 +680,9 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
             }
             return out;
         }
+        if (m_statPaging.waiting()) {
+            readPausedStat(text);
+        }
         if (acceptStat(text)) {
             if (m_statStrangers > 0 && text.startsWith(QStringLiteral("- "))) {
                 m_stat->complete = false;
@@ -741,6 +744,7 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
         m_statLines = QStringList{text};
         m_statSection = StatSectionEnum::HEAD;
         m_statHasSecondLine = false;
+        m_statEnded.clear();
         readStatFirst(text, *m_stat);
         m_lastKind = CharLineKindEnum::STAT;
         return out;
@@ -769,6 +773,11 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
     if (m_sheet.has_value() && m_sheetPaging.waiting() && !m_sheetLines.isEmpty()
         && text == m_sheetLines.front()) {
         m_sheet.reset();
+    }
+    if (m_sheet.has_value() && m_sheetPaging.waiting() && changesAffects(text)) {
+        // The list was written before this line, so it is not the whole truth any more.
+        m_sheetListBroken = true;
+        return out;
     }
     if (m_sheet.has_value()) {
         if (text.isEmpty()) {
@@ -868,6 +877,23 @@ void CharLinesTracker::readAsideLine(const QString &text, CharReplies &out)
     }
 }
 
+// The pager holds back a list MUME wrote before this line: an effect the line ends is still
+// among its rows, and one it starts is not. The list is partial, and the ended one is left out.
+void CharLinesTracker::readPausedStat(const QString &text)
+{
+    const std::optional<CombatEvent> event = parseCombatLine(text);
+    if (!event.has_value() || !isCharAffectEvent(*event)) {
+        return;
+    }
+    m_stat->complete = false;
+    const QString name = charAffectName(event->detail);
+    if (event->kind == CombatKindEnum::AFFECT && event->phase == CombatPhaseEnum::DOWN) {
+        m_statEnded.append(name);
+    } else {
+        m_statEnded.removeAll(name);
+    }
+}
+
 bool CharLinesTracker::acceptStat(const QString &text)
 {
     CharStat &stat = *m_stat;
@@ -916,6 +942,9 @@ CharReplies CharLinesTracker::closeStat()
     m_stat.reset();
     stat.complete = stat.complete && m_statHasSecondLine && m_statPaging.complete();
     stat.text = m_statLines.join(QLatin1Char('\n'));
+    stat.affects.removeIf(
+        [this](const QString &name) { return m_statEnded.contains(charAffectName(name)); });
+    m_statEnded.clear();
     m_statLines.clear();
     m_statSection = StatSectionEnum::HEAD;
     m_statHasSecondLine = false;
@@ -1159,6 +1188,7 @@ void CharLinesTracker::reset()
     m_statSection = StatSectionEnum::HEAD;
     m_statHasSecondLine = false;
     m_statStrangers = 0;
+    m_statEnded.clear();
     m_sheet.reset();
     m_sheetLines.clear();
     m_sheetInEffects = false;

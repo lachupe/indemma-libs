@@ -44,6 +44,10 @@
 /// ends the list whole, and the pager is waited for. The reply is published when the list ends,
 /// so it takes the wimpy, pools, swim or climb read meanwhile.
 ///
+/// A list waiting at the pager was written before whatever arrives meanwhile, so a line
+/// CharAffectsTracker acts on makes it partial there too, and `stat` leaves out the effects
+/// such a line ended.
+///
 /// A figure a reply did not state is left unset, never zero. Lines a mapper proxy added to
 /// the logs (Pandora's "Timers:" and "Countdowns:" sections, its "(up for - 04:56)" and
 /// "(unknown time)" after an affect) are tolerated and dropped.
@@ -317,6 +321,8 @@ private:
     /// Lines of something else read since the open `stat` list began.
     int m_statStrangers = 0;
     PagedListing m_statPaging;
+    /// Effects a line ended while the open `stat` waited at the pager.
+    QStringList m_statEnded;
 
     std::optional<CharLanguages> m_languages;
     PagedListing m_languagesPaging;
@@ -366,6 +372,7 @@ private:
     NODISCARD bool holdsStatList() const;
     NODISCARD bool holdsSheetList() const;
     void readAsideLine(const QString &text, CharReplies &out);
+    void readPausedStat(const QString &text);
     NODISCARD bool acceptStat(const QString &text);
     /// True when the line is one of the sheet's own.
     NODISCARD bool readSheetLine(const QString &text, CharReplies &out);
