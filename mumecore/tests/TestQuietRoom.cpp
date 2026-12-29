@@ -305,6 +305,30 @@ void unseeingTest()
     check(game.shown("bench") == 1 && game.shown("Exits:") == 1, "blind: the next display shows");
 }
 
+void arrivalBeforeRefusalTest()
+{
+    for (const std::string refusal : {"You can't see a damned thing, you're blind!",
+                                      "You are blind, you see nothing.",
+                                      "In your dreams, or what?"}) {
+        Game game;
+        game.send("refused behind an arrival");
+        game.feed("\r\nA made-up newcomer has arrived from the north.\r\n" + refusal + "\r\n"
+                  + PROMPT);
+        check(game.shown(refusal) == 1 && game.shown("made-up newcomer") == 1,
+              refusal + " behind an arrival: both show");
+        game.type("look");
+        game.feed(display("bench"));
+        check(game.shown("bench") == 1 && game.shown("Exits:") == 1,
+              refusal + " behind an arrival: the next display shows");
+    }
+    Game game;
+    game.send("arrival alone");
+    game.feed("\r\nA made-up newcomer has arrived from the north.\r\n" + PROMPT);
+    game.feed(display("barrel"));
+    check(game.shown("barrel") == 0 && game.shown("Exits:") == 0,
+          "an arrival alone leaves the read waiting");
+}
+
 void unansweredTest()
 {
     {
@@ -353,6 +377,7 @@ int main()
     movementTest();
     insideTest();
     unseeingTest();
+    arrivalBeforeRefusalTest();
     unansweredTest();
     refusedTest();
     std::remove(MAP_PATH.c_str());
