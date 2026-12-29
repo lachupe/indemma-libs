@@ -113,6 +113,7 @@ public:
         m_quiet.receiveCommand(what, line);
     }
     NODISCARD bool quietOpen() const { return m_quiet.isOpen(); }
+    void setSentMarks(QuietCapture::SentMarks fn) { m_quiet.setSentMarks(std::move(fn)); }
 
 private:
     void hideQuietChunk(MudChunk &chunk);

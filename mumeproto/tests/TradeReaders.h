@@ -30,6 +30,8 @@ public:
         });
         m_tracker.setCommandPending(
             [this](const QString &id) { return m_observer.commandPending(id); });
+        m_frame.setSentMarks(
+            [&observer](const QString &token) { return observer.sentQuietMark(token); });
     }
 
     /// False when the line is the answer to a pager, which is no command for any tracker.

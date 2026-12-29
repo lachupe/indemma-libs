@@ -215,6 +215,8 @@ public:
     Signal2<> sig2_realPrompt;
     Signal2<QuietCommandEnum, QString> sig2_quietCommand;
     Signal2<QString> sig2_quietLine;
+    /// Asks whether a marked command with this token was sent lately (CommandRunner).
+    Signal2<QString, bool *> sig2_quietMark;
     Signal2<> sig2_quietEnded;
     /// Something that was, or for some frontends is, kept out of the terminal. See TerminalHidden.
     Signal2<TerminalHidden> sig2_terminalHidden;
@@ -342,6 +344,12 @@ public:
         sig2_quietCommand.invoke(what, line);
     }
     void observeQuietLine(const QString &plain) { sig2_quietLine.invoke(plain); }
+    NODISCARD bool sentQuietMark(const QString &token)
+    {
+        bool sent = false;
+        sig2_quietMark.invoke(token, &sent);
+        return sent;
+    }
     void observeMudLine(const MudLine &line) { sig2_mudLine.invoke(line); }
     void setLeavingIds(const QStringList &ids) { m_leavingIds = ids; }
     NODISCARD const QStringList &leavingIds() const { return m_leavingIds; }

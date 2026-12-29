@@ -248,14 +248,62 @@ void QuietCapture::reset()
     releaseHeld();
 }
 
+bool QuietCapture::wasSent(const QString &token) const
+{
+    return !token.isEmpty() && m_sentMarks && m_sentMarks(token);
+}
+
+bool QuietCapture::claims(const QString &plain) const
+{
+    return !m_run.isEmpty() || wasSent(marked_info::leadingToken(plain));
+}
+
+void QuietCapture::forgetRun()
+{
+    m_run.clear();
+    m_runAnswer.clear();
+    m_runLines = 0;
+}
+
+QString QuietCapture::takeMark(const QString &plain)
+{
+    const QString line = plain.trimmed();
+    const QString token = marked_info::leadingToken(line);
+    const bool first = wasSent(token);
+    if (first) {
+        forgetRun();
+        m_run = token;
+    }
+    const QString current = m_run;
+    if (current.isEmpty() || marked_info::foreign(current, m_runAnswer, line)) {
+        return {};
+    }
+    if (current.startsWith(QLatin1Char('B')) || marked_info::append(current, m_runAnswer, line)) {
+        forgetRun();
+    } else if (m_runAnswer.isEmpty()) {
+        forgetRun();
+        return first && line.size() <= 1024 ? current : QString{};
+    } else if (++m_runLines >= 32) {
+        forgetRun();
+    }
+    return current;
+}
+
 void QuietCapture::hold(const QString &plain, const QuietTrafficEnum traffic, Release release)
 {
+    const QString mark = plain.isEmpty() || traffic == QuietTrafficEnum::OTHER ? QString{}
+                                                                               : takeMark(plain);
+    // An answer that is not of the open read came late: it is only hidden.
+    if (!mark.isEmpty() && mark != m_sheetToken) {
+        return;
+    }
     if (!m_open) {
         release(false);
         return;
     }
     Held held;
     held.release = std::move(release);
+    held.ours = !mark.isEmpty();
     if (plain.isEmpty()) {
         held.kind = HeldEnum::NOTHING;
     } else if (traffic == QuietTrafficEnum::OTHER) {
@@ -293,7 +341,6 @@ void QuietCapture::hold(const QString &plain, const QuietTrafficEnum traffic, Re
 void QuietCapture::readMarkedLine(const QString &plain, Held &held)
 {
     if (held.kind != HeldEnum::TEXT) {
-        m_sheetStart.reset();
         return;
     }
     const QString line = plain.trimmed();
@@ -308,9 +355,13 @@ void QuietCapture::readMarkedLine(const QString &plain, Held &held)
         m_sheetStart.reset();
         return;
     }
+    if (marked_info::foreign(m_sheetToken, m_sheetAnswer, line)) {
+        held.kind = HeldEnum::OTHER;
+        return;
+    }
     if (marked_info::append(m_sheetToken, m_sheetAnswer, line)) {
         for (size_t i = *m_sheetStart; i < m_held.size(); ++i) {
-            m_held[i].answer = true;
+            m_held[i].answer = m_held[i].kind == HeldEnum::TEXT;
         }
         held.answer = true;
         m_sheetStart.reset();
@@ -382,10 +433,13 @@ void QuietCapture::releaseHeld()
     std::vector<Held> all;
     all.swap(m_held);
     for (const Held &held : all) {
-        m_shown = m_shown || (m_open && !held.answer && held.kind != HeldEnum::NOTHING);
+        m_shown = m_shown
+                  || (m_open && !held.answer && !held.ours && held.kind != HeldEnum::NOTHING);
     }
     for (const Held &held : all) {
-        held.release(held.answer);
+        if (held.answer || !held.ours) {
+            held.release(held.answer);
+        }
     }
 }
 
@@ -414,6 +468,7 @@ QuietCapture::Verdict QuietCapture::receivePager(const PagerLine &pager)
 QuietCapture::Verdict QuietCapture::receivePrompt()
 {
     Verdict verdict;
+    forgetRun();
     if (!m_open) {
         return verdict;
     }
@@ -424,7 +479,7 @@ QuietCapture::Verdict QuietCapture::receivePrompt()
     const bool replied = m_replied;
     bool shown = m_shown;
     for (const Held &held : m_held) {
-        shown = shown || (!held.answer && held.kind != HeldEnum::NOTHING);
+        shown = shown || (!held.answer && !held.ours && held.kind != HeldEnum::NOTHING);
     }
     verdict.hidden = replied && !shown;
     std::vector<Held> all;
@@ -437,7 +492,9 @@ QuietCapture::Verdict QuietCapture::receivePrompt()
         startBlock();
     }
     for (const Held &held : all) {
-        held.release(held.answer);
+        if (held.answer || !held.ours) {
+            held.release(held.answer);
+        }
     }
     return verdict;
 }

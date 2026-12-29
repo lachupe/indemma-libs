@@ -64,6 +64,12 @@ QString marked_info::tokenOf(const QString &command)
     return command == format(token) ? token : QString{};
 }
 
+QString marked_info::leadingToken(const QString &line)
+{
+    static const QRegularExpression start{QStringLiteral(R"(^(I[0-9a-f]{10}|B[0-9a-f]{16})\[)")};
+    return start.match(line.trimmed()).captured(1);
+}
+
 bool marked_info::matchesBoundary(const QString &command, const QString &answer)
 {
     const QString token = tokenOf(command);
@@ -75,6 +81,21 @@ bool marked_info::matchesBoundary(const QString &command, const QString &answer)
     return line.startsWith(token + QLatin1Char('[')) && line.endsWith(QLatin1Char(']'))
            && !value.isEmpty() && value.size() <= 3
            && std::all_of(value.cbegin(), value.cend(), [](QChar c) { return c.isDigit(); });
+}
+
+bool marked_info::foreign(const QString &token, const QString &answer, const QString &plain)
+{
+    QString line = plain.trimmed();
+    // Past the two fields of words there are only numbers, and a fight line is not one.
+    if (token.startsWith(QLatin1Char('B')) || answer.count(QLatin1Char('|')) < 2
+        || line.startsWith(token + QLatin1Char('['))) {
+        return false;
+    }
+    if (line.endsWith(QLatin1Char(']') + token)) {
+        line.chop(token.size() + 1);
+    }
+    static const QRegularExpression numbers{QStringLiteral(R"(^[0-9x?, |-]*$)")};
+    return !numbers.match(line).hasMatch();
 }
 
 bool marked_info::append(const QString &token, QString &answer, const QString &plain)
@@ -97,15 +118,17 @@ bool marked_info::append(const QString &token, QString &answer, const QString &p
         const bool atSeparator = line.startsWith(QLatin1Char('|'))
                                  || line.startsWith(QLatin1Char(']'));
         const bool points = separators == 1 && line.startsWith(QLatin1Char('('));
-        if ((!atField && !atSeparator && !points)
-            || (separators < 2 && !line.contains(QLatin1Char('|')) && !points)) {
+        const bool wrapped = closing || points || line.contains(QLatin1Char('|'));
+        const bool overfull = separators + line.count(QLatin1Char('|'))
+                              >= static_cast<qsizetype>(fields.size());
+        if (overfull || (!wrapped && !((atField || atSeparator) && separators >= 2))) {
             answer.clear();
             return false;
         }
         answer += QLatin1Char(' ');
     }
     answer += line;
-    return closing && !parse(token, answer).isEmpty();
+    return closing;
 }
 
 QJsonObject marked_info::parse(const QString &token, const QString &answer)
@@ -131,24 +154,23 @@ QJsonObject marked_info::parse(const QString &token, const QString &answer)
         if (field.code == 'c' || field.code == 'K') {
             static const QRegularExpression citizen{QStringLiteral(R"(^[\p{L}][\p{L} ,'-]*$)")};
             static const QRegularExpression fame{
-                QStringLiteral(R"(^[\p{L}][\p{L} '-]* \(-?\d[\d,]*\)$)")};
-            if (!(field.code == 'c' ? citizen : fame).match(value).hasMatch()) {
-                return {};
+                QStringLiteral(R"(^[\p{L}][\p{L} '-]*(?<! )(?: \(-?\d[\d,]*\))?$)")};
+            if ((field.code == 'c' ? citizen : fame).match(value).hasMatch()) {
+                obj.insert(key, value);
             }
-            obj.insert(key, value);
             continue;
         }
         if (field.code == 'P') {
             static const QRegularExpression hours{QStringLiteral(R"(^(?:\d{1,3}(?:,\d{3})+|\d+)$)")};
             if (!hours.match(value).hasMatch()) {
-                return {};
+                continue;
             }
             value.remove(QLatin1Char(','));
         }
         bool ok = false;
         const int number = value.toInt(&ok);
         if (!ok) {
-            return {};
+            continue;
         }
         obj.insert(key, number);
     }
