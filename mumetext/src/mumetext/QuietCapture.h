@@ -27,8 +27,9 @@ enum class NODISCARD QuietCommandEnum : uint8_t { BEGIN, FOREIGN, END, BEGIN_ROO
 /// ROOM is a line of a room display, which only a read of the room takes for its answer.
 enum class NODISCARD QuietTrafficEnum : uint8_t { REPLY, OTHER, UNSURE, ROOM };
 
+NODISCARD bool tellsOfWorld(const QString &line);
+
 NODISCARD QuietTrafficEnum quietTrafficOf(bool inRoom,
-                                          bool combatProse,
                                           const QString &line,
                                           const std::vector<XmlElement> &closed,
                                           const std::vector<XmlTagEnum> &open);

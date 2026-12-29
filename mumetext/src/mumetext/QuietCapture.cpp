@@ -3,8 +3,14 @@
 
 #include "QuietCapture.h"
 
+#include "CharFollowers.h"
 #include "CharRefused.h"
+#include "CombatLines.h"
 #include "ExitLooks.h"
+#include "RoomDoors.h"
+#include "RoomEvents.h"
+#include "RoomSocial.h"
+
 #include "MarkedInfo.h"
 
 #include <algorithm>
@@ -108,7 +114,57 @@ NODISCARD bool marksOther(const XmlTagEnum tag)
     return false;
 }
 
+NODISCARD bool tellsOfDoorDeed(const QString &line)
+{
+    const auto door = parseDoorLine(line);
+    if (!door) {
+        return false;
+    }
+    switch (door->kind) {
+    case DoorLineEnum::SEEMS_CLOSED:
+    case DoorLineEnum::LOOKED_CLOSED:
+    case DoorLineEnum::LOOKED_OPEN:
+    case DoorLineEnum::ICE_THICK:
+    case DoorLineEnum::ICE_AIMED:
+        return false;
+    case DoorLineEnum::OPENED:
+    case DoorLineEnum::CLOSED:
+    case DoorLineEnum::UNLOCKED:
+    case DoorLineEnum::LOCKED:
+    case DoorLineEnum::GAVE_WAY:
+    case DoorLineEnum::LIT:
+    case DoorLineEnum::BLURRED:
+    case DoorLineEnum::EXPLOSION:
+    case DoorLineEnum::RESISTED:
+    case DoorLineEnum::ICED:
+    case DoorLineEnum::ICE_MELTS:
+    case DoorLineEnum::ICE_MOLTEN:
+        break;
+    }
+    return true;
+}
+
+NODISCARD bool tellsOfRoomEvent(const QString &line)
+{
+    const auto event = parseRoomEventLine(line);
+    return event && event->phase != RoomEventPhaseEnum::PORTAL
+           && event->phase != RoomEventPhaseEnum::PORTAL_SENSE;
+}
+
+NODISCARD bool tellsOfItemDeed(const QString &line)
+{
+    const auto event = parseItemEvent(line);
+    return event && event->reason.isEmpty();
+}
+
 } // namespace
+
+bool tellsOfWorld(const QString &line)
+{
+    return parseCombatLine(line).has_value() || tellsOfDoorDeed(line) || tellsOfRoomEvent(line)
+           || tellsOfItemDeed(line) || parseSocialLine(line).has_value()
+           || parseHandRaised(line).has_value();
+}
 
 bool quietCommandAllowed(const QString &line)
 {
@@ -132,7 +188,6 @@ QuietAnswerEnum quietAnswerOf(const QString &line)
 }
 
 QuietTrafficEnum quietTrafficOf(const bool inRoom,
-                                const bool combatProse,
                                 const QString &line,
                                 const std::vector<XmlElement> &closed,
                                 const std::vector<XmlTagEnum> &open)
@@ -146,7 +201,7 @@ QuietTrafficEnum quietTrafficOf(const bool inRoom,
             room = true;
         }
     }
-    bool unsure = combatProse;
+    bool unsure = tellsOfWorld(line);
     bool closedRoom = false;
     bool covered = false;
     for (const XmlElement &xml : closed) {
@@ -169,7 +224,8 @@ QuietTrafficEnum quietTrafficOf(const bool inRoom,
         return QuietTrafficEnum::OTHER;
     }
     if (room || closedRoom) {
-        return combatProse ? QuietTrafficEnum::OTHER : QuietTrafficEnum::ROOM;
+        // Only the fight reader here: the others know lines that a room's own display holds.
+        return parseCombatLine(line).has_value() ? QuietTrafficEnum::OTHER : QuietTrafficEnum::ROOM;
     }
     return unsure ? QuietTrafficEnum::UNSURE : QuietTrafficEnum::REPLY;
 }
