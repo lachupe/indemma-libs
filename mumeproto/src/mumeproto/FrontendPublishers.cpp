@@ -112,6 +112,7 @@ void FrontendPublishers::registerPublishers()
     bindPublisher(o.sig2_charLevel, makeCharLevel);
     bindPublisher(o.sig2_charAbilities, makeCharAbilities);
     bindPublisher(o.sig2_charSkills, makeCharSkills);
+    bindPublisher(o.sig2_questionState, makeQuestionState);
 
     // Hunger and thirst, state: sent whole after each line that changed them.
     o.sig2_charNeedLine.connect(m_lifetime, [this](const CharNeedLine &line) {

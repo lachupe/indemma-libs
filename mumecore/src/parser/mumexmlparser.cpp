@@ -183,6 +183,7 @@ MumeXmlParser::MumeXmlParser(MumeClock &mc,
     m_readers.add(m_charTracker);
     m_readers.add(m_accountTracker);
     m_readers.add(m_loginTracker);
+    m_readers.add(m_questionTracker);
     m_readers.add(m_groundTracker);
     m_readers.add(m_roomContentsTracker);
     m_readers.add(m_ownCastTracker);
@@ -201,6 +202,7 @@ void MumeXmlParser::receiveSent(const QString &text)
     for (SentCommand &command : splitSentCommands(text, QDateTime::currentMSecsSinceEpoch())) {
         command.id = ids.value(index++);
         if (m_chunkFrame.takesPagerAnswer()) {
+            m_questionTracker.receiveCommand(command);
             continue;
         }
         m_readers.receiveCommand(command);
@@ -209,6 +211,7 @@ void MumeXmlParser::receiveSent(const QString &text)
         m_observer.observeSentToUserCombat(event);
     }
     publishItemCommands();
+    publishQuestionOver();
 }
 
 void MumeXmlParser::resetReaders(const ResetReason reason)
@@ -225,6 +228,14 @@ void MumeXmlParser::resetReaders(const ResetReason reason)
     m_readers.reset(reason);
     // The commands that were waiting ended without a prompt.
     publishItemCommands();
+    publishQuestionOver();
+}
+
+void MumeXmlParser::publishQuestionOver()
+{
+    if (!m_questionTracker.isOpen()) {
+        m_observer.observeQuestionOver();
+    }
 }
 
 void MumeXmlParser::forgetMarkup()
@@ -518,6 +529,12 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         m_charTracker.receivePager(chunk.pager->percent);
         m_containerTracker.receivePager(chunk.pager->percent);
         m_whoisReader.receivePager(chunk.pager->percent);
+        m_questionTracker.receivePager();
+    }
+    // What a player says or a room shows asks nothing. A held line is read when it is released.
+    const bool asks = !speech.spoken && traffic != QuietTrafficEnum::OTHER;
+    if (chunk.kind == MudChunkKindEnum::LINE && !chunk.held) {
+        m_questionTracker.receiveLine(chunk.plain, asks);
     }
     const bool isRealPrompt = chunk.kind == MudChunkKindEnum::PROMPT;
     m_chunkIsPager = chunk.kind == MudChunkKindEnum::PAGER;
@@ -786,6 +803,15 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
         }
         publishTradeReplies(m_observer, m_tradeLines.receivePrompt());
         publishAccountReplies(m_accountTracker.receivePrompt());
+        // A line typed with echo off is not reported, so nothing would close the question.
+        if (m_observer.isEchoOn()) {
+            const auto question = m_questionTracker.receivePrompt(chunk.plain,
+                                                                  asks && !chunk.hidden);
+            if (question.has_value()) {
+                m_observer.observeQuestion(*question);
+            }
+            publishQuestionOver();
+        }
         if (const auto whois = m_whoisReader.receivePrompt()) {
             m_observer.observeCharWhois(*whois);
         }
@@ -993,6 +1019,7 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                                             xmlSpans = std::move(xmlSpans),
                                             statLine,
                                             isGoAhead,
+                                            asks,
                                             plain = chunk.plain,
                                             elements = std::move(elements),
                                             firstElementFrom,
@@ -1000,6 +1027,9 @@ void MumeXmlParser::parse(const TelnetData &data, const bool isGoAhead)
                                             whoisHead = m_whoisHead,
                                             parts = std::move(parts),
                                             logParts](const bool answer) {
+                              if (!isGoAhead) {
+                                  m_questionTracker.receiveLine(plain, asks && !answer);
+                              }
                               if (answer) {
                                   m_observer.observeQuietLine(plain);
                               } else if (!text.isEmpty()) {

@@ -81,6 +81,7 @@ private Q_SLOTS:
     static void fightStopsDialogTest();
     static void queuedReadsRulesTest();
     static void combatReadsTest();
+    static void openQuestionTest();
     static void unclearCostlyCheckTest();
     static void checkEvictionTest();
     static void scriptLimitInteractionTest();

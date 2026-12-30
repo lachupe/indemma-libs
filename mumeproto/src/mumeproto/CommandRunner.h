@@ -237,6 +237,7 @@ private:
     std::deque<SentMark> m_sentMarks;
     uint64_t m_serial = 0;
     bool m_driving = false;
+    bool m_questionOpen = false;
     std::optional<int64_t> m_lastCopper;
     std::optional<int> m_lastInventoryCount;
     std::map<QString, int> m_lastInventory;
@@ -283,6 +284,8 @@ private:
 private:
     NODISCARD CommandRequest stepRequest(int step) const;
     NODISCARD bool isStep(const ListedCommand &command) const;
+    /// MUME would take a line the core sends by itself as the answer to its question.
+    NODISCARD bool questionHolds() const;
     NODISCARD bool canStartQuiet(ReadPolicy policy) const;
     NODISCARD QString quietWaitReason(ReadPolicy policy) const;
     void start(Operation op);

@@ -13,6 +13,7 @@
 #include "mumetext/ChunkFrame.h"
 #include "mumetext/GameStateLines.h"
 #include "mumetext/ItemLines.h"
+#include "mumetext/MarkedInfo.h"
 #include "mumetext/QuietCapture.h"
 #include "mumetext/TradeLines.h"
 
@@ -3584,6 +3585,110 @@ void TestCommandRunner::queuedReadsRulesTest()
         QCOMPARE(end.ops[0]["status"].toString(), QStringLiteral("stopped"));
         QCOMPARE(end.ops[1]["status"].toString(), QStringLiteral("stopped"));
     }
+}
+
+void TestCommandRunner::openQuestionTest()
+{
+    const Question question{QStringLiteral("Really?"),
+                            {QStringLiteral("yes"), QStringLiteral("no")}};
+    const char *const autoStat = R"({"id":"a","text":"stat","auto":true,"hold":true})";
+    const auto quiet = [](Mume &mume) {
+        mume.clock += CommandList::QUIET_MS + CommandList::STEP_TIMEOUT_MS;
+        mume.commands->expire();
+    };
+
+    // An automatic read waits, and goes out once the player has answered.
+    Mume mume;
+    quiet(mume);
+    mume.observer.observeQuestion(question);
+    mume.requestQuiet(autoStat);
+    quiet(mume);
+    QCOMPARE(mume.sent, QStringList{});
+    QCOMPARE(stateOf(mume, "a"), QStringLiteral("waiting: question open"));
+    mume.player(QStringLiteral("no"));
+    QCOMPARE(mume.sent, QStringList{"no"});
+    mume.flush();
+    mume.observer.observeQuestionOver();
+    mume.line(QStringLiteral("Ok."));
+    mume.prompt();
+    quiet(mume);
+    QCOMPARE(mume.sent, (QStringList{"no", "stat"}));
+
+    // What the player asked for does not wait, and no marker of ours goes before it.
+    Mume own;
+    quiet(own);
+    own.observer.observeQuestion(question);
+    own.requestQuiet(R"({"id":"m","text":"stat"})");
+    QCOMPARE(own.sent, QStringList{"stat"});
+    Mume shop;
+    quiet(shop);
+    shop.observer.observeQuestion(question);
+    shop.request(R"({"id":"s","action":"shop.list","bracket":true})");
+    QCOMPARE(shop.sent, QStringList{"list"});
+
+    // A question that comes up inside a marked read stops it.
+    Mume marked;
+    quiet(marked);
+    marked.requestQuiet(R"({"id":"b","text":"stat","auto":true,"bracket":true})");
+    QCOMPARE(marked.sent.size(), 1);
+    const QString marker = marked.sent.front();
+    marked.flush();
+    marked.quietLine(marked_info::tokenOf(marker) + QStringLiteral("[56]"));
+    marked.observer.observeQuestion(question);
+    marked.quietPrompt();
+    QCOMPARE(marked.sent, QStringList{marker});
+    QCOMPARE(marked.reason(), QStringLiteral("question open"));
+
+    // The settings the core makes by itself wait too.
+    Mume viewer;
+    viewer.observer.setViewerClaimed(true);
+    viewer.observer.observeQuestion(question);
+    viewer.prompt();
+    QCOMPARE(viewer.sent, QStringList{});
+    viewer.observer.observeQuestionOver();
+    viewer.prompt();
+    QVERIFY(!viewer.sent.isEmpty());
+
+    // Nor does a series of ours go on into it: its next line would be the answer.
+    Mume series;
+    series.request(R"({"id":"s","action":"shop.sell","items":["sword","helm"]})");
+    series.flush();
+    series.line(QStringLiteral("You sell a sword."));
+    series.observer.observeShopDeal(deal(ShopDealKindEnum::SELL));
+    series.observer.observeQuestion(question);
+    series.prompt();
+    QCOMPARE(series.sent, QStringList{"sell sword"});
+    QCOMPARE(series.status(), QStringLiteral("stopped"));
+    QCOMPARE(series.reason(), QStringLiteral("question open"));
+    QCOMPARE(series.last()["step"].toInt(), 1);
+    QCOMPARE(stateOf(series, "s#1"), QStringLiteral("done"));
+    QVERIFY(!series.trade->busy());
+    series.observer.observeQuestionOver();
+    series.prompt();
+    QCOMPARE(series.sent, QStringList{"sell sword"});
+
+    // A lost connection ends the wait; time alone does not.
+    Mume lost;
+    quiet(lost);
+    lost.observer.observeQuestion(question);
+    lost.observer.observeDisconnected();
+    lost.observer.observeConnected();
+    lost.observer.observeGameState(GameStateEnum::PLAYING);
+    quiet(lost);
+    lost.requestQuiet(autoStat);
+    QCOMPARE(lost.sent, QStringList{"stat"});
+    Mume idle;
+    quiet(idle);
+    idle.observer.observeQuestion(question);
+    idle.requestQuiet(autoStat);
+    idle.clock += int64_t{24} * 60 * 60 * 1000;
+    idle.commands->expire();
+    idle.prompt();
+    QCOMPARE(idle.sent, QStringList{});
+    QCOMPARE(stateOf(idle, "a"), QStringLiteral("waiting: question open"));
+    idle.observer.observeQuestionOver();
+    quiet(idle);
+    QCOMPARE(idle.sent, QStringList{"stat"});
 }
 
 void TestCommandRunner::unclearCostlyCheckTest()

@@ -270,7 +270,13 @@ bool CommandRunner::markerBudget(const size_t reserved) const
 
 bool CommandRunner::canBracket() const
 {
-    return !m_op && !m_commands.hasUnanswered() && m_commands.canContinueListing();
+    return !m_op && !questionHolds() && !m_commands.hasUnanswered()
+           && m_commands.canContinueListing();
+}
+
+bool CommandRunner::questionHolds() const
+{
+    return m_questionOpen;
 }
 
 void CommandRunner::observeProof(const Proof proof, const bool complete)
@@ -398,6 +404,9 @@ CommandRunner::CommandRunner(GameObserver &observer, CommandList &commands, Publ
         for (const SentMark &mark : m_sentMarks) {
             *sent = *sent || (mark.token == token && m_commands.now() - mark.at < SENT_MARK_MS);
         }
+    });
+    m_observer.sig2_questionState.connect(m_lifetime, [this](const QuestionState &state) {
+        m_questionOpen = state.question.has_value();
     });
     const auto resetConnection = [this]() {
         clearBaselines();
@@ -794,6 +803,9 @@ bool CommandRunner::canStartQuiet(const ReadPolicy policy) const
     if (policy == ReadPolicy::MANUAL) {
         return m_commands.settled();
     }
+    if (questionHolds()) {
+        return false;
+    }
     const bool instant = policy == ReadPolicy::INSTANT;
     if (instant && m_instantReads.size() >= MAX_INSTANT_READS
         && m_commands.now() - m_instantReads.front() < INSTANT_WINDOW_MS) {
@@ -806,6 +818,9 @@ QString CommandRunner::quietWaitReason(const ReadPolicy policy) const
 {
     if (policy == ReadPolicy::AUTO && m_commands.fightInRoom()) {
         return QStringLiteral("fight");
+    }
+    if (policy != ReadPolicy::MANUAL && questionHolds()) {
+        return QStringLiteral("question open");
     }
     if (m_op.has_value()) {
         return QStringLiteral("earlier command");
@@ -919,6 +934,10 @@ CommandRequest CommandRunner::stepRequest(const int step) const
 
 void CommandRunner::startStep()
 {
+    if (m_op->state.step > 0 && questionHolds()) {
+        finish(TradeStatusEnum::STOPPED, QStringLiteral("question open"), true);
+        return;
+    }
     Operation &op = *m_op;
     ++op.state.step;
     op.replying = false;
@@ -1711,6 +1730,10 @@ void CommandRunner::onBracketPrompt()
             }
         }
     }
+    if (questionHolds()) {
+        abort(QStringLiteral("question open"));
+        return;
+    }
     if (!m_commands.canContinueListing()) {
         abort(QStringLiteral("interrupted"));
         return;
@@ -1793,8 +1816,9 @@ void CommandRunner::onTick()
 
 void CommandRunner::maybeSetViewer()
 {
-    if (m_op.has_value() || m_commands.pagerOpen() || !m_driving || !m_commands.echo()
-        || !m_observer.isViewerClaimed() || m_observer.getGameState() != GameStateEnum::PLAYING) {
+    if (m_op.has_value() || m_commands.pagerOpen() || questionHolds() || !m_driving
+        || !m_commands.echo() || !m_observer.isViewerClaimed()
+        || m_observer.getGameState() != GameStateEnum::PLAYING) {
         return;
     }
     const auto submit = [this](const QString &line) {

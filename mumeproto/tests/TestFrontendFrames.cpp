@@ -17,6 +17,7 @@
 #include "mumetext/CombatLines.h"
 #include "mumetext/CommGroup.h"
 #include "mumetext/ExitLooks.h"
+#include "mumetext/QuestionLines.h"
 #include "mumetext/RoomContents.h"
 #include "mumetext/RoomEvents.h"
 #include "mumetext/RoomSocial.h"
@@ -107,11 +108,11 @@ NODISCARD mumeproto::HostRoom coreRoom()
 /// A frame and the file it is kept in.
 using Frame = std::pair<QString, GmcpMessage>;
 
-void add(std::vector<Frame> &frames, const GmcpMessage &msg, const char *const host = nullptr)
+void add(std::vector<Frame> &frames, const GmcpMessage &msg, const char *const which = nullptr)
 {
     QString file = msg.getName().toQString();
-    if (host != nullptr) {
-        file += QLatin1Char('.') + QString::fromLatin1(host);
+    if (which != nullptr) {
+        file += QLatin1Char('.') + QString::fromLatin1(which);
     }
     frames.emplace_back(file + QStringLiteral(".json"), msg);
 }
@@ -252,6 +253,14 @@ void TestFrontendFrames::goldenFramesTest()
     promptReply.kind = AccountReplyKindEnum::PROMPT;
     promptReply.text = QStringLiteral("Account>");
     add(frames, frontend_messages::makeAccountReply(promptReply));
+
+    QuestionState question;
+    question.id = 3;
+    question.question = parseQuestionLine(
+        QStringLiteral("Are you sure you want to leave retirement? [yes/no]"));
+    add(frames, frontend_messages::makeQuestionState(question), "open");
+    question.question.reset();
+    add(frames, frontend_messages::makeQuestionState(question), "closed");
 
     const QDir dir{QStringLiteral(MM_FRONTEND_GOLDEN_DIR)};
     const bool update = qEnvironmentVariableIsSet("MM_UPDATE_GOLDEN");

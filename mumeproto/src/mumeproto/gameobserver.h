@@ -25,6 +25,7 @@
 #include "mumetext/LineReader.h"
 #include "mumetext/LineTags.h"
 #include "mumetext/LoginLines.h"
+#include "mumetext/QuestionLines.h"
 #include "mumetext/QuietCapture.h"
 #include "mumetext/RoomContents.h"
 #include "mumetext/RoomDoors.h"
@@ -92,6 +93,14 @@ struct NODISCARD TerminalOutput final
     /// a frontend may ask to be spared it (MMapper.Terminal.Filter `stat`).
     bool stat = false;
     std::vector<XmlSpan> xml;
+};
+
+/// The question MUME waits at, or that the one numbered `id` is over.
+struct NODISCARD QuestionState final
+{
+    /// One more for every question, over connections too, so that a late answer never fits the next.
+    int64_t id = 0;
+    std::optional<Question> question;
 };
 
 class NODISCARD GameObserver final
@@ -194,6 +203,8 @@ public:
     Signal2<AccountMenu> sig2_accountMenu;
     Signal2<AccountChars> sig2_accountChars;
     Signal2<AccountReply> sig2_accountReply;
+    /// A question with its choices began to wait for an answer, or is over. See QuestionTracker.
+    Signal2<QuestionState> sig2_questionState;
     /// The login prompt MUME waits at, each time it prints one, and a prompt of kind NONE when
     /// the login is over. See LoginLinesTracker. Never what the player answered.
     Signal2<LoginPrompt> sig2_loginPrompt;
@@ -254,6 +265,7 @@ private:
     GameStateEnum m_gameState = GameStateEnum::UNKNOWN;
     bool m_viewerClaimed = false;
     bool m_echo = true;
+    QuestionState m_question;
     QStringList m_leavingIds;
     CommandQueryFn m_commandQuery;
     CommandOpenFn m_commandPending;
@@ -326,6 +338,9 @@ public:
     void observeAccountMenu(const AccountMenu &menu) { sig2_accountMenu.invoke(menu); }
     void observeAccountChars(const AccountChars &chars) { sig2_accountChars.invoke(chars); }
     void observeAccountReply(const AccountReply &reply) { sig2_accountReply.invoke(reply); }
+    void observeQuestion(const Question &question);
+    /// The open question is over; nothing when none is.
+    void observeQuestionOver();
     void observeLoginPrompt(const LoginPrompt &prompt) { sig2_loginPrompt.invoke(prompt); }
     void observeShopList(const ShopList &list) { sig2_shopList.invoke(list); }
     void observeShopDeal(const ShopDeal &deal) { sig2_shopDeal.invoke(deal); }

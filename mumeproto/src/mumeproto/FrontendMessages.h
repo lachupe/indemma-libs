@@ -275,6 +275,13 @@ NODISCARD GmcpMessage makeAccountChars(const AccountChars &chars);
 /// prompt: it waits for an account command; `text` is "Account>"), and `text`. Event.
 NODISCARD GmcpMessage makeAccountReply(const AccountReply &reply);
 
+/// MMapper.Question.State -- a question MUME waits at with its answers listed ("Are you sure you
+/// want to leave retirement? [yes/no]"): `open`, `id` and, while it is open, `text` (the question
+/// without the choices) and `choices` (as MUME wrote them). The next line sent is the answer, so
+/// any line closes it: the same `id` with `open` false. A new question has a new `id`. State:
+/// replayed as last sent, and kept when the game state changes. See QuestionTracker.
+NODISCARD GmcpMessage makeQuestionState(const QuestionState &state);
+
 /// Stable protocol-level name for the producer of a chunk of terminal text, so that a
 /// client can distinguish game output from MMapper's own injected messages.
 NODISCARD std::string_view toProtocolString(SendToUserSourceEnum source);
@@ -360,7 +367,8 @@ using mumeproto::MapIdentity;
 /// this MMapper sends that a client can stop parsing MUME text for: "Account.Reply.prompt" (the
 /// `Account> ` prompt as a reply of kind "prompt"), "Char.Affects" (the
 /// timed states), "Char.Consider" (the verdict on `consider`), "Char.Needs",
-/// "Char.Refused", "Comm.Group" (the group channel), "Room.Social" (socials and emotes), "Xml.Element.verb" (the movers' verb). A client treats a missing list as an old
+/// "Char.Refused", "Comm.Group" (the group channel), "Question.State" (a question with its
+/// choices), "Room.Social" (socials and emotes), "Xml.Element.verb" (the movers' verb). A client treats a missing list as an old
 /// MMapper.
 ///
 /// `login` is there only while MUME waits at a login prompt (LoginLinesTracker): `kind` "name"
