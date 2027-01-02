@@ -102,11 +102,17 @@ not defined yet.
 ## Patterns
 
 Every regular expression is a file-level `mumetext::Pattern` (`mumetext/support/Pattern.h`), never a
-`QRegularExpression` and never built inside a function; the test `PatternOnly` fails the build's tests otherwise. A
-`Pattern` lists itself when it is constructed, and `mumetext::Pattern::prepareAll()` compiles and JIT-compiles all of
-them at once: mumecore calls it when `MumeCore` is constructed, a host without mumecore (MMapper) calls it at its own
-start. A pattern made from data at run time (a Log rule's `regex`) is `mumetext::Pattern::fromData(...)`, ready when
-it returns. Matching on a prepared `const` pattern is reentrant, so threads may share one.
+`QRegularExpression` and never built inside a function. A `Pattern` lists itself when it is constructed, and
+`mumetext::Pattern::prepareAll()` compiles and JIT-compiles all of them at once: mumecore calls it when `MumeCore` is
+constructed. A host without mumecore must call it at its own start; MMapper does not yet, so there each pattern
+still compiles at its first use. A pattern made from data at run time (a Log rule's `regex`) is
+`mumetext::Pattern::fromData(...)`, ready when it returns. Matching on a prepared `const` pattern is reentrant, so
+threads may share one.
+
+Two tests hold this. `TestMumeCore` checks that every listed pattern is prepared once a core exists, and that its
+whole session builds no pattern afterwards except through `fromData` (`Pattern::lateCount()` counts them, so it sees
+only the code that test runs). `PatternOnly` scans the sources of mumetext, mumeproto and mumecore for a stray
+`QRegularExpression`, `std::regex` or `QRegExp` outside comments; it does not judge where a `Pattern` is declared.
 
 ## Changing a game line or a message
 

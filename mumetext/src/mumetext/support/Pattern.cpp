@@ -16,6 +16,7 @@ struct NODISCARD Listed final
     QList<QRegularExpression> patterns;
     qsizetype prepared = 0;
     std::atomic<bool> started{false};
+    std::atomic<qsizetype> late{0};
 };
 
 NODISCARD Listed &listed()
@@ -40,6 +41,7 @@ Pattern::Pattern(const QString &pattern, const PatternOptions options)
 {
     Listed &all = listed();
     if (all.started.load(std::memory_order_acquire)) {
+        all.late.fetch_add(1, std::memory_order_relaxed);
         prepare(*this);
         return;
     }
@@ -67,9 +69,19 @@ qsizetype Pattern::prepareAll()
     return all.prepared;
 }
 
-qsizetype Pattern::count()
+qsizetype Pattern::listedCount()
 {
     return listed().patterns.size();
+}
+
+qsizetype Pattern::preparedCount()
+{
+    return listed().prepared;
+}
+
+qsizetype Pattern::lateCount()
+{
+    return listed().late.load(std::memory_order_relaxed);
 }
 
 } // namespace mumetext

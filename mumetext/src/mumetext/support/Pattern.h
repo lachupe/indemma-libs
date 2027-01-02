@@ -16,7 +16,9 @@ public:
     NODISCARD static Pattern fromData(const QString &pattern,
                                       PatternOptions options = NoPatternOption);
     static qsizetype prepareAll();
-    NODISCARD static qsizetype count();
+    NODISCARD static qsizetype listedCount();
+    NODISCARD static qsizetype preparedCount();
+    NODISCARD static qsizetype lateCount();
 
 private:
     struct Unlisted final

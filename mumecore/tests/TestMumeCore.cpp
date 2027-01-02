@@ -4,6 +4,7 @@
 #include "../../mumesync/tests/PackMap.h"
 #include "../src/core/MumeCore.h"
 #include "mumetext/XmlElement.h"
+#include "mumetext/support/Pattern.h"
 
 #include <algorithm>
 #include <chrono>
@@ -775,6 +776,12 @@ int main()
 {
     int64_t now = 50000;
     mmapper::MumeCore core;
+    std::printf("patterns: %lld listed, %lld prepared\n",
+                static_cast<long long>(mumetext::Pattern::listedCount()),
+                static_cast<long long>(mumetext::Pattern::preparedCount()));
+    check(mumetext::Pattern::listedCount() > 1000, "the core's patterns list themselves");
+    check(mumetext::Pattern::preparedCount() == mumetext::Pattern::listedCount(),
+          "once a core exists every listed pattern is prepared");
     core.tick(now);
     Seen seen;
 
@@ -1073,6 +1080,9 @@ int main()
     xmlCoverageTest();
     originTest();
     xmlRangesTest();
+
+    check(mumetext::Pattern::lateCount() == 0,
+          "no pattern was built after the start except from data (Pattern::fromData)");
 
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
