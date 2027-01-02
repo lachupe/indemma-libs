@@ -7,18 +7,16 @@
 #include "CharRefused.h"
 #include "CombatLines.h"
 #include "ExitLooks.h"
+#include "MarkedInfo.h"
 #include "RoomDoors.h"
 #include "RoomEvents.h"
 #include "RoomSocial.h"
-
-#include "MarkedInfo.h"
+#include "support/Pattern.h"
 
 #include <algorithm>
 #include <array>
 #include <tuple>
 #include <utility>
-
-#include <QRegularExpression>
 
 namespace {
 
@@ -56,6 +54,10 @@ struct NODISCARD KnownCommand final
     QuietAnswerEnum answer = A::TEXT;
 };
 
+const mumetext::Pattern g_listLanguages{QStringLiteral(
+                                            R"(^cha(?:n(?:ge?)?)?\s+lang(?:u(?:a(?:ge?)?)?)?$)"),
+                                        mumetext::Pattern::CaseInsensitiveOption};
+
 NODISCARD KnownCommand knownCommand(const QString &line)
 {
     const QString text = line.trimmed();
@@ -67,10 +69,7 @@ NODISCARD KnownCommand knownCommand(const QString &line)
             return {};
         }
     }
-    static const QRegularExpression
-        listLanguages{QStringLiteral(R"(^cha(?:n(?:ge?)?)?\s+lang(?:u(?:a(?:ge?)?)?)?$)"),
-                      QRegularExpression::CaseInsensitiveOption};
-    if (listLanguages.match(text).hasMatch()) {
+    if (g_listLanguages.match(text).hasMatch()) {
         return {true, A::INFO};
     }
     const SentCommand command{text};

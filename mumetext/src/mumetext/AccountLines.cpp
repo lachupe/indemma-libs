@@ -3,10 +3,10 @@
 
 #include "AccountLines.h"
 
+#include "support/Pattern.h"
+
 #include <algorithm>
 #include <utility>
-
-#include <QRegularExpression>
 
 namespace {
 
@@ -49,30 +49,35 @@ NODISCARD bool spaceAt(const QString &line, const qsizetype index)
     return index < 0 || index >= line.size() || line.at(index) == QLatin1Char(' ');
 }
 
-NODISCARD const QRegularExpression &listHeaderPattern()
+const mumetext::Pattern g_listHeaderRe{QStringLiteral(R"(^Name +Rce +(Sub +)?Lvl\b)")};
+
+NODISCARD const mumetext::Pattern &listHeaderPattern()
 {
-    static const QRegularExpression re{QStringLiteral(R"(^Name +Rce +(Sub +)?Lvl\b)")};
-    return re;
+    return g_listHeaderRe;
 }
 
-NODISCARD const QRegularExpression &pagerPattern()
+const mumetext::Pattern g_pagerPatternRe{
+    QStringLiteral(R"(^\*\*\* Return: continue\b.*\((\d+)%\) \*\*\*$)")};
+
+NODISCARD const mumetext::Pattern &pagerPattern()
 {
-    static const QRegularExpression re{
-        QStringLiteral(R"(^\*\*\* Return: continue\b.*\((\d+)%\) \*\*\*$)")};
-    return re;
+    return g_pagerPatternRe;
 }
 
-NODISCARD const QRegularExpression &listTitlePattern()
+const mumetext::Pattern g_listTitlePatternRe{
+    QStringLiteral(R"re(^Characters in account "(.*)"\s*$)re")};
+
+NODISCARD const mumetext::Pattern &listTitlePattern()
 {
-    static const QRegularExpression re{QStringLiteral(R"re(^Characters in account "(.*)"\s*$)re")};
-    return re;
+    return g_listTitlePatternRe;
 }
+
+const mumetext::Pattern g_sortsInRe{QStringLiteral(R"(can be one of:?\s+(.+)$)")};
 
 /// The sort orders in the list command's help: "... can be one of side, race, level, ...".
 NODISCARD QStringList sortsIn(const QString &help)
 {
-    static const QRegularExpression re{QStringLiteral(R"(can be one of:?\s+(.+)$)")};
-    const QRegularExpressionMatch m = re.match(help);
+    const QRegularExpressionMatch m = g_sortsInRe.match(help);
     QStringList result;
     if (!m.hasMatch()) {
         return result;
@@ -118,6 +123,15 @@ std::optional<int64_t> parseAccountPagerLine(const QString &line)
     return m.captured(1).toLongLong();
 }
 
+const mumetext::Pattern g_nameRe{QStringLiteral(R"(^\w+$)"),
+                                 mumetext::Pattern::UseUnicodePropertiesOption};
+
+const mumetext::Pattern g_raceRe{QStringLiteral(R"(^[a-z-]*$)")};
+
+const mumetext::Pattern g_subRe{QStringLiteral(R"(^[^\s\d]*$)")};
+
+const mumetext::Pattern g_lvlRe{QStringLiteral(R"(^([A-Z])?(\d+)$)")};
+
 std::optional<AccountChar> parseAccountCharRow(const QString &line,
                                                const qsizetype raceColumn,
                                                const bool withSub)
@@ -154,20 +168,15 @@ std::optional<AccountChar> parseAccountCharRow(const QString &line,
     row.rent = column(line, d + RENT_OFFSET, RENT_WIDTH);
     row.deletion = column(line, d + DELETE_OFFSET, DELETE_WIDTH);
 
-    static const QRegularExpression nameRe{QStringLiteral(R"(^\w+$)"),
-                                           QRegularExpression::UseUnicodePropertiesOption};
     // "h-e", the half-elves, has a dash.
-    static const QRegularExpression raceRe{QStringLiteral(R"(^[a-z-]*$)")};
     // A subrace is letters, some not ASCII ("dún"): anything without a space or a digit.
-    static const QRegularExpression subRe{QStringLiteral(R"(^[^\s\d]*$)")};
-    if (!nameRe.match(row.name).hasMatch() || !raceRe.match(row.race).hasMatch()
-        || !subRe.match(row.sub).hasMatch() || row.lvl.isEmpty() || row.logon.isEmpty()
+    if (!g_nameRe.match(row.name).hasMatch() || !g_raceRe.match(row.race).hasMatch()
+        || !g_subRe.match(row.sub).hasMatch() || row.lvl.isEmpty() || row.logon.isEmpty()
         || row.rent.isEmpty() || row.deletion.isEmpty()) {
         return std::nullopt;
     }
 
-    static const QRegularExpression lvlRe{QStringLiteral(R"(^([A-Z])?(\d+)$)")};
-    if (const QRegularExpressionMatch m = lvlRe.match(row.lvl); m.hasMatch()) {
+    if (const QRegularExpressionMatch m = g_lvlRe.match(row.lvl); m.hasMatch()) {
         row.cls = m.captured(1);
         row.level = m.captured(2).toLongLong();
     }
@@ -178,13 +187,16 @@ std::optional<AccountChar> parseAccountCharRow(const QString &line,
     return row;
 }
 
+const mumetext::Pattern g_waitRe{
+    QStringLiteral(R"(^You must wait\s+(\d+)\s+(sec|secs|min|mins|hr|hrs|hour|hours)\s+)"
+                   R"(before you can log in this character!$)")};
+
+const mumetext::Pattern g_unknownRe{QStringLiteral(R"(^Unknown account command '(.*)'$)")};
+
 std::optional<AccountReply> parseAccountReplyLine(const QString &line)
 {
     const QString text = line.trimmed();
-    static const QRegularExpression waitRe{
-        QStringLiteral(R"(^You must wait\s+(\d+)\s+(sec|secs|min|mins|hr|hrs|hour|hours)\s+)"
-                       R"(before you can log in this character!$)")};
-    if (const QRegularExpressionMatch m = waitRe.match(text); m.hasMatch()) {
+    if (const QRegularExpressionMatch m = g_waitRe.match(text); m.hasMatch()) {
         AccountReply reply;
         reply.kind = AccountReplyKindEnum::WAIT;
         const int64_t count = std::min<int64_t>(m.captured(1).toLongLong(), 1'000'000'000);
@@ -196,8 +208,7 @@ std::optional<AccountReply> parseAccountReplyLine(const QString &line)
         reply.text = text;
         return reply;
     }
-    static const QRegularExpression unknownRe{QStringLiteral(R"(^Unknown account command '(.*)'$)")};
-    if (const QRegularExpressionMatch m = unknownRe.match(text); m.hasMatch()) {
+    if (const QRegularExpressionMatch m = g_unknownRe.match(text); m.hasMatch()) {
         AccountReply reply;
         reply.kind = AccountReplyKindEnum::UNKNOWN_COMMAND;
         reply.command = m.captured(1);
@@ -364,6 +375,8 @@ AccountReplies AccountLinesTracker::receiveLine(const QString &line)
     return out;
 }
 
+const mumetext::Pattern g_dashRe{QStringLiteral(R"(\s+- )")};
+
 void AccountLinesTracker::readMenuLine(const QString &line)
 {
     const QString text = line.trimmed();
@@ -373,8 +386,7 @@ void AccountLinesTracker::readMenuLine(const QString &line)
     std::vector<AccountMenuCommand> &commands = m_menu->commands;
     // A command: two spaces, then its usage, then "- help" after a run of spaces.
     if (line.startsWith(QLatin1String("  ")) && line.size() > 2 && line.at(2).isLetter()) {
-        static const QRegularExpression dashRe{QStringLiteral(R"(\s+- )")};
-        const QRegularExpressionMatch m = dashRe.match(text);
+        const QRegularExpressionMatch m = g_dashRe.match(text);
         AccountMenuCommand command;
         command.usage = m.hasMatch() ? text.left(m.capturedStart()) : text;
         command.help = m.hasMatch() ? text.mid(m.capturedEnd()).trimmed() : QString{};

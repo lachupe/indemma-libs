@@ -3,10 +3,11 @@
 
 #include "RoomSocial.h"
 
+#include "support/Pattern.h"
+
 #include <algorithm>
 #include <vector>
 
-#include <QRegularExpression>
 #include <QStringList>
 
 namespace {
@@ -34,7 +35,7 @@ struct Compiled
     int literal = 0;
     int order = 0;
     bool hasTarget = false;
-    QRegularExpression regex;
+    mumetext::Pattern regex;
 };
 
 NODISCARD QString pronoun(const QString &token)
@@ -69,12 +70,12 @@ NODISCARD Compiled compile(const SocialRow &row, int order)
         const int open = rest.indexOf(QLatin1Char('{'));
         const int close = open >= 0 ? rest.indexOf(QLatin1Char('}'), open) : -1;
         if (open < 0 || close < 0) {
-            pattern += QRegularExpression::escape(rest);
+            pattern += mumetext::Pattern::escape(rest);
             fixed += rest.size();
             c.tail = rest;
             break;
         }
-        pattern += QRegularExpression::escape(rest.left(open));
+        pattern += mumetext::Pattern::escape(rest.left(open));
         fixed += open;
         const QString token = rest.mid(open + 1, close - open - 1);
         if (token == QStringLiteral("actor")) {
@@ -86,7 +87,7 @@ NODISCARD Compiled compile(const SocialRow &row, int order)
         } else if (const QString alt = pronoun(token); !alt.isEmpty()) {
             pattern += alt;
         } else {
-            pattern += QRegularExpression::escape(rest.mid(open, close - open + 1));
+            pattern += mumetext::Pattern::escape(rest.mid(open, close - open + 1));
             fixed += close - open + 1;
         }
         rest = rest.mid(close + 1);
@@ -94,27 +95,21 @@ NODISCARD Compiled compile(const SocialRow &row, int order)
     }
     pattern += QStringLiteral("$");
     c.literal = fixed;
-    c.regex = QRegularExpression(pattern);
+    c.regex = mumetext::Pattern(pattern);
     return c;
 }
 
-NODISCARD const std::vector<Compiled> &compiled()
-{
-    static const std::vector<Compiled> table = [] {
-        std::vector<Compiled> all;
-        int order = 0;
-        for (const SocialRow &row : g_rows) {
-            all.push_back(compile(row, order++));
-        }
-        // The most specific line first ("smiles at you." before "smiles at {target}."); ties
-        // keep the table's order.
-        std::stable_sort(all.begin(), all.end(), [](const Compiled &a, const Compiled &b) {
-            return a.literal != b.literal ? a.literal > b.literal : a.order < b.order;
-        });
-        return all;
-    }();
-    return table;
-}
+const std::vector<Compiled> g_compiled = [] {
+    std::vector<Compiled> all;
+    int order = 0;
+    for (const SocialRow &row : g_rows) {
+        all.push_back(compile(row, order++));
+    }
+    std::stable_sort(all.begin(), all.end(), [](const Compiled &a, const Compiled &b) {
+        return a.literal != b.literal ? a.literal > b.literal : a.order < b.order;
+    });
+    return all;
+}();
 
 NODISCARD bool plausibleName(const QString &name)
 {
@@ -151,7 +146,7 @@ std::optional<RoomSocial> parseSocialLine(const QString &line)
     if (text.isEmpty() || text.size() > MAX_LINE) {
         return std::nullopt;
     }
-    for (const Compiled &c : compiled()) {
+    for (const Compiled &c : g_compiled) {
         if (!text.endsWith(c.tail)) {
             continue;
         }

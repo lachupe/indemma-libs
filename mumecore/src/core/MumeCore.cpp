@@ -14,6 +14,7 @@
 #include "HostMudSocket.h"
 #include "mumeproto/gameobserver.h"
 #include "mumeproto/mumeclock.h"
+#include "mumetext/support/Pattern.h"
 
 #include <deque>
 #include <iterator>
@@ -190,6 +191,7 @@ struct MumeCore::Impl final
 MumeCore::MumeCore()
 {
     enterCore();
+    mumetext::Pattern::prepareAll();
     m_impl = std::make_unique<Impl>();
 }
 

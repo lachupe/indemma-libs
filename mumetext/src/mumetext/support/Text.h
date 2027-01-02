@@ -5,17 +5,17 @@
 // The few text helpers of MMapper's src/global the readers use, under mumetext's own names so
 // that a program linking MMapper's helpers as well has one definition of each.
 
+#include "Pattern.h"
 #include "macros.h"
 
 #include <string>
 #include <string_view>
 
-#include <QRegularExpression>
 #include <QString>
 
 namespace mumetext::text {
 
-NODISCARD const QRegularExpression &ansiMarks();
+NODISCARD const mumetext::Pattern &ansiMarks();
 /// MUME's ANSI colour marks taken out (MMapper's ParserUtils::removeAnsiMarksInPlace).
 QString &removeAnsiMarksInPlace(QString &str);
 QString &foldTypographyInPlace(QString &str);

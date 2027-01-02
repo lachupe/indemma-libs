@@ -3,13 +3,12 @@
 
 #include "XmlSpans.h"
 
+#include "support/Pattern.h"
 #include "support/Text.h"
 
 #include <algorithm>
 #include <iterator>
 #include <utility>
-
-#include <QRegularExpression>
 
 void RemovedRanges::remove(const qsizetype start, const qsizetype length)
 {

@@ -5,11 +5,11 @@
 
 #include "CharFollowers.h"
 #include "LineText.h"
+#include "support/Pattern.h"
 
 #include <algorithm>
 #include <utility>
 
-#include <QRegularExpression>
 
 namespace {
 
@@ -40,12 +40,12 @@ namespace {
 // A group label trails a name in parentheses, "Kazadoe (K)", "the sage (buh)", or in square
 // brackets, "*Stolb the Orc* [stolb]". One MUME port writes a possessive as "[stolb]s'" and
 // "*an Orc*s'", so an s straight after the brackets or the stars comes off with them.
-const QRegularExpression g_label{
+const mumetext::Pattern g_label{
     QStringLiteral(R"((?:\s+(?:\([^()]{1,8}\)|\[[^\[\]]{1,12}\]s?)|(?<=\*)s)$)")};
 // Some players have MUME add a counter after the line's last full stop: "*Hazad* sends you
 // sprawling. [Damage:1]". It is not part of the sentence, and comes off before any pattern below
 // is tried.
-const QRegularExpression g_annotation{QStringLiteral(R"((?<=[.!?])\s+\[[A-Za-z]+: ?-?\d+\]$)")};
+const mumetext::Pattern g_annotation{QStringLiteral(R"((?<=[.!?])\s+\[[A-Za-z]+: ?-?\d+\]$)")};
 
 // A tunic that turns a blow aside, told to its wearer ("Your ebony tunic shimmers as a mother
 // eagle fails to hit you.", "Your tunic shimmers and a great warg fails to engage you.") and to
@@ -54,16 +54,16 @@ const QRegularExpression g_annotation{QStringLiteral(R"((?<=[.!?])\s+\[[A-Za-z]+
 // in the logs uses it. The tunic is named as MUME names it: "ebony tunic", "frayed tunic", "grey
 // tunic", "tunic".
 #define TUNIC R"((?<item>(?:[a-z]+ )?tunic))"
-const QRegularExpression g_shimmer{
+const mumetext::Pattern g_shimmer{
     QStringLiteral(R"(^Your )" TUNIC R"( shimmers (?:as|and) (?<a>.+?) fails to (?<v>)" BASE_VERBS
                    R"(|engage) you\.$)")};
-const QRegularExpression g_shimmerOther{QStringLiteral(
+const mumetext::Pattern g_shimmerOther{QStringLiteral(
     R"(^(?<a>.+?) tries to (?<v>)" BASE_VERBS R"(|engage) (?<t>.+?), but (?:his|her|its) )" TUNIC
     R"( shimmers and shifts (?:him|her|it)\.$)")};
 
 // The top tier of damage has a second wording, "*a Troll* hits Dragomir's body and reduce it to
 // small fragments." (sic), read as the effect "fragment".
-const QRegularExpression g_hit{QStringLiteral(
+const mumetext::Pattern g_hit{QStringLiteral(
     R"(^(?<a>.+?) (?:(?<q>barely|lightly|strongly|brutally|savagely) )?(?<v>)" VERBS
     R"() (?:(?<you>your)|(?<t>.+?)'s?) (?<p>)" PARTS
     R"()(?: (?<s>(?:very |extremely |incredibly )?hard))?(?: and (?<e>[a-z]+) (?:it|them)| and reduce (?:it|them) to small (?<frag>fragments))?[.!]$)")};
@@ -73,72 +73,72 @@ const QRegularExpression g_hit{QStringLiteral(
 // a parry.
 // One MUME port names the part aimed at and drops the comma: "*an Orc* tries to cleave your neck
 // but you manage to dodge it."
-const QRegularExpression g_tries{QStringLiteral(
+const mumetext::Pattern g_tries{QStringLiteral(
     R"(^(?<a>.+?) (?:tries|try) to (?<v>)" BASE_VERBS R"() (?:(?<you>you)(?:r (?<p>)" PARTS
     R"())?|(?<t>.+?)),? but (?:(?<parry>your parry is successful|(?:he|she|it) parries successfully|you swiftly parry it|(?:you|(?:he|she|it) manages to) keep (?:him|her|it|them) at bay)|(?<dodge>you dodge swiftly|you manage to (?:avoid (?:his|her|its) foot|dodge it))|(?<miss>fails?))\.$)")};
 // A blow stopped, told from the defender's side, so the attacker comes second: "You swiftly
 // dodge a dirty uruk's attempt to slash you.", "A shadow swiftly dodges your attempt to pierce
 // it.", and one port's "*a Dreadful Orc* blocks your attempt to stab his head." and "X swiftly
 // parries Y's attempt to cleave his neck."
-const QRegularExpression g_defended{QStringLiteral(
+const mumetext::Pattern g_defended{QStringLiteral(
     R"(^(?:(?<dyou>You)|(?<d>.+?)) (?:swiftly )?(?<how>dodges?|parry|parries|blocks?) (?:(?<ayou>your)|(?<a>.+?)'s?) attempt to (?<v>)" BASE_VERBS
     R"() (?:you|him|her|it|them|(?:your|his|her|its) (?<p>)" PARTS R"())\.$)")};
 // A shadow's own defence, which names neither verb nor part: "The icy grasp of a shadow blocks
 // your attempt!"
-const QRegularExpression g_grasp{QStringLiteral(
+const mumetext::Pattern g_grasp{QStringLiteral(
     R"(^The icy grasp of (?<d>.+?) blocks (?:(?<ayou>your)|(?<a>.+?)'s?) attempt!$)")};
 // Somebody stepping in to take a blow meant for someone else: "Pampa (P) intercepts *a Troll*'s
 // blow.", "*Guthol the Dwarf* intercepts your blow.", "You intercept a burly orc's blow." -- but
 // not "You fail to intercept ...", after which the blow goes where it was aimed.
-const QRegularExpression g_intercept{QStringLiteral(
+const mumetext::Pattern g_intercept{QStringLiteral(
     R"(^(?:(?<dyou>You) intercept|(?<d>.+?) intercepts) (?:(?<ayou>your)|(?<a>.+?)'s?) blow\.$)")};
 // The first swing of a fight, closing in: "You approach *a Dwarf* (ff), trying to pound him.",
 // "*a Troll* approaches Pampa (P), trying to pound him.", and one port's "You approach *an Orc*
 // [dork] and attack him." Where it lands, if it does, is a line of its own.
-const QRegularExpression g_approach{QStringLiteral(
+const mumetext::Pattern g_approach{QStringLiteral(
     R"(^(?:(?<ayou>You) approach|(?<a>.+?) approaches) (?:(?<you>you)|(?<t>.+?))(?:, trying to (?<v>)" BASE_VERBS
     R"() (?:you|him|her|it|them)| and attacks? (?:you|him|her|it|them))\.$)")};
-const QRegularExpression g_miss{
+const mumetext::Pattern g_miss{
     QStringLiteral(R"(^(?<a>.+?) fails? to (?<v>)" BASE_VERBS R"() (?<t>.+?)\.$)")};
 // One port's own miss: "Your attempt to stab *an Orc* [stolb] fails."
-const QRegularExpression g_yourMiss{
+const mumetext::Pattern g_yourMiss{
     QStringLiteral(R"(^Your attempt to (?<v>)" BASE_VERBS R"() (?<t>.+?) fails\.$)")};
 // Somebody opening a fight on the player, the counterpart of "You approach X, trying to ...":
 // "A mother eagle quickly approaches, trying to hit you."
-const QRegularExpression g_quickApproach{
+const mumetext::Pattern g_quickApproach{
     QStringLiteral(R"(^(?<a>.+?) quickly approaches, trying to (?<v>)" BASE_VERBS R"() you\.$)")};
 // The player's opening held off: "You approach *a dreadful Orc*, but he manages to keep you at
 // bay."
-const QRegularExpression g_approachHeld{
+const mumetext::Pattern g_approachHeld{
     QStringLiteral(R"(^You approach (?<t>.+?), but (?:he|she|it) manages to keep you at bay\.$)")};
 // The defender failing to hold an opening off, so the one who approached gets through: "You try
 // to keep *Ful the Orc* at bay, but fail.", "*Jir the Black Numenorean* tries to keep you at bay,
 // but fails.", "A lithe orc tries to keep a mother eagle at bay, but fails." The one kept at bay
 // is the attacker.
-const QRegularExpression g_atBayFailed{QStringLiteral(
+const mumetext::Pattern g_atBayFailed{QStringLiteral(
     R"(^(?:(?<dyou>You) try|(?<d>.+?) tries) to keep (?:(?<ayou>you)|(?<a>.+?)) at bay, but fails?\.$)")};
 // A beast's bite or sting that names no part: "A huge tarantula bites you!", "A pack leader bites
 // a lithe orc!", "Mormaeg stings you.", "A huge queen bee deeply stings *Flex the Orc*!" A part
 // ("bites your arm") is a blow of the ordinary kind, so the target may hold no apostrophe.
-const QRegularExpression g_bite{QStringLiteral(
+const mumetext::Pattern g_bite{QStringLiteral(
     R"(^(?<a>.+?) (?:(?<q>deeply) )?(?<v>bites|stings) (?:(?<you>you)|(?!your )(?<t>[^']+?))[.!]$)")};
 // A kick names no part, and MUME tells its three ends in a line of their own: "*X* kicks Y, who
 // staggers back from the impact and pain.", "X kicks Y really hard, killing him.", "You kick X to
 // death.", with "You land a kick on X, the force causing him to stagger back." and "X lands a solid
 // kick on you." beside them. A kick that killed has the detail "kill", which only describes the blow: the death itself comes from the DEATH event of the line that tells it.
-const QRegularExpression g_kick{QStringLiteral(
+const mumetext::Pattern g_kick{QStringLiteral(
     R"(^(?:(?<a>.+?) kicks (?<t>.+?)(?:, who staggers back from the impact and pain| really hard, (?<k>killing) (?:him|her|it))|You kick (?<yt>.+?) (?<yk>to) death|You land a kick on (?<lt>.+?), the force causing (?:him|her|it) to stagger back|(?<la>.+?) lands a solid kick on (?<lyou>you))\.$)")};
 // "A troll mother tries a kick at Maren but misses.", "Your kick at *Runvok the Sindarin Elf* misses."
-const QRegularExpression g_kickMiss{QStringLiteral(
+const mumetext::Pattern g_kickMiss{QStringLiteral(
     R"(^(?:(?<a>.+?) tries a kick at (?<t>.+?) but misses|(?<ayou>Your) kick at (?<yt>.+?) misses)\.$)")};
 // A called shot at a gap in the armour; the blow itself follows on a line of its own: "*an Orc*
 // strikes for a weakness in your armour!", "You aim for a gap in *a Hobbit*'s armour!", "You
 // strike for a weakness in a giant termite's chitinous armour!"
-const QRegularExpression g_armourGap{QStringLiteral(
+const mumetext::Pattern g_armourGap{QStringLiteral(
     R"(^(?:(?<ayou>You) (?:strike|aim)|(?<a>.+?) (?:strikes|aims)) for a (?:weakness|gap) in (?:(?<you>your)|(?<t>.+?)'s?(?: [a-z]+)?) armour!$)")};
 // A fumble that lands on the one who swung: "Ooops! You fumble... and hit yourself HARD!",
 // "*an Orc* fumbles and hits himself HARD."
-const QRegularExpression g_fumble{QStringLiteral(
+const mumetext::Pattern g_fumble{QStringLiteral(
     R"(^(?:Ooops! (?<you>You) fumble\.\.\. and hit yourself HARD!|(?<a>.+?) fumbles and hits (?:himself|herself|itself) HARD\.)$)")};
 
 // A missile weapon made ready (docs/combat-messages.md in Indemma, sections 3.11 and 5d row 37);
@@ -147,11 +147,11 @@ const QRegularExpression g_fumble{QStringLiteral(
 // (the logs show no such line for somebody else as the target); a bow readied, seen from the
 // room, at nobody named: "*Buford the Orc* nocks a missile in a black horn shortbow."; the
 // player's own crossbow loaded: "You load a metal-cased bolt into your crossbow."
-const QRegularExpression g_aiming{QStringLiteral(R"(^(?<a>.+?) is aiming (?<w>.+?) at you\.$)")};
-const QRegularExpression g_nocks{QStringLiteral(R"(^(?<a>.+?) nocks a missile in (?<w>.+?)\.$)")};
-const QRegularExpression g_load{QStringLiteral(R"(^You load .+? into your (?<w>.+?)\.$)")};
+const mumetext::Pattern g_aiming{QStringLiteral(R"(^(?<a>.+?) is aiming (?<w>.+?) at you\.$)")};
+const mumetext::Pattern g_nocks{QStringLiteral(R"(^(?<a>.+?) nocks a missile in (?<w>.+?)\.$)")};
+const mumetext::Pattern g_load{QStringLiteral(R"(^You load .+? into your (?<w>.+?)\.$)")};
 // "a vicious bow" to "vicious bow": a weapon named as MUME named it, without its article.
-const QRegularExpression g_article{QStringLiteral(R"(^(?:a|an|the) )")};
+const mumetext::Pattern g_article{QStringLiteral(R"(^(?:a|an|the) )")};
 
 // Attack spells that land, in the forms that name both sides: burning hands ("You burn *an
 // Elf*.", "*an Elf* burns you.", "Auluua (Au) burns *Thralk the Orc*."), magic missile and
@@ -160,13 +160,13 @@ const QRegularExpression g_article{QStringLiteral(R"(^(?:a|an|the) )")};
 // its low flames ...", "The fiery liquid burns down your throat, ...", "A candle burns in a
 // silver stand, ...", "A cobweb burns away completely.", "X burns a cobweb." (the spell, on no
 // one), "The glare of the sun burns your eyes.", "... burns you! You slowly turn into stone."
-const QRegularExpression g_burn{QStringLiteral(
+const mumetext::Pattern g_burn{QStringLiteral(
     R"(^(?:(?<ayou>You) burn (?!your )(?<t>.+?)|(?<a>.+?) burns (?:(?<you>you)|(?!(?:here|your|down|DOWN|in|away)\b|a cobweb\.)(?<t2>[^,!]+?)))\.$)")};
-const QRegularExpression g_missileStrike{
+const mumetext::Pattern g_missileStrike{
     QStringLiteral(R"(^You strike (?<t>.+?) with a magical missile\.$)")};
-const QRegularExpression g_missileThrown{QStringLiteral(
+const mumetext::Pattern g_missileThrown{QStringLiteral(
     R"(^(?<a>.+?) throws a glowing magical missile at (?:(?<you>you)|(?<t>.+?))\.$)")};
-const QRegularExpression g_spellHit{QStringLiteral(
+const mumetext::Pattern g_spellHit{QStringLiteral(
     R"(^(?:(?<ayou>Your)|(?<a>.+?)'s?) (?<sp>magic missile|fireball) (?:hits|completely envelops) (?:(?<you>you)|(?<t>.+?))(?: in flames|, causing infernal pain| with full force, causing an immediate death)?\.$)")};
 
 /// An attack spell landing, as MUME tells it to the caster, to the one it struck and to the
@@ -177,7 +177,7 @@ const QRegularExpression g_spellHit{QStringLiteral(
 /// line's own where it has one.
 struct NODISCARD SpellLine final
 {
-    QRegularExpression pattern;
+    mumetext::Pattern pattern;
     const char *spell;
     const char *verb;
     bool yours;
@@ -190,210 +190,210 @@ const SpellLine g_spellLines[] = {
     // full impact." follows the player's own "You start to concentrate..." and "Ok.", and is
     // the only strength the logs show. Nothing in the line says whose bolt it was, so it is the
     // player's only while the player's own spell is going off (OwnCastTracker::attribute()).
-    {QRegularExpression{QStringLiteral(R"(^The lightning bolt hits (?<t>.+?) with full impact\.$)")},
+    {mumetext::Pattern{QStringLiteral(R"(^The lightning bolt hits (?<t>.+?) with full impact\.$)")},
      "lightning bolt",
      "hit",
      false,
      false,
      true},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^(?<a>.+?) sends a powerful lightning bolt at you, you stagger from the impact\.$)")},
      "lightning bolt",
      "hit",
      false,
      true},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^(?<t>.+?) staggers back as the lightning bolt sent by (?<a>.+?) hits (?:him|her|it)\.$)")},
      "lightning bolt",
      "hit",
      false,
      false},
-    {QRegularExpression{QStringLiteral(R"(^The impact of your lightning bolt kills (?<t>.+?)\.$)")},
+    {mumetext::Pattern{QStringLiteral(R"(^The impact of your lightning bolt kills (?<t>.+?)\.$)")},
      "lightning bolt",
      "hit",
      true,
      false},
-    {QRegularExpression{QStringLiteral(R"(^A lightning bolt from (?<a>.+?) shatters (?<t>.+?)\.$)")},
+    {mumetext::Pattern{QStringLiteral(R"(^A lightning bolt from (?<a>.+?) shatters (?<t>.+?)\.$)")},
      "lightning bolt",
      "hit",
      false,
      false},
     // Earthquake strikes the room, so no one is its target: the caster's line, the room's,
     // the one heard from nearby with no caster, and the debris on the player (the caster too).
-    {QRegularExpression{QStringLiteral(R"(^The earth trembles beneath your feet!$)")},
+    {mumetext::Pattern{QStringLiteral(R"(^The earth trembles beneath your feet!$)")},
      "earthquake",
      "",
      true,
      false},
-    {QRegularExpression{QStringLiteral(R"(^(?<a>.+?) makes the earth tremble and shiver\.$)")},
+    {mumetext::Pattern{QStringLiteral(R"(^(?<a>.+?) makes the earth tremble and shiver\.$)")},
      "earthquake",
      "",
      false,
      false},
-    {QRegularExpression{QStringLiteral(R"(^The earth trembles and shivers\.$)")},
+    {mumetext::Pattern{QStringLiteral(R"(^The earth trembles and shivers\.$)")},
      "earthquake",
      "",
      false,
      false},
-    {QRegularExpression{QStringLiteral(R"(^Some debris falls on you from above\.$)")},
+    {mumetext::Pattern{QStringLiteral(R"(^Some debris falls on you from above\.$)")},
      "earthquake",
      "",
      false,
      true},
     // Dispel evil, Elbereth's name on the good side.
-    {QRegularExpression{
+    {mumetext::Pattern{
          QStringLiteral(R"(^As you call upon Elbereth, (?<t>.+?) shivers in pain\.$)")},
      "dispel evil",
      "",
      true,
      false},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^(?<a>.+?) makes your evil soul suffer with (?:his|her|its) goodness\.$)")},
      "dispel evil",
      "",
      false,
      true},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^(?<a>.+?) cries 'Elbereth Gilthoniel' and makes (?<t>.+?) shiver in pain\.$)")},
      "dispel evil",
      "",
      false,
      false},
-    {QRegularExpression{QStringLiteral(R"(^(?<t>.+?) is dissolved by your goodness\.$)")},
+    {mumetext::Pattern{QStringLiteral(R"(^(?<t>.+?) is dissolved by your goodness\.$)")},
      "dispel evil",
      "",
      true,
      false},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^(?<a>.+?) completely dissolves (?<t>.+?) with (?:his|her|its) goodness\.$)")},
      "dispel evil",
      "",
      false,
      false},
     // Harm, the dark powers on the other.
-    {QRegularExpression{
+    {mumetext::Pattern{
          QStringLiteral(R"(^As you call on ancient powers, (?<t>.+?) twists in great pain\.$)")},
      "harm",
      "",
      true,
      false},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^(?<a>.+?) raises (?:his|her|its) voice and calls great pain upon you\.$)")},
      "harm",
      "",
      false,
      true},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^(?<a>.+?) raises (?:his|her|its) voice and ancient powers make (?<t>.+?) twist in pain\.$)")},
      "harm",
      "",
      false,
      false},
     // Colour spray.
-    {QRegularExpression{
+    {mumetext::Pattern{
          QStringLiteral(R"(^You spray (?<t>.+?) with many-coloured rays of bright light\.$)")},
      "colour spray",
      "spray",
      true,
      false},
-    {QRegularExpression{
+    {mumetext::Pattern{
          QStringLiteral(R"(^(?<a>.+?) sprays you with piercing rays of many-coloured light\.$)")},
      "colour spray",
      "spray",
      false,
      true},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^(?<a>.+?) sprays (?<t>.+?) with painfully bright, concentrated rays of light\.$)")},
      "colour spray",
      "spray",
      false,
      false},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^Your spray of light rips (?<t>.+?) apart completely, killing (?:him|her|it)\.$)")},
      "colour spray",
      "spray",
      true,
      false},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^As (?<a>.+?) completes (?:his|her|its) incantations, (?<t>.+?)'s? body is ripped apart by rays of light\.$)")},
      "colour spray",
      "spray",
      false,
      false},
     // Shocking grasp.
-    {QRegularExpression{QStringLiteral(R"(^You grasp at (?<t>.+?), shocking (?:him|her|it)\.$)")},
+    {mumetext::Pattern{QStringLiteral(R"(^You grasp at (?<t>.+?), shocking (?:him|her|it)\.$)")},
      "shocking grasp",
      "grasp",
      true,
      false},
-    {QRegularExpression{QStringLiteral(R"(^You get a shock as (?<a>.+?) grasps at you\.$)")},
+    {mumetext::Pattern{QStringLiteral(R"(^You get a shock as (?<a>.+?) grasps at you\.$)")},
      "shocking grasp",
      "grasp",
      false,
      true},
-    {QRegularExpression{
+    {mumetext::Pattern{
          QStringLiteral(R"(^(?<t>.+?) looks shocked as (?<a>.+?) grasps at (?:him|her|it)\.$)")},
      "shocking grasp",
      "grasp",
      false,
      false},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^(?<a>.+?) looks pleased as (?:he|she|it) shocks (?<t>.+?) to death\.$)")},
      "shocking grasp",
      "grasp",
      false,
      false},
-    {QRegularExpression{QStringLiteral(R"(^(?<t>.+?) dies as you shock (?:him|her|it)\.$)")},
+    {mumetext::Pattern{QStringLiteral(R"(^(?<t>.+?) dies as you shock (?:him|her|it)\.$)")},
      "shocking grasp",
      "grasp",
      true,
      false},
     // Chill touch, which the logs show from wights and players alike ('qpurr hajqp'); MUME
     // writes "who suddenly seem less lively" as often as "seems" for some.
-    {QRegularExpression{QStringLiteral(R"(^You feel drained of life as (?<a>.+?) touches you\.$)")},
+    {mumetext::Pattern{QStringLiteral(R"(^You feel drained of life as (?<a>.+?) touches you\.$)")},
      "chill touch",
      "touch",
      false,
      true},
-    {QRegularExpression{
+    {mumetext::Pattern{
          QStringLiteral(R"(^(?<a>.+?) chills (?<t>.+?) who suddenly seems? less lively\.$)")},
      "chill touch",
      "touch",
      false,
      false},
     // Smother ('gwahpzf').
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^Your lungs seem to burst as (?<a>.+?) squeezes the air out of them\.$)")},
      "smother",
      "",
      false,
      true},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^As (?<a>.+?) reaches towards (?:him|her|it), (?<t>.+?) chokes and shivers in pain\.$)")},
      "smother",
      "",
      false,
      false},
     // Fireball and magic missile in the forms g_spellHit does not read.
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^(?<a>.+?) throws a fireball at (?<t>.+?), completely enveloping (?:him|her|it) in flames\.$)")},
      "fireball",
      "burn",
      false,
      false},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^The fireball sent by (?<a>.+?) hits (?<t>.+?) with full force, causing an immediate death\.$)")},
      "fireball",
      "burn",
      false,
      false},
-    {QRegularExpression{
+    {mumetext::Pattern{
          QStringLiteral(R"(^A magic missile sent by (?<a>.+?) hits you, causing some pain\.$)")},
      "magic missile",
      "hit",
      false,
      true},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^Your magic missile blows the life force away from (?<t>.+?), killing (?:him|her|it)\.$)")},
      "magic missile",
      "hit",
@@ -401,7 +401,7 @@ const SpellLine g_spellLines[] = {
      false},
     // Magic missile that kills, seen from the room: before g_spellHit, which would take "Y falls
     // to the ground in a lifeless heap, as X" for the caster.
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^(?<t>.+?) falls to the ground in a lifeless heap, as (?<a>.+?)'s? magic missile hits (?:him|her|it)\.$)")},
      "magic missile",
      "hit",
@@ -410,50 +410,50 @@ const SpellLine g_spellLines[] = {
     // Call lightning: the caster's line and its killing form, the one struck ("A loud crack of
     // thunder can be heard as *an Elf* calls down lightning on you.") and killed, and the room's;
     // the last two only the 2003-2006 logs show.
-    {QRegularExpression{
+    {mumetext::Pattern{
          QStringLiteral(R"(^With a crack of thunder, you call down lightning on (?<t>.+?)\.$)")},
      "call lightning",
      "",
      true,
      false},
-    {QRegularExpression{
+    {mumetext::Pattern{
          QStringLiteral(R"(^As you call down lightning, (?<t>.+?) is scorched to death\.$)")},
      "call lightning",
      "",
      true,
      false},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^A loud crack of thunder can be heard as (?<a>.+?) calls down lightning on you\.$)")},
      "call lightning",
      "",
      false,
      true},
-    {QRegularExpression{
+    {mumetext::Pattern{
          QStringLiteral(R"(^(?<a>.+?) calls down lightning from the sky, killing you\.$)")},
      "call lightning",
      "",
      false,
      true},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^(?<a>.+?) strikes (?<t>.+?) with a mighty bolt of lightning from the sky\.$)")},
      "call lightning",
      "",
      false,
      false},
     // Black breath, the shaman's: it strikes all in its path, so no one is its target.
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^Your exhalation of a black wind withers and weakens all in its path\.\.\.$)")},
      "black breath",
      "",
      true,
      false},
     // Burning hands that kills; the plain burn is g_burn.
-    {QRegularExpression{QStringLiteral(R"(^You burned (?<t>.+?) to death\.$)")},
+    {mumetext::Pattern{QStringLiteral(R"(^You burned (?<t>.+?) to death\.$)")},
      "burning hands",
      "burn",
      true,
      false},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^(?<a>.+?) reaches out for (?<t>.+?) and burns (?:him|her|it) to death\.$)")},
      "burning hands",
      "burn",
@@ -463,30 +463,30 @@ const SpellLine g_spellLines[] = {
 
 // Somebody else's flee, and the same flee failing: "*an Orc* panics, but can't stop fighting to
 // flee."
-const QRegularExpression g_fleeAttempt{QStringLiteral(
+const mumetext::Pattern g_fleeAttempt{QStringLiteral(
     R"(^(?<w>.+?) panics, (?:and attempts to flee|(?<failed>but can't stop fighting to flee))\.$)")};
-const QRegularExpression g_fleeHeels{QStringLiteral(R"(^You flee head over heels\.$)")};
+const mumetext::Pattern g_fleeHeels{QStringLiteral(R"(^You flee head over heels\.$)")};
 // Somebody else's flee that got away, "*a Man* (one) flees head over heels.": seen from the room it
 // names no way, and no "leaves" line follows it. MUME does not write "X flees north." for others;
 // their way out is in the "X leaves north." that follows "X panics, and attempts to flee.", which
 // reaches a client as a move_out element, not here.
-const QRegularExpression g_fleesHeels{QStringLiteral(R"(^(?<w>.+?) flees head over heels\.$)")};
-const QRegularExpression g_fleeDirection{
+const mumetext::Pattern g_fleesHeels{QStringLiteral(R"(^(?<w>.+?) flees head over heels\.$)")};
+const mumetext::Pattern g_fleeDirection{
     QStringLiteral(R"(^You flee (?<dir>north|south|east|west|up|down)\.$)")};
 // The player's flee or escape failing, roots holding the player among them.
-const QRegularExpression g_fleeFailed{QStringLiteral(
+const mumetext::Pattern g_fleeFailed{QStringLiteral(
     R"(^(?:PANIC! You (?:couldn't escape|can't quit the fight)!|You try to flee, but cannot!|You failed to escape the fight!|You can't seem to escape (?:the|a clump of) roots!)$)")};
-const QRegularExpression g_escaped{QStringLiteral(R"(^(?<w>.+?) escaped the fight\.$)")};
+const mumetext::Pattern g_escaped{QStringLiteral(R"(^(?<w>.+?) escaped the fight\.$)")};
 // The escape skill, a slower way out of a fight: the player's "You seek to escape...", then
 // "You successfully escaped the fight!" or "You failed to escape the fight!"; seen from the room,
 // "X tried to escape but failed." (MUME's room line for the attempt is not in the logs, only a
 // client's own "<E S C A P E>", which is never read here).
-const QRegularExpression g_escapeStart{QStringLiteral(R"(^You seek to escape\.\.\.$)")};
-const QRegularExpression g_escapedYou{QStringLiteral(R"(^You successfully escaped the fight!$)")};
+const mumetext::Pattern g_escapeStart{QStringLiteral(R"(^You seek to escape\.\.\.$)")};
+const mumetext::Pattern g_escapedYou{QStringLiteral(R"(^You successfully escaped the fight!$)")};
 // The room's line for disengage: somebody stops fighting without leaving the room. The help files
 // file it under disengage, not escape (docs/combat-messages.md in Indemma, section 3.8).
-const QRegularExpression g_avoidsFight{QStringLiteral(R"(^(?<w>.+?) seems to avoid the fight\.$)")};
-const QRegularExpression g_escapeFailed{
+const mumetext::Pattern g_avoidsFight{QStringLiteral(R"(^(?<w>.+?) seems to avoid the fight\.$)")};
+const mumetext::Pattern g_escapeFailed{
     QStringLiteral(R"(^(?<w>.+?) tried to escape but failed\.$)")};
 
 /// A move MUME refused, and why. These are the lines MMapper's path machine drops a queued move
@@ -496,91 +496,89 @@ const QRegularExpression g_escapeFailed{
 /// thing in the way: the door, or the mount.
 struct NODISCARD Refusal final
 {
-    QRegularExpression pattern;
+    mumetext::Pattern pattern;
     const char *detail;
 };
 
 const Refusal g_refusals[] = {
-    {QRegularExpression{QStringLiteral(R"(^No way! You are fighting for your life!$)")}, "fighting"},
-    {QRegularExpression{QStringLiteral(R"(^You are too exhausted(?: to ride)?[.!]$)")}, "exhausted"},
+    {mumetext::Pattern{QStringLiteral(R"(^No way! You are fighting for your life!$)")}, "fighting"},
+    {mumetext::Pattern{QStringLiteral(R"(^You are too exhausted(?: to ride)?[.!]$)")}, "exhausted"},
     // A pack animal or a mount: "A pack horse (my) is too exhausted."
-    {QRegularExpression{QStringLiteral(R"(^(?<t>.+?) is too exhausted\.$)")}, "mount-exhausted"},
-    {QRegularExpression{QStringLiteral(R"(^Your mount refuses to follow your orders!$)")},
+    {mumetext::Pattern{QStringLiteral(R"(^(?<t>.+?) is too exhausted\.$)")}, "mount-exhausted"},
+    {mumetext::Pattern{QStringLiteral(R"(^Your mount refuses to follow your orders!$)")},
      "mount-refuses"},
-    {QRegularExpression{
+    {mumetext::Pattern{
          QStringLiteral(R"(^ZBLAM! (?<t>.+?) doesn't want you riding (?:him|her|it) anymore\.$)")},
      "thrown"},
-    {QRegularExpression{QStringLiteral(R"(^Nah\.\.\. You feel too relaxed(?: to do that)?\.+$)")},
+    {mumetext::Pattern{QStringLiteral(R"(^Nah\.\.\. You feel too relaxed(?: to do that)?\.+$)")},
      "resting"},
-    {QRegularExpression{QStringLiteral(R"(^Maybe you should get on your feet first\?$)")},
-     "sitting"},
-    {QRegularExpression{QStringLiteral(R"(^In your dreams, or what\?$)")}, "sleeping"},
+    {mumetext::Pattern{QStringLiteral(R"(^Maybe you should get on your feet first\?$)")}, "sitting"},
+    {mumetext::Pattern{QStringLiteral(R"(^In your dreams, or what\?$)")}, "sleeping"},
     // "The door seems to be closed.", "The bushes seems to be closed.", "The bars seem to be
     // closed.": the door's name as MUME gave it, which is its keyword.
-    {QRegularExpression{QStringLiteral(R"(^The (?<t>.+?) seems? to be closed\.$)")}, "door-closed"},
-    {QRegularExpression{QStringLiteral(R"(^Alas, you cannot go that way\.+$)")}, "no-exit"},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(R"(^The (?<t>.+?) seems? to be closed\.$)")}, "door-closed"},
+    {mumetext::Pattern{QStringLiteral(R"(^Alas, you cannot go that way\.+$)")}, "no-exit"},
+    {mumetext::Pattern{QStringLiteral(
          R"(^(?:The (?:ascent|descent) is too steep, you need to climb to go there\.|If you still want to try, you must 'climb' there\.)$)")},
      "climb"},
-    {QRegularExpression{QStringLiteral(R"(^You failed to climb there(?: and .+)?\.$)")},
+    {mumetext::Pattern{QStringLiteral(R"(^You failed to climb there(?: and .+)?\.$)")},
      "climb-failed"},
-    {QRegularExpression{QStringLiteral(R"(^You need to swim to go there\.$)")}, "swim"},
-    {QRegularExpression{QStringLiteral(R"(^You failed swimming there\.$)")}, "swim-failed"},
-    {QRegularExpression{QStringLiteral(R"(^You (?:can't go|cannot ride) into deep water!$)")},
+    {mumetext::Pattern{QStringLiteral(R"(^You need to swim to go there\.$)")}, "swim"},
+    {mumetext::Pattern{QStringLiteral(R"(^You failed swimming there\.$)")}, "swim-failed"},
+    {mumetext::Pattern{QStringLiteral(R"(^You (?:can't go|cannot ride) into deep water!$)")},
      "deep-water"},
-    {QRegularExpression{QStringLiteral(R"(^You cannot ride there\.$)")}, "cannot-ride"},
+    {mumetext::Pattern{QStringLiteral(R"(^You cannot ride there\.$)")}, "cannot-ride"},
     // Today's wording, and the older one; the path machine does not know either yet.
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^(?:OOPS! You cannot go there while riding|Oops! You cannot go there riding)!$)")},
      "cannot-ride"},
-    {QRegularExpression{QStringLiteral(R"(^You unsuccessfully try to break through the ice\.$)")},
+    {mumetext::Pattern{QStringLiteral(R"(^You unsuccessfully try to break through the ice\.$)")},
      "ice"},
-    {QRegularExpression{QStringLiteral(R"(^Your boat cannot enter this place\.$)")}, "boat"},
+    {mumetext::Pattern{QStringLiteral(R"(^Your boat cannot enter this place\.$)")}, "boat"},
     // The refusals of kill and hit, which are not moves and which the path machine does not
     // read: nobody by the name typed (with the name, "You don't see any *orc* here."), nobody in
     // sight or reach in a crowded or dark room, a second kill in a fight, and the one typed at
     // having gone by the time the attack or a spell was to land.
-    {QRegularExpression{QStringLiteral(R"(^Nobody here by that name\.$)")}, "no-target"},
-    {QRegularExpression{QStringLiteral(R"(^You don't see any (?<t>.+?) here\.$)")}, "no-target"},
-    {QRegularExpression{
+    {mumetext::Pattern{QStringLiteral(R"(^Nobody here by that name\.$)")}, "no-target"},
+    {mumetext::Pattern{QStringLiteral(R"(^You don't see any (?<t>.+?) here\.$)")}, "no-target"},
+    {mumetext::Pattern{
          QStringLiteral(R"(^Alas! There was no clear line of sight to (?:him|her|it|them)!$)")},
      "no-line-of-sight"},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^Alas! There is no fighting space left to reach (?:him|her|it|them)!$)")},
      "no-space"},
-    {QRegularExpression{QStringLiteral(R"(^You're already fighting(?: (?:him|her|it|them))?!$)")},
+    {mumetext::Pattern{QStringLiteral(R"(^You're already fighting(?: (?:him|her|it|them))?!$)")},
      "already-fighting"},
-    {QRegularExpression{
+    {mumetext::Pattern{
          QStringLiteral(R"(^Alas! You failed to reach (?:him|her|it|them) through the melee\.$)")},
      "melee"},
-    {QRegularExpression{QStringLiteral(R"(^Your victim has disappeared!$)")}, "victim-gone"},
+    {mumetext::Pattern{QStringLiteral(R"(^Your victim has disappeared!$)")}, "victim-gone"},
     // What a fight rules out: a command that cannot be used in one (the help matrix files it
     // under kill and hit; the commands typed before it in the logs are scan, score and order),
     // and "stand" typed while fighting, which already counts as standing.
-    {QRegularExpression{QStringLiteral(R"(^You can't do that while fighting\.$)")},
-     "while-fighting"},
-    {QRegularExpression{QStringLiteral(R"(^Do you not consider fighting as standing\?$)")},
+    {mumetext::Pattern{QStringLiteral(R"(^You can't do that while fighting\.$)")}, "while-fighting"},
+    {mumetext::Pattern{QStringLiteral(R"(^Do you not consider fighting as standing\?$)")},
      "already-standing"},
     // The refusals of disengage: not in a fight at all, and nobody fighting the player to
     // disengage from. The help matrix files both as refusals; no log shows what follows them.
-    {QRegularExpression{QStringLiteral(R"(^You are not fighting\.$)")}, "not-fighting"},
-    {QRegularExpression{QStringLiteral(R"(^Nobody was fighting you\.$)")}, "nobody-fighting-you"},
+    {mumetext::Pattern{QStringLiteral(R"(^You are not fighting\.$)")}, "not-fighting"},
+    {mumetext::Pattern{QStringLiteral(R"(^Nobody was fighting you\.$)")}, "nobody-fighting-you"},
     // Shoot's refusal to load a loaded crossbow: "But your crossbow is already loaded!", with
     // the weapon as MUME named it.
-    {QRegularExpression{QStringLiteral(R"(^But your (?<t>.+?) is already loaded!$)")},
+    {mumetext::Pattern{QStringLiteral(R"(^But your (?<t>.+?) is already loaded!$)")},
      "already-loaded"},
 };
 
-const QRegularExpression g_bash{QStringLiteral(
+const mumetext::Pattern g_bash{QStringLiteral(
     R"(^(?<a>.+?) sends (?<t>.+?) sprawling(?: with a powerful bash)?[.!](?: \[.*\])?$)")};
-const QRegularExpression g_yourBash{
+const mumetext::Pattern g_yourBash{
     QStringLiteral(R"(^Your bash at (?<t>.+?) sends (?:him|her|it|them) sprawling\.$)")};
 // "The cave-worm whips its tail around, sending Beat sprawling!"
-const QRegularExpression g_tailBash{QStringLiteral(
+const mumetext::Pattern g_tailBash{QStringLiteral(
     R"(^(?<a>.+?) whips (?:his|her|its) tail around, sending (?<t>.+?) sprawling!$)")};
 // "The scaly beast slaps its tail at Brannick and sends him sprawling." Tried before g_bash,
 // which would read "The scaly beast slaps its tail at Brannick and" as the one who sends.
-const QRegularExpression g_tailSlap{QStringLiteral(
+const mumetext::Pattern g_tailSlap{QStringLiteral(
     R"(^(?<a>.+?) slaps (?:his|her|its) tail at (?:(?<you>you)|(?<t>.+?)) and sends (?:you|him|her|it|them) sprawling[.!]$)")};
 
 // A creature's own attack that is neither a blow nor a spell, told in one line: the web a spider
@@ -588,124 +586,123 @@ const QRegularExpression g_tailSlap{QStringLiteral(
 // the group `you` says the player is the target, `t` names somebody else.
 struct NODISCARD SpecialLine final
 {
-    QRegularExpression pattern;
+    mumetext::Pattern pattern;
     const char *detail;
 };
 
 const SpecialLine g_specials[] = {
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^(?<a>.+?) looks maliciously at (?<you>you) and starts threading webs!$)")},
      "web-start"},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^(?<a>.+?) quickly begins to weave a tight, sticky web around (?:(?<you>your)|(?<t>.+?)'s?) body!$)")},
      "web"},
-    {QRegularExpression{QStringLiteral(R"(^(?<a>.+?) breathes a black and withering wind!$)")},
+    {mumetext::Pattern{QStringLiteral(R"(^(?<a>.+?) breathes a black and withering wind!$)")},
      "wind"},
-    {QRegularExpression{QStringLiteral(R"(^(?<a>.+?) utters a piercing shriek\.$)")}, "shriek"},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(R"(^(?<a>.+?) utters a piercing shriek\.$)")}, "shriek"},
+    {mumetext::Pattern{QStringLiteral(
          R"(^(?<a>.+?) issues a thundering roar as it lands a massive paw on (?:(?<you>you)|(?<t>.+?))!$)")},
      "roar"},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^(?<a>.+?) turns (?:his|her|its) muzzle upwards and starts a long, wolfish howl!$)")},
      "howl"},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^(?<a>.+?) entangles (?:(?<you>you)|(?<t>.+?)) with (?:his|her|its) great whip, tearing (?:your|his|her|its) flesh!$)")},
      "whip"},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^(?<a>.+?) slaps (?:his|her|its) tail around, making the ground tremble\.$)")},
      "tail"},
 };
 // "You hear the long howl of a wolf from the east." (north, south, west, above, below; some
 // lines are in capitals). Nobody is named; `direction` is the way, as the death cry heard from
 // the next room gives it.
-const QRegularExpression g_farHowl{
+const mumetext::Pattern g_farHowl{
     QStringLiteral(
         R"(^You hear the long howl of a wolf from (?:the )?(?<d>north|south|east|west|above|below)\.$)"),
-    QRegularExpression::CaseInsensitiveOption};
+    mumetext::Pattern::CaseInsensitiveOption};
 // Getting on and off a mount, told by MUME as the one line of the act. `detail` is the name the
 // sounds use: mount, dismount, or unseated (the mount fell or died under its rider). The group
 // `a` names somebody else; a line with none is the player's own. `m` is the mount.
 struct NODISCARD RideLine final
 {
-    QRegularExpression pattern;
+    mumetext::Pattern pattern;
     const char *detail;
 };
 
 const RideLine g_rides[] = {
-    {QRegularExpression{QStringLiteral(
-         R"(^You pick up (?<m>.+?)'s reins,? and start riding (?:him|her|it)\.$)")},
+    {mumetext::Pattern{
+         QStringLiteral(R"(^You pick up (?<m>.+?)'s reins,? and start riding (?:him|her|it)\.$)")},
      "mount"},
-    {QRegularExpression{QStringLiteral(
-         R"(^You grab on to (?<m>.+?)'s fur,? and start riding (?:him|her|it)\.$)")},
+    {mumetext::Pattern{
+         QStringLiteral(R"(^You grab on to (?<m>.+?)'s fur,? and start riding (?:him|her|it)\.$)")},
      "mount"},
-    {QRegularExpression{QStringLiteral(R"(^You are now riding (?<m>.+?)\.$)")}, "mount"},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(R"(^You are now riding (?<m>.+?)\.$)")}, "mount"},
+    {mumetext::Pattern{QStringLiteral(
          R"(^(?<a>.+?) picks up (?<m>.+?)'s reins,? and starts riding (?:him|her|it)\.$)")},
      "mount"},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^(?<a>.+?) grabs on to (?<m>.+?)'s fur,? and starts riding (?:him|her|it)\.$)")},
      "mount"},
-    {QRegularExpression{QStringLiteral(
-         R"(^(?<a>.+?) mounts on (?<m>.+?), and begins riding (?:him|her|it)\.$)")},
+    {mumetext::Pattern{
+         QStringLiteral(R"(^(?<a>.+?) mounts on (?<m>.+?), and begins riding (?:him|her|it)\.$)")},
      "mount"},
-    {QRegularExpression{QStringLiteral(
-         R"(^You stop riding (?<m>.+?) as (?:he|she|it) falls\.$)")},
+    {mumetext::Pattern{QStringLiteral(R"(^You stop riding (?<m>.+?) as (?:he|she|it) falls\.$)")},
      "unseated"},
-    {QRegularExpression{QStringLiteral(R"(^You stop riding (?<m>.+?)\.$)")}, "dismount"},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(R"(^You stop riding (?<m>.+?)\.$)")}, "dismount"},
+    {mumetext::Pattern{QStringLiteral(
          R"(^(?<a>.+?) dismounts from (?<m>.+?) as (?:he|she|it) falls to the ground\.$)")},
      "unseated"},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^(?<a>.+?) dismounts from (?<m>.+?), and stops riding (?:him|her|it)\.$)")},
      "dismount"},
 };
 // A bash that missed floors the one who tried it, whoever tells it: the one who dodged, a
 // bystander, or the one who fell.
-const QRegularExpression g_bashDodged{QStringLiteral(
+const mumetext::Pattern g_bashDodged{QStringLiteral(
     R"(^You dodge a bash from (?<a>.+?) who loses (?:his|her|its) balance(?: and falls)?\.$)")};
-const QRegularExpression g_bashEvaded{QStringLiteral(
+const mumetext::Pattern g_bashEvaded{QStringLiteral(
     R"(^You evade (?<a>.+?)(?: \[[^\]]+\])?'s? bash, causing (?:him|her|it) to fall flat on (?:his|her|its) face\.$)")};
-const QRegularExpression g_bashAvoided{QStringLiteral(
+const mumetext::Pattern g_bashAvoided{QStringLiteral(
     R"(^(?<t>.+?) avoids being bashed by (?<a>.+?) who loses (?:his|her|its) balance(?: and falls)?\.$)")};
-const QRegularExpression g_yourBashAvoided{QStringLiteral(
+const mumetext::Pattern g_yourBashAvoided{QStringLiteral(
     R"(^As (?<t>.+?) avoids your bash, you topple over and (?:lose your balance|fall to the ground)\.$)")};
 // Most often a few rounds after the player was sent sprawling (624 of 723 times in the logs,
 // against 5 after the player's own bash), so it is read as getting over being bashed.
-const QRegularExpression g_bashOver{
+const mumetext::Pattern g_bashOver{
     QStringLiteral(R"(^(?:Your head stops stinging\.|You have recovered from being bashed!)$)")};
 // Somebody else getting over a bash: "*an Orc* seems to have recovered his senses."
-const QRegularExpression g_senses{
+const mumetext::Pattern g_senses{
     QStringLiteral(R"(^(?<w>.+?) seems to have recovered (?:his|her|its) senses\.$)")};
 // A backstab on the player, the killing one too: "Suddenly *an Orc* stabs you in the back, you
 // die."
-const QRegularExpression g_backstab{
+const mumetext::Pattern g_backstab{
     QStringLiteral(R"(^Suddenly (?<a>.+?) stabs you in the back(?:, you die)?\.$)")};
 // The player's own backstab landing, the one stabbed first: "A hillman-warrior makes a strange
 // sound but is suddenly very silent, as you place a black runed dagger in his back." (the silent
 // one kills); and somebody else's that kills, told to the room.
-const QRegularExpression g_yourBackstab{QStringLiteral(
+const mumetext::Pattern g_yourBackstab{QStringLiteral(
     R"(^(?<t>.+?) makes a strange sound(?: but is suddenly very silent)?, as you place .+? in (?:his|her|its) back\.$)")};
-const QRegularExpression g_backstabKill{QStringLiteral(
+const mumetext::Pattern g_backstabKill{QStringLiteral(
     R"(^(?<a>.+?) places .+? in the back of (?<t>.+?), resulting in some strange noises, a lot of blood and a corpse\.$)")};
 // Setting one up: the player's own start, and somebody sneaking behind the player ("An assassin
 // tries to sneak behind you!") or behind somebody else ("Zamdar tries to sneak behind *Malak the
 // Orc*...").
-const QRegularExpression g_backstabStart{
+const mumetext::Pattern g_backstabStart{
     QStringLiteral(R"(^You begin to move silently to the back of your victim\.\.\.$)")};
-const QRegularExpression g_sneakBehind{
+const mumetext::Pattern g_sneakBehind{
     QStringLiteral(R"(^(?<a>.+?) tries to sneak behind (?:(?<you>you)!|(?<t>.+?)\.\.\.)$)")};
 // The victim noticed: detail "sensed" or "caught" (turned on the player).
-const QRegularExpression g_backstabFailed{QStringLiteral(
+const mumetext::Pattern g_backstabFailed{QStringLiteral(
     R"(^Oops, your victim (?:(?<sensed>seems to have sensed a danger)|caught you by surprise)!$)")};
-const QRegularExpression g_backstabAvoided{QStringLiteral(
+const mumetext::Pattern g_backstabAvoided{QStringLiteral(
     R"(^(?:(?<t>.+?) easily avoids your backstab|(?<a>.+?) tried to sneak up and backstab you, but you avoid it easily)\.$)")};
-const QRegularExpression g_backstabAbsorbed{QStringLiteral(
+const mumetext::Pattern g_backstabAbsorbed{QStringLiteral(
     R"(^(?!Your (?:[a-z]+ )?tunic shimmers)(?<a>.+?) fails? to backstab (?<t>.+?)\.$)")};
 const Refusal g_backstabRefusals[] = {
-    {QRegularExpression{QStringLiteral(R"(^You can't backstab a fighting person, too alert!$)")},
+    {mumetext::Pattern{QStringLiteral(R"(^You can't backstab a fighting person, too alert!$)")},
      "fighting"},
-    {QRegularExpression{QStringLiteral(R"(^Backstab whom\?$)")}, "no-target"},
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(R"(^Backstab whom\?$)")}, "no-target"},
+    {mumetext::Pattern{QStringLiteral(
          R"(^For a successful backstab you need to be wielding a suitable weapon\.$)")},
      "weapon"},
 };
@@ -714,93 +711,93 @@ const Refusal g_backstabRefusals[] = {
 // ("Heroically you come to Eve's rescue!"), the one rescued's ("You are rescued by Gildur (g), you
 // are confused!") and the room's ("Kohrn (koh) heroically rescues Malantur (mal)."); the rescuer's
 // failure, and the command refused.
-const QRegularExpression g_rescueYours{
+const mumetext::Pattern g_rescueYours{
     QStringLiteral(R"(^Heroically you come to (?<t>.+?)'s? rescue!$)")};
-const QRegularExpression g_rescuedYou{
+const mumetext::Pattern g_rescuedYou{
     QStringLiteral(R"(^You are rescued by (?<a>.+?), you are confused!$)")};
-const QRegularExpression g_rescues{QStringLiteral(R"(^(?<a>.+?) heroically rescues (?<t>.+?)\.$)")};
-const QRegularExpression g_rescueFailed{QStringLiteral(R"(^You fail the rescue\.$)")};
+const mumetext::Pattern g_rescues{QStringLiteral(R"(^(?<a>.+?) heroically rescues (?<t>.+?)\.$)")};
+const mumetext::Pattern g_rescueFailed{QStringLiteral(R"(^You fail the rescue\.$)")};
 const Refusal g_rescueRefusals[] = {
-    {QRegularExpression{QStringLiteral(R"(^Who do you want to rescue\?$)")}, "no-target"},
-    {QRegularExpression{QStringLiteral(R"(^But nobody is fighting (?:him|her|it|them)\?$)")},
+    {mumetext::Pattern{QStringLiteral(R"(^Who do you want to rescue\?$)")}, "no-target"},
+    {mumetext::Pattern{QStringLiteral(R"(^But nobody is fighting (?:him|her|it|them)\?$)")},
      "not-fighting"},
 };
 
 // Assist: somebody joins a fight on somebody's side, by the assist command or ordered to ("X issues
 // the order 'assist'."): "Tâcö joins Ugúlukk (lead)'s fight.", "A mother eagle (AA) joins your
 // fight.", the player's own "You assist Ugúlukk (lead).", and the command refused.
-const QRegularExpression g_joins{
+const mumetext::Pattern g_joins{
     QStringLiteral(R"(^(?<a>.+?) joins (?:(?<you>your)|(?<t>.+?)'s?) fight\.$)")};
-const QRegularExpression g_youAssist{QStringLiteral(R"(^You assist (?<t>.+?)\.$)")};
-const QRegularExpression g_assistRefused{QStringLiteral(R"(^Who do you want to assist\?$)")};
+const mumetext::Pattern g_youAssist{QStringLiteral(R"(^You assist (?<t>.+?)\.$)")};
+const mumetext::Pattern g_assistRefused{QStringLiteral(R"(^Who do you want to assist\?$)")};
 
-const QRegularExpression g_death{QStringLiteral(
+const mumetext::Pattern g_death{QStringLiteral(
     R"(^(?<w>.+?) (?:is dead! R\.I\.P\.|has drawn (?:his|her|its) last breath! R\.I\.P\.)$)")};
-const QRegularExpression g_disappeared{
+const mumetext::Pattern g_disappeared{
     QStringLiteral(R"(^(?<w>[\p{L}\p{M}0-9 ()*-]+) disappears into nothing\.$)")};
-const QRegularExpression g_youDead{QStringLiteral(R"(^You are dead!\s+Sorry\.\.\.$)")};
+const mumetext::Pattern g_youDead{QStringLiteral(R"(^You are dead!\s+Sorry\.\.\.$)")};
 // A death cry in the room: "You hear a rooster's death cry as it collapses.", "Your blood freezes
 // as you hear *a Dwarf*'s death cry." (the logs survey: some 8,000 lines of the first form, 1,600
 // of the second; the user's test of 2026-10-11 saw them in the Log untagged). The tail is optional
 // because a pasted or cut line may end at "death cry".
-const QRegularExpression g_deathCry{QStringLiteral(
+const mumetext::Pattern g_deathCry{QStringLiteral(
     R"(^(?:You hear|Your blood freezes as you hear) (?<w>.+?)'s? death cry(?: as (?:he|she|it) collapses)?\.?$)")};
 // A death in the next room, heard: "You hear a death cry from the south." (the powwow logs, some
 // 1,200 lines; "from above"/"from below" too). Nobody is named; `detail` is the direction.
-const QRegularExpression g_deathCryAway{QStringLiteral(
+const mumetext::Pattern g_deathCryAway{QStringLiteral(
     R"(^You hear a death cry from (?:the )?(?<d>north|south|east|west|above|below)\.$)")};
 // The player's blow stunned the one fought: "Your victim is shocked by your hit!" (Indemma's live
 // test of 2026-10-03, all-2026-10-03-110500.log:973; some 14,000 lines in the powwow logs).
-const QRegularExpression g_victimShocked{QStringLiteral(R"(^Your victim is shocked by your hit!$)")};
+const mumetext::Pattern g_victimShocked{QStringLiteral(R"(^Your victim is shocked by your hit!$)")};
 // The tail is MUME's prognosis, "and will slowly die, if not aided", and nothing else, so that
 // "You are stunned by the shine that glimmers in his eyes." is not taken for a condition.
-const QRegularExpression g_condition{QStringLiteral(
+const mumetext::Pattern g_condition{QStringLiteral(
     R"(^(?:(?<you>You) are|(?<w>.+?) is) (?<c>incapacitated|mortally wounded|stunned)(?:,? (?:and|an|but) will .+)?\.$)")};
 
 // "You muster all of your concentration..." is the same start, and "Struggling against the
 // Yellow Face" is how it reads for a character the sun troubles.
-const QRegularExpression g_concentrate{QStringLiteral(
+const mumetext::Pattern g_concentrate{QStringLiteral(
     R"(^(?:You start to concentrate|You muster all of your concentration|(?<sun>Struggling against the Yellow Face, you try to concentrate))\.\.\.$)")};
 // An older form that names the spell: "You start casting burning hands [quickly]."
-const QRegularExpression g_startCasting{
+const mumetext::Pattern g_startCasting{
     QStringLiteral(R"(^You start casting (?<s>[a-z' ]+?) ?(?:\[(?<q>[a-z]+)\])?\.$)")};
 // A stored spell cast: quick, since it was prepared beforehand.
-const QRegularExpression g_recall{QStringLiteral(R"(^You quickly recall your stored spell\.\.\.$)")};
-const QRegularExpression g_concentrationBroken{QStringLiteral(
+const mumetext::Pattern g_recall{QStringLiteral(R"(^You quickly recall your stored spell\.\.\.$)")};
+const mumetext::Pattern g_concentrationBroken{QStringLiteral(
     R"(^(?:Aye! You cannot concentrate any more\.\.\.|Argh! You cannot concentrate any more\.\.\.|You were not able to keep your concentration while moving\.|You lost your concentration[.!]|Ack! You can(?:'t|not) concentrate any ?more(?:\.\.\.|\.)|(?<sun>The cruel light of the sun made you lose your concentration!))$)")};
 // Before any concentration began: "resting" when MUME says why, otherwise no detail.
-const QRegularExpression g_castRefused{QStringLiteral(
+const mumetext::Pattern g_castRefused{QStringLiteral(
     R"(^(?:You can't concentrate enough while (?<why>resting)\.|Impossible! You can't concentrate enough!?\.|You can't concentrate enough\.|Alas, not enough (?<mana>mana) flows through you\.\.\.)$)")};
 // The framing refusals of cast (docs/combat-messages.md in Indemma, section 5d row 30): a spell
 // that needs a target typed without one, and a character who knows no spell. The logs have the
 // first as "... cast UPon?" four times in 69, from MUME itself, so "upon" is read in any case.
 const Refusal g_castFraming[] = {
-    {QRegularExpression{QStringLiteral(R"(^What should the spell be cast (?i:upon)\?$)")},
+    {mumetext::Pattern{QStringLiteral(R"(^What should the spell be cast (?i:upon)\?$)")},
      "no-target"},
-    {QRegularExpression{QStringLiteral(R"(^Try learning some spells first!$)")}, "no-spells"},
+    {mumetext::Pattern{QStringLiteral(R"(^Try learning some spells first!$)")}, "no-spells"},
 };
 // A spell that went wrong on its caster: "You have a sudden lapse of memory... Your spell
 // backfired! You feel drained.", "*X*'s spell backfires, and he squeals in surprise!"
-const QRegularExpression g_backfire{QStringLiteral(
+const mumetext::Pattern g_backfire{QStringLiteral(
     R"(^(?:(?:You have a sudden lapse of memory|You mispronounced the magical words)\.\.\. )?Your spell backfired!(?: You feel (?:drained|exhausted|your life draining away)\.)?$)")};
-const QRegularExpression g_backfireOther{
+const mumetext::Pattern g_backfireOther{
     QStringLiteral(R"(^(?<a>.+?)'s? spell backfires, and (?:he|she|it) squeals in surprise!$)")};
-const QRegularExpression g_incantation{
+const mumetext::Pattern g_incantation{
     QStringLiteral(R"(^(?<a>.+?) begins some strange incantations\.\.\.$)")};
 // "utters the words 'lightning bolt'", and for a spell of one word "utters the word 'pabraw'".
-const QRegularExpression g_utters{QStringLiteral(R"(^(?<a>.+?) utters the words? '(?<w>[^']+)'$)")};
+const mumetext::Pattern g_utters{QStringLiteral(R"(^(?<a>.+?) utters the words? '(?<w>[^']+)'$)")};
 
-const QRegularExpression g_reciteStart{QStringLiteral(R"(^You start reciting (?<i>.+?)\.$)")};
-const QRegularExpression g_reciteDone{QStringLiteral(R"(^You recite (?<i>.+?) which dissolves\.$)")};
-const QRegularExpression g_recites{QStringLiteral(R"(^(?<a>.+?) begins to recite (?<i>.+?)\.$)")};
-const QRegularExpression g_usePower{
+const mumetext::Pattern g_reciteStart{QStringLiteral(R"(^You start reciting (?<i>.+?)\.$)")};
+const mumetext::Pattern g_reciteDone{QStringLiteral(R"(^You recite (?<i>.+?) which dissolves\.$)")};
+const mumetext::Pattern g_recites{QStringLiteral(R"(^(?<a>.+?) begins to recite (?<i>.+?)\.$)")};
+const mumetext::Pattern g_usePower{
     QStringLiteral(R"(^You attempt to use the power of (?<i>.+?)\.$)")};
-const QRegularExpression g_castingHere{QStringLiteral(
+const mumetext::Pattern g_castingHere{QStringLiteral(
     R"(^(?<a>.+?) is (?:standing |sitting |resting )?here,? (?:trying to concentrate|(?<scroll>reciting a scroll))(?:, riding .+?)?(?: \([a-z ]+\))*\.$)")};
 
 struct NODISCARD SkillLine final
 {
-    QRegularExpression pattern;
+    mumetext::Pattern pattern;
     CombatPhaseEnum phase;
     const char *skill;
     const char *quality = "";
@@ -808,11 +805,11 @@ struct NODISCARD SkillLine final
 };
 
 #define SKILL_LINE(re, phase, skill) \
-    {QRegularExpression{QStringLiteral(re)}, CombatPhaseEnum::phase, skill}
+    {mumetext::Pattern{QStringLiteral(re)}, CombatPhaseEnum::phase, skill}
 #define SKILL_STAGE(re, phase, skill, stage) \
-    {QRegularExpression{QStringLiteral(re)}, CombatPhaseEnum::phase, skill, stage}
+    {mumetext::Pattern{QStringLiteral(re)}, CombatPhaseEnum::phase, skill, stage}
 #define SKILL_UNNAMED(re, phase, skill, stage) \
-    {QRegularExpression{QStringLiteral(re)}, CombatPhaseEnum::phase, skill, stage, true}
+    {mumetext::Pattern{QStringLiteral(re)}, CombatPhaseEnum::phase, skill, stage, true}
 
 const SkillLine g_skillLines[] = {
     SKILL_LINE(R"(^You try to bind your wounds\.$)", STARTED, "bandage"),
@@ -1058,16 +1055,16 @@ NODISCARD QString spellUttered(const QString &words)
     return words;
 }
 
-const QRegularExpression g_stunned{
+const mumetext::Pattern g_stunned{
     QStringLiteral(R"(^You are stunned and cannot realize what is going on!$)")};
-const QRegularExpression g_sleepy{QStringLiteral(R"(^You feel sleepy\.$)")};
-const QRegularExpression g_stood{QStringLiteral(R"(^You stand up\.$)")};
+const mumetext::Pattern g_sleepy{QStringLiteral(R"(^You feel sleepy\.$)")};
+const mumetext::Pattern g_stood{QStringLiteral(R"(^You stand up\.$)")};
 // Thrown down: by an earthquake ("You fall, and hit yourself!", which the help files give as the
 // earthquake's line for the one it throws), or by the ground giving way.
-const QRegularExpression g_fell{QStringLiteral(
+const mumetext::Pattern g_fell{QStringLiteral(
     R"(^(?:(?<quake>You fall, and hit yourself)|You lose your balance and fall)!$)")};
 // A thrown pouch of powder.
-const QRegularExpression g_flash{
+const mumetext::Pattern g_flash{
     QStringLiteral(R"(^An extremely bright flash of light stuns you!$)")};
 
 /// Lasting effects taking hold, wearing off and being renewed, heals landing, and the harmful
@@ -1109,7 +1106,7 @@ const QRegularExpression g_flash{
 /// (archives/log-2006.04.24-13.45.52.txt:4723), so the line does not say which effect it is.
 struct NODISCARD AffectLine final
 {
-    QRegularExpression pattern;
+    mumetext::Pattern pattern;
     CombatKindEnum kind;
     CombatPhaseEnum phase;
     const char *detail;
@@ -1121,29 +1118,29 @@ struct NODISCARD AffectLine final
 };
 
 #define HEAL_LINE(re, strength) \
-    {QRegularExpression{QStringLiteral(re)}, \
+    {mumetext::Pattern{QStringLiteral(re)}, \
      CombatKindEnum::AFFECT, \
      CombatPhaseEnum::UP, \
      "heal", \
      strength}
 #define AFFECT_LINE(re, phase, detail) \
-    {QRegularExpression{QStringLiteral(re)}, CombatKindEnum::AFFECT, CombatPhaseEnum::phase, detail}
+    {mumetext::Pattern{QStringLiteral(re)}, CombatKindEnum::AFFECT, CombatPhaseEnum::phase, detail}
 #define AFTER_LINE(re, detail, then) \
-    {QRegularExpression{QStringLiteral(re)}, \
+    {mumetext::Pattern{QStringLiteral(re)}, \
      CombatKindEnum::AFFECT, \
      CombatPhaseEnum::DOWN, \
      detail, \
      nullptr, \
      then}
 #define CONDITION_LINE(re, detail) \
-    {QRegularExpression{QStringLiteral(re)}, \
+    {mumetext::Pattern{QStringLiteral(re)}, \
      CombatKindEnum::CONDITION, \
      CombatPhaseEnum::NONE, \
      detail}
 /// The player's own wound tended: an AFFECT with detail "wound", no phase, and the wound's new
 /// state as the effect (CharAffectsTracker picks the wound it is about).
 #define WOUND_LINE(re, effect) \
-    {QRegularExpression{QStringLiteral(re)}, \
+    {mumetext::Pattern{QStringLiteral(re)}, \
      CombatKindEnum::AFFECT, \
      CombatPhaseEnum::NONE, \
      "wound", \

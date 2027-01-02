@@ -99,6 +99,15 @@ The few MMapper helpers the readers use are copied into `mumetext/support` under
 each. `support/macros.h` defines MMapper's attribute macros (NODISCARD, ...) only where they are
 not defined yet.
 
+## Patterns
+
+Every regular expression is a file-level `mumetext::Pattern` (`mumetext/support/Pattern.h`), never a
+`QRegularExpression` and never built inside a function; the test `PatternOnly` fails the build's tests otherwise. A
+`Pattern` lists itself when it is constructed, and `mumetext::Pattern::prepareAll()` compiles and JIT-compiles all of
+them at once: mumecore calls it when `MumeCore` is constructed, a host without mumecore (MMapper) calls it at its own
+start. A pattern made from data at run time (a Log rule's `regex`) is `mumetext::Pattern::fromData(...)`, ready when
+it returns. Matching on a prepared `const` pattern is reentrant, so threads may share one.
+
 ## Changing a game line or a message
 
 One commit here, then a submodule bump in each MMapper branch. Format with clang-format 18:

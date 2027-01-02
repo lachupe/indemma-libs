@@ -4,11 +4,11 @@
 #include "CharAffects.h"
 
 #include "CombatLines.h"
+#include "support/Pattern.h"
 
 #include <algorithm>
 #include <utility>
 
-#include <QRegularExpression>
 
 namespace {
 
@@ -37,10 +37,10 @@ const QString g_woundName = QStringLiteral("wound");
 
 /// "a deep wound at the left foot (poorly bound)", "an extra-deep wound in the body"; the
 /// severity is any one word, so that a word not known still makes a wound.
-const QRegularExpression
+const mumetext::Pattern
     g_woundText{QStringLiteral(
                     R"(^an? ([\w-]+) wound (?:at|on|in) (?:the )?(.+?)(?: \(([^)]*)\))?$)"),
-                QRegularExpression::CaseInsensitiveOption};
+                mumetext::Pattern::CaseInsensitiveOption};
 
 /// How well a wound is bound: 0 unbound (clean, dirty, or not said), 1 bound without saying
 /// how well, 2 poorly bound, 3 bound up, 4 securely bound.

@@ -6,13 +6,12 @@
 #include "CombatLines.h"
 #include "ContainerLines.h"
 #include "LineText.h"
+#include "support/Pattern.h"
 #include "support/Text.h"
 
 #include <algorithm>
 #include <array>
 #include <utility>
-
-#include <QRegularExpression>
 
 namespace {
 
@@ -88,63 +87,62 @@ constexpr std::array PLACES{SlotName{"feet", "feet"},
                             SlotName{"across back", "across_back"}};
 
 // A group label trails a name in parentheses: "Stolb (S)", "the sage (buh)".
-const QRegularExpression g_label{QStringLiteral(R"(\s+\([^()]{1,8}\)$)")};
+const mumetext::Pattern g_label{QStringLiteral(R"(\s+\([^()]{1,8}\)$)")};
 
-const QRegularExpression g_equipment{QStringLiteral(R"(^<([^<>]+)>\s*(\S.*)$)")};
-const QRegularExpression g_condition{QStringLiteral(R"(\s*\(([^()]*)\)$)")};
-const QRegularExpression g_conditionWords{QStringLiteral(R"(^[a-z][a-z ,.-]*$)")};
+const mumetext::Pattern g_equipment{QStringLiteral(R"(^<([^<>]+)>\s*(\S.*)$)")};
+const mumetext::Pattern g_condition{QStringLiteral(R"(\s*\(([^()]*)\)$)")};
+const mumetext::Pattern g_conditionWords{QStringLiteral(R"(^[a-z][a-z ,.-]*$)")};
 
 // "Miltar of the Golden Wood is using:", "*Herby the Dwarf* is using:".
-const QRegularExpression g_using{QStringLiteral(R"(^([A-Z*].*) is using:$)")};
+const mumetext::Pattern g_using{QStringLiteral(R"(^([A-Z*].*) is using:$)")};
 // "backpack (used) :", "pouch (carried) :", "corpse (here) :", "the corpse of *an Elf* (here):",
 // "In your sable pouch (worn on belt):" and, for a keyring, "On your keyring with a set of lock
 // picks (worn on wrist):".
-const QRegularExpression g_container{QStringLiteral(
+const mumetext::Pattern g_container{QStringLiteral(
     R"(^(?:(?:In|On) your )?([a-z*][^()]*?) \((used|carried|in inventory|here|on ground|on the ground|held|wielded|worn(?: [^()]*)?)\) ?:$)")};
-const QRegularExpression g_isClosed{QStringLiteral(R"(^(?:The|An?) (.+) is closed\.$)")};
+const mumetext::Pattern g_isClosed{QStringLiteral(R"(^(?:The|An?) (.+) is closed\.$)")};
 
 // Replies of one line.
-const QRegularExpression g_wear{
+const mumetext::Pattern g_wear{
     QStringLiteral(R"(^You wear (.+?) (on|about|around|across|over) your (.+)\.$)")};
-const QRegularExpression g_fasten{
+const mumetext::Pattern g_fasten{
     QStringLiteral(R"(^You fasten (.+?) on your (.+?)(?:, (?:becoming|looking) .+)?\.$)")};
-const QRegularExpression g_coverArms{QStringLiteral(R"(^You cover your arms with (.+)\.$)")};
-const QRegularExpression g_putOverOrAround{QStringLiteral(
-    R"(^You put (?!.* into )(.+?) (?:over your (shoulder)|around your (neck))\.$)")};
-const QRegularExpression g_putOnYour{QStringLiteral(R"(^You put (.+?) (?:on|across) your (.+)\.$)")};
-const QRegularExpression g_putOn{QStringLiteral(R"(^You put (.+?) on (.+)\.$)")};
-const QRegularExpression g_putIn{QStringLiteral(R"(^You put (.+) in (.+)\.$)")};
-const QRegularExpression g_wield{QStringLiteral(
+const mumetext::Pattern g_coverArms{QStringLiteral(R"(^You cover your arms with (.+)\.$)")};
+const mumetext::Pattern g_putOverOrAround{
+    QStringLiteral(R"(^You put (?!.* into )(.+?) (?:over your (shoulder)|around your (neck))\.$)")};
+const mumetext::Pattern g_putOnYour{QStringLiteral(R"(^You put (.+?) (?:on|across) your (.+)\.$)")};
+const mumetext::Pattern g_putOn{QStringLiteral(R"(^You put (.+?) on (.+)\.$)")};
+const mumetext::Pattern g_putIn{QStringLiteral(R"(^You put (.+) in (.+)\.$)")};
+const mumetext::Pattern g_wield{QStringLiteral(
     R"(^You (?:awkwardly )?wield (.+?)(?: as (two-handed) weapon)?(?:, (?:looking|having|becoming|ready to) .+)?\.$)")};
-const QRegularExpression g_hold{QStringLiteral(R"(^You hold (?!on )(.+)\.$)")};
-const QRegularExpression g_grab{
-    QStringLiteral(R"(^You grab (?!the handle |the ladder )([^,]+)\.$)")};
-const QRegularExpression g_light{QStringLiteral(R"(^You light (.+)\.$)")};
-const QRegularExpression g_stopUsing{QStringLiteral(R"(^You stop using (.+)\.$)")};
-const QRegularExpression g_takeOff{QStringLiteral(R"(^You take (.+) off (?:the|your) (\S+)\.$)")};
-const QRegularExpression g_removeFrom{QStringLiteral(
+const mumetext::Pattern g_hold{QStringLiteral(R"(^You hold (?!on )(.+)\.$)")};
+const mumetext::Pattern g_grab{QStringLiteral(R"(^You grab (?!the handle |the ladder )([^,]+)\.$)")};
+const mumetext::Pattern g_light{QStringLiteral(R"(^You light (.+)\.$)")};
+const mumetext::Pattern g_stopUsing{QStringLiteral(R"(^You stop using (.+)\.$)")};
+const mumetext::Pattern g_takeOff{QStringLiteral(R"(^You take (.+) off (?:the|your) (\S+)\.$)")};
+const mumetext::Pattern g_removeFrom{QStringLiteral(
     R"(^You remove (.+?) from (your keyring|.+?)(?: and put into your inventory)?\.$)")};
-const QRegularExpression g_remove{QStringLiteral(R"(^You remove (.+)\.$)")};
-const QRegularExpression g_drawn{QStringLiteral(R"(^You (?:[a-z]+ly )?(?:draw|wield) .+)")};
-const QRegularExpression g_getFrom{QStringLiteral(R"(^You get (?!a shock )(.+) from (.+)\.$)")};
-const QRegularExpression g_get{QStringLiteral(R"(^You get (?!a shock )(.+)\.$)")};
-const QRegularExpression g_drop{QStringLiteral(R"(^You drop (.+)\.$)")};
-const QRegularExpression g_give{QStringLiteral(R"(^You give (.+?) to (.+)\.$)")};
-const QRegularExpression g_receive{QStringLiteral(R"(^([A-Z*][^'"]*?) gives you (.+)\.$)")};
+const mumetext::Pattern g_remove{QStringLiteral(R"(^You remove (.+)\.$)")};
+const mumetext::Pattern g_drawn{QStringLiteral(R"(^You (?:[a-z]+ly )?(?:draw|wield) .+)")};
+const mumetext::Pattern g_getFrom{QStringLiteral(R"(^You get (?!a shock )(.+) from (.+)\.$)")};
+const mumetext::Pattern g_get{QStringLiteral(R"(^You get (?!a shock )(.+)\.$)")};
+const mumetext::Pattern g_drop{QStringLiteral(R"(^You drop (.+)\.$)")};
+const mumetext::Pattern g_give{QStringLiteral(R"(^You give (.+?) to (.+)\.$)")};
+const mumetext::Pattern g_receive{QStringLiteral(R"(^([A-Z*][^'"]*?) gives you (.+)\.$)")};
 
-const QRegularExpression g_slotTaken{
+const mumetext::Pattern g_slotTaken{
     QStringLiteral(R"(^You are already wearing something (on|about|around) your (.+)\.$)")};
-const QRegularExpression g_tooMany{
+const mumetext::Pattern g_tooMany{
     QStringLiteral(R"(^You can't get (.+), you are carrying too many items already\.$)")};
-const QRegularExpression g_tooHeavy{
+const mumetext::Pattern g_tooHeavy{
     QStringLiteral(R"(^You can't get (.+), (?:it's|it is|they're|they are) too heavy\.$)")};
-const QRegularExpression g_cursed{
+const mumetext::Pattern g_cursed{
     QStringLiteral(R"(^You can't remove (.+)\. It appears to be cursed\.$)")};
-const QRegularExpression g_wontFit{QStringLiteral(R"(^(.+) won't fit in (.+)\.$)")};
-const QRegularExpression g_cantPut{QStringLiteral(R"(^You can't put (.+) in (.+)\.$)")};
-const QRegularExpression g_cant{QStringLiteral(R"(^You can't (?:wear|wield|hold|take) (.+)\.$)")};
-const QRegularExpression g_dontHave{QStringLiteral(R"(^You don't have (?!the proper key)(.+)\.$)")};
-const QRegularExpression g_notWearing{
+const mumetext::Pattern g_wontFit{QStringLiteral(R"(^(.+) won't fit in (.+)\.$)")};
+const mumetext::Pattern g_cantPut{QStringLiteral(R"(^You can't put (.+) in (.+)\.$)")};
+const mumetext::Pattern g_cant{QStringLiteral(R"(^You can't (?:wear|wield|hold|take) (.+)\.$)")};
+const mumetext::Pattern g_dontHave{QStringLiteral(R"(^You don't have (?!the proper key)(.+)\.$)")};
+const mumetext::Pattern g_notWearing{
     QStringLiteral(R"(^You (?:aren't|are not) wearing (?:any )?(.+)\.$)")};
 
 NODISCARD QString withoutLabel(QString name)
@@ -239,12 +237,13 @@ NODISCARD QString headerKeyword(const QString &name)
     return QString{};
 }
 
+const mumetext::Pattern g_separators{QStringLiteral(R"([\s-]+)")};
+
 /// Whether a look's word names a container by any word of its header, as MUME takes any of an
 /// object's keywords: `examine equipment.sable` is answered "In your sable pouch (worn on belt):".
 NODISCARD bool namesAnyWord(const QString &word, const QString &name)
 {
-    static const QRegularExpression separators{QStringLiteral(R"([\s-]+)")};
-    for (const QString &part : name.toLower().split(separators, Qt::SkipEmptyParts)) {
+    for (const QString &part : name.toLower().split(g_separators, Qt::SkipEmptyParts)) {
         if (part.size() >= 3 && namesContainer(word, part)) {
             return true;
         }
@@ -745,6 +744,9 @@ std::optional<bool> itemEventReply(const QString &action, const ItemEvent &event
     return std::nullopt;
 }
 
+const mumetext::Pattern g_refusal{QStringLiteral(
+    R"(^(?:It is closed\.|It seems to be locked\.|It's locked\.|You (?:don't|do not) see .+ here\.|You can't find .+\.|No[- ]one by that name here\.?|(?:Get|Put|Wear|Remove|Drop|Give|Open|Close) what\?|You don't have the proper key\.)$)")};
+
 std::optional<bool> itemLineReply(const QString &action, const QString &text)
 {
     const bool consumed = (action == QStringLiteral("eat")
@@ -766,9 +768,7 @@ std::optional<bool> itemLineReply(const QString &action, const QString &text)
                 || text == QStringLiteral("But it's already closed!")))) {
         return true;
     }
-    static const QRegularExpression refusal{QStringLiteral(
-        R"(^(?:It is closed\.|It seems to be locked\.|It's locked\.|You (?:don't|do not) see .+ here\.|You can't find .+\.|No[- ]one by that name here\.?|(?:Get|Put|Wear|Remove|Drop|Give|Open|Close) what\?|You don't have the proper key\.)$)")};
-    if (refusal.match(text).hasMatch() && action != QStringLiteral("look")
+    if (g_refusal.match(text).hasMatch() && action != QStringLiteral("look")
         && action != QStringLiteral("examine")) {
         return false;
     }

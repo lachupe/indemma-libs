@@ -4,11 +4,11 @@
 #include "LineTags.h"
 
 #include "LineText.h"
+#include "support/Pattern.h"
 
 #include <array>
 #include <utility>
 
-#include <QRegularExpression>
 
 namespace {
 
@@ -44,13 +44,14 @@ NODISCARD QString firstEntity(const XmlElement &element)
     return QString{};
 }
 
+const mumetext::Pattern g_speaker{QStringLiteral(
+    R"(^(.+?) (?:tells|narrates|says|yells|shouts|sings|prays|asks|exclaims|whispers)\b)")};
+
 /// The speaker of a line of communication MUME did not tag inside: the words before the verb.
 NODISCARD QString speakerOf(const QString &text)
 {
-    static const QRegularExpression speaker{QStringLiteral(
-        R"(^(.+?) (?:tells|narrates|says|yells|shouts|sings|prays|asks|exclaims|whispers)\b)")};
     const QString trimmed = text.trimmed();
-    if (const auto m = speaker.match(trimmed); m.hasMatch()) {
+    if (const auto m = g_speaker.match(trimmed); m.hasMatch()) {
         return m.captured(1);
     }
     return QString{};

@@ -29,3 +29,6 @@ mumetext_test(TestTradeLines TradeReaders.h)
 mumetext_test(TestWeatherLines)
 mumetext_test(TestWhoisLines)
 mumetext_test(TestXmlElements)
+
+add_test(NAME PatternOnly
+    COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}/../.. -P ${CMAKE_CURRENT_SOURCE_DIR}/PatternOnly.cmake)

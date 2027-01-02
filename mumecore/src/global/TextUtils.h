@@ -4,6 +4,7 @@
 // Author: Nils Schimmelmann <nschimme@gmail.com> (Jahara)
 
 #include "macros.h"
+#include "mumetext/support/Pattern.h"
 #include "utils.h"
 
 #include <cctype>
@@ -88,7 +89,7 @@ NODISCARD extern std::string_view toStdStringViewLatin1(const QByteArray &arr);
 NODISCARD extern std::string_view toStdStringViewRaw(const QByteArray &arr);
 NODISCARD extern std::string_view toStdStringViewUtf8(const QByteArray &arr);
 
-void foreach_regex(const QRegularExpression &regex,
+void foreach_regex(const mumetext::Pattern &regex,
                    const QStringView text,
                    const std::function<void(const QStringView match)> &callback_match,
                    const std::function<void(const QStringView between)> &callback_between);

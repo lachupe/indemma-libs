@@ -40,6 +40,7 @@ private Q_SLOTS:
     static void badRulesAreReportedTest();
     static void shippedFileTest();
     static void givenRecognitionTest();
+    static void ruleAddedLaterMatchesTheNextLineTest();
     static void wantedPartsTest();
     static void kindIdSyntaxTest();
     static void xmlRangesTest();

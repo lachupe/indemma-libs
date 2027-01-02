@@ -4,10 +4,10 @@
 #include "CharConsider.h"
 
 #include "LineText.h"
+#include "support/Pattern.h"
 
 #include <utility>
 
-#include <QRegularExpression>
 
 namespace {
 
@@ -41,9 +41,9 @@ const ConsiderRow g_rows[] = {
 
 // "<name> is at a slightly higher level than you.", "... at the same level as you."; the logs show
 // "slightly higher", "slightly lower" and (live) "significantly higher".
-const QRegularExpression g_level{QStringLiteral(
+const mumetext::Pattern g_level{QStringLiteral(
     R"(^(\S.*?) is at (?:an? |the )?([a-z][a-z ]*?) level (?:than|as) you\.(?:\s+(.*))?$)")};
-const QRegularExpression g_sentenceEnd{QStringLiteral(R"([.!?]$)")};
+const mumetext::Pattern g_sentenceEnd{QStringLiteral(R"([.!?]$)")};
 
 // The most lines a verdict is gathered over before the reply is taken for something else.
 constexpr int MAX_CONSIDER_LINES = 6;
@@ -74,9 +74,8 @@ QString levelCode(const QString &comparison)
     return code;
 }
 
-const QRegularExpression g_command{QStringLiteral(
-                                       R"(^\s*con(?:s|si|sid|side|sider)?\s+(\S.*?)\s*$)"),
-                                   QRegularExpression::CaseInsensitiveOption};
+const mumetext::Pattern g_command{QStringLiteral(R"(^\s*con(?:s|si|sid|side|sider)?\s+(\S.*?)\s*$)"),
+                                  mumetext::Pattern::CaseInsensitiveOption};
 
 } // namespace
 

@@ -5,6 +5,7 @@
 #include "global/macros.h"
 #include "mumeproto/WildcardPattern.h"
 #include "mumetext/LineTags.h"
+#include "mumetext/support/Pattern.h"
 
 #include <cstdint>
 #include <functional>
@@ -14,7 +15,6 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
-#include <QRegularExpression>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -93,7 +93,7 @@ struct NODISCARD LogRule final
     QJsonObject json;
 
     // Compiled.
-    QRegularExpression pattern;
+    mumetext::Pattern pattern;
     bool hasPattern = false;
     uint64_t tagMask = 0;
     uint64_t notTagMask = 0;

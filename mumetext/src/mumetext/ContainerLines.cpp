@@ -4,6 +4,7 @@
 #include "ContainerLines.h"
 
 #include "LineText.h"
+#include "support/Pattern.h"
 
 #include <algorithm>
 #include <array>
@@ -11,7 +12,6 @@
 #include <set>
 #include <utility>
 
-#include <QRegularExpression>
 
 namespace {
 
@@ -70,22 +70,22 @@ constexpr std::array<const char *, 19> NUMBERS{"two",
 // player wears and "pouch (carried) :" one they carry; "In your sable pouch (worn on belt):" and
 // "On your keyring with a set of lock picks (worn on wrist):" are the long forms. The word is the
 // container's first keyword, not the one typed: "exami chest" is answered "stonechest (here) :".
-const QRegularExpression g_header{QStringLiteral(
+const mumetext::Pattern g_header{QStringLiteral(
     R"(^(?:(?:In|On) your )?([^()]+?) \((here|used|carried|worn(?: [^()]*)?)\) ?:$)")};
-const QRegularExpression g_contains{QStringLiteral(R"(^.+ contains nothing\.$)")};
-const QRegularExpression g_isClosed{QStringLiteral(R"(^(?:The|An?) (.+) is closed\.$)")};
-const QRegularExpression g_nothingIn{QStringLiteral(R"(^You can't find anything in the .+\.$)")};
-const QRegularExpression g_get{QStringLiteral(R"(^You get (.+) from (.+)\.$)")};
-const QRegularExpression g_put{QStringLiteral(R"(^You put (.+) in (.+)\.$)")};
-const QRegularExpression g_coins{QStringLiteral(R"(^There (?:was|were) (.+)\.$)")};
-const QRegularExpression g_coinPart{QStringLiteral(R"(^(\d+) (.+)$)")};
-const QRegularExpression g_keyBroke{QStringLiteral(
+const mumetext::Pattern g_contains{QStringLiteral(R"(^.+ contains nothing\.$)")};
+const mumetext::Pattern g_isClosed{QStringLiteral(R"(^(?:The|An?) (.+) is closed\.$)")};
+const mumetext::Pattern g_nothingIn{QStringLiteral(R"(^You can't find anything in the .+\.$)")};
+const mumetext::Pattern g_get{QStringLiteral(R"(^You get (.+) from (.+)\.$)")};
+const mumetext::Pattern g_put{QStringLiteral(R"(^You put (.+) in (.+)\.$)")};
+const mumetext::Pattern g_coins{QStringLiteral(R"(^There (?:was|were) (.+)\.$)")};
+const mumetext::Pattern g_coinPart{QStringLiteral(R"(^(\d+) (.+)$)")};
+const mumetext::Pattern g_keyBroke{QStringLiteral(
     R"(^As you unlock the .+?(?:there is a sharp crack, and you are left holding only the handle of the key|the key crumbles in your hands)\.$)")};
-const QRegularExpression g_picking{QStringLiteral(
+const mumetext::Pattern g_picking{QStringLiteral(
     R"(^(?:Using your lockpicks, you try|You begin to try) to (?:pick|enable) the lock\.\.\.$)")};
-const QRegularExpression g_notFound{QStringLiteral(
+const mumetext::Pattern g_notFound{QStringLiteral(
     R"(^(?:You don't see (?:any|an?) \S+(?: (?:here|there|to get things from))?|You can't find an? \S+|You do not see that here)\.$)")};
-const QRegularExpression g_condition{QStringLiteral(R"(\s*\([^()]*\)$)")};
+const mumetext::Pattern g_condition{QStringLiteral(R"(\s*\([^()]*\)$)")};
 
 NODISCARD bool isDirection(const QString &word)
 {

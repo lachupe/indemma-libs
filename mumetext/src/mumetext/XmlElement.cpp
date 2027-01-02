@@ -4,13 +4,12 @@
 #include "XmlElement.h"
 
 #include "LineText.h"
+#include "support/Pattern.h"
 #include "support/Text.h"
 
 #include <functional>
 #include <optional>
 #include <sstream>
-
-#include <QRegularExpression>
 
 namespace {
 
@@ -188,20 +187,20 @@ namespace {
 // "*Stolb the Orc* [stolb]". The same pattern as CombatLines.cpp's g_label, less the possessive
 // "s" that only a blow's line can carry; not shared, because every target that compiles this file
 // would then have to compile the combat parser as well.
-const QRegularExpression g_groupLabel{QStringLiteral(R"(\s+(?:\([^()]{1,8}\)|\[[^\[\]]{1,12}\])$)")};
+const mumetext::Pattern g_groupLabel{QStringLiteral(R"(\s+(?:\([^()]{1,8}\)|\[[^\[\]]{1,12}\])$)")};
 
 // The one who is coming or going: everything before the verb. "X leaves north.", "X leaves east
 // riding a hungry warg.", "X leaves with a sigh.", "X has arrived from the south.", and any other
 // verb that is followed by the way itself, "A trout swims east.". The name is matched as short
 // as it can be, so the rider is taken, not the mount.
 // The verb is group "v": "leaves", "has arrived", "arrives", or the other verb ("swims").
-const QRegularExpression g_moverLine{QStringLiteral(
+const mumetext::Pattern g_moverLine{QStringLiteral(
     R"(^(?<n>.+?) (?<v>leaves|has arrived|arrives|[a-z]+s(?= (?:north|south|east|west|up|down)\b)))")};
 
 // The verbs a plain line (no markup) is taken for a departure by besides "leaves", followed by the
 // way: how beasts go. Indemma's list, from its transcript reader of 2026-10 (RoomOccupantsHints,
 // LEAVING_VERBS); a marked-up line takes any verb (g_moverLine).
-const QRegularExpression g_plainGoes{QStringLiteral(
+const mumetext::Pattern g_plainGoes{QStringLiteral(
     R"(^\S.*? (?:flies|swims|rides|wades|climbs|crawls|slithers|flutters|scurries|hops) (?:north|south|east|west|up|down)(?:[ ,].*)?\.$)")};
 
 /// The longest a name read out of a line may be. A longer one is a line this does not know, not
@@ -268,12 +267,14 @@ QString readMoverName(const XmlElement &element)
     return name;
 }
 
+const mumetext::Pattern g_leaves{
+    QStringLiteral(R"(^\S.*? leaves (?:north|south|east|west|up|down)(?:[ ,].*)?\.$)")};
+
+const mumetext::Pattern g_arrives{QStringLiteral(
+    R"(^\S.*? (?:has arrived|arrives) from (?:the (?:north|south|east|west)|above|below)(?:[ ,].*)?\.$)")};
+
 std::optional<XmlElement> plainMovementElement(const QString &line)
 {
-    static const QRegularExpression leaves{
-        QStringLiteral(R"(^\S.*? leaves (?:north|south|east|west|up|down)(?:[ ,].*)?\.$)")};
-    static const QRegularExpression arrives{QStringLiteral(
-        R"(^\S.*? (?:has arrived|arrives) from (?:the (?:north|south|east|west)|above|below)(?:[ ,].*)?\.$)")};
     const QString text = line.trimmed();
     if (text.isEmpty() || text.size() > 120) {
         return std::nullopt;
@@ -283,9 +284,9 @@ std::optional<XmlElement> plainMovementElement(const QString &line)
         return std::nullopt;
     }
     XmlElement element;
-    if (leaves.match(text).hasMatch() || g_plainGoes.match(text).hasMatch()) {
+    if (g_leaves.match(text).hasMatch() || g_plainGoes.match(text).hasMatch()) {
         element.tag = XmlTagEnum::MOVE_OUT;
-    } else if (arrives.match(text).hasMatch()) {
+    } else if (g_arrives.match(text).hasMatch()) {
         element.tag = XmlTagEnum::MOVE_IN;
     } else {
         return std::nullopt;

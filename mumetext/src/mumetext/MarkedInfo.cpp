@@ -1,10 +1,11 @@
 #include "MarkedInfo.h"
 
+#include "support/Pattern.h"
+
 #include <algorithm>
 #include <array>
 
 #include <QRandomGenerator>
-#include <QRegularExpression>
 
 namespace {
 struct Field final
@@ -64,10 +65,11 @@ QString marked_info::tokenOf(const QString &command)
     return command == format(token) ? token : QString{};
 }
 
+const mumetext::Pattern g_start{QStringLiteral(R"(^(I[0-9a-f]{10}|B[0-9a-f]{16})\[)")};
+
 QString marked_info::leadingToken(const QString &line)
 {
-    static const QRegularExpression start{QStringLiteral(R"(^(I[0-9a-f]{10}|B[0-9a-f]{16})\[)")};
-    return start.match(line.trimmed()).captured(1);
+    return g_start.match(line.trimmed()).captured(1);
 }
 
 bool marked_info::matchesBoundary(const QString &command, const QString &answer)
@@ -83,6 +85,8 @@ bool marked_info::matchesBoundary(const QString &command, const QString &answer)
            && std::all_of(value.cbegin(), value.cend(), [](QChar c) { return c.isDigit(); });
 }
 
+const mumetext::Pattern g_numbers{QStringLiteral(R"(^[0-9x?, |-]*$)")};
+
 bool marked_info::foreign(const QString &token, const QString &answer, const QString &plain)
 {
     QString line = plain.trimmed();
@@ -94,8 +98,7 @@ bool marked_info::foreign(const QString &token, const QString &answer, const QSt
     if (line.endsWith(QLatin1Char(']') + token)) {
         line.chop(token.size() + 1);
     }
-    static const QRegularExpression numbers{QStringLiteral(R"(^[0-9x?, |-]*$)")};
-    return !numbers.match(line).hasMatch();
+    return !g_numbers.match(line).hasMatch();
 }
 
 bool marked_info::append(const QString &token, QString &answer, const QString &plain)
@@ -131,6 +134,12 @@ bool marked_info::append(const QString &token, QString &answer, const QString &p
     return closing;
 }
 
+const mumetext::Pattern g_citizen{QStringLiteral(R"(^[\p{L}][\p{L} ,'-]*$)")};
+
+const mumetext::Pattern g_fame{QStringLiteral(R"(^[\p{L}][\p{L} '-]*(?<! )(?: \(-?\d[\d,]*\))?$)")};
+
+const mumetext::Pattern g_hours{QStringLiteral(R"(^(?:\d{1,3}(?:,\d{3})+|\d+)$)")};
+
 QJsonObject marked_info::parse(const QString &token, const QString &answer)
 {
     const QString start = token + QLatin1Char('[');
@@ -152,17 +161,13 @@ QJsonObject marked_info::parse(const QString &token, const QString &answer)
         }
         const QString key = QString::fromLatin1(field.name);
         if (field.code == 'c' || field.code == 'K') {
-            static const QRegularExpression citizen{QStringLiteral(R"(^[\p{L}][\p{L} ,'-]*$)")};
-            static const QRegularExpression fame{
-                QStringLiteral(R"(^[\p{L}][\p{L} '-]*(?<! )(?: \(-?\d[\d,]*\))?$)")};
-            if ((field.code == 'c' ? citizen : fame).match(value).hasMatch()) {
+            if ((field.code == 'c' ? g_citizen : g_fame).match(value).hasMatch()) {
                 obj.insert(key, value);
             }
             continue;
         }
         if (field.code == 'P') {
-            static const QRegularExpression hours{QStringLiteral(R"(^(?:\d{1,3}(?:,\d{3})+|\d+)$)")};
-            if (!hours.match(value).hasMatch()) {
+            if (!g_hours.match(value).hasMatch()) {
                 continue;
             }
             value.remove(QLatin1Char(','));

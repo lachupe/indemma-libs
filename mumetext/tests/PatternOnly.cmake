@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+file(GLOB_RECURSE SOURCES
+    ${ROOT}/mumetext/src/*.cpp ${ROOT}/mumetext/src/*.h ${ROOT}/mumetext/src/*.inc
+    ${ROOT}/mumeproto/src/*.cpp ${ROOT}/mumeproto/src/*.h
+    ${ROOT}/mumecore/src/*.cpp ${ROOT}/mumecore/src/*.h)
+set(BAD "")
+foreach(SOURCE ${SOURCES})
+    if(SOURCE MATCHES "/mumetext/support/Pattern\\.(h|cpp)$")
+        continue()
+    endif()
+    file(STRINGS ${SOURCE} RAW REGEX "QRegularExpression([^MA-Za-z]|$)|std::regex|QRegExp")
+    file(STRINGS ${SOURCE} LOCAL REGEX "^[ \t]+(static )?(const )?(mumetext::)?Pattern[ \t]+[A-Za-z_0-9]+[ \t]*[{(=]")
+    foreach(LINE ${RAW})
+        if(NOT LINE MATCHES "^[ \t]*//")
+            string(APPEND BAD "${SOURCE}: not a mumetext::Pattern: ${LINE}\n")
+        endif()
+    endforeach()
+    foreach(LINE ${LOCAL})
+        if(NOT LINE MATCHES "Pattern::fromData")
+            string(APPEND BAD "${SOURCE}: a pattern built inside a function: ${LINE}\n")
+        endif()
+    endforeach()
+endforeach()
+if(BAD)
+    message(FATAL_ERROR "Patterns are file-level mumetext::Pattern objects (support/Pattern.h):\n${BAD}")
+endif()

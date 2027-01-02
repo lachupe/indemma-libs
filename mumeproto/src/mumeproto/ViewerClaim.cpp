@@ -4,8 +4,7 @@
 #include "mumeproto/ViewerClaim.h"
 
 #include "mumeproto/FrontendSubscriptions.h"
-
-#include <QRegularExpression>
+#include "mumetext/support/Pattern.h"
 
 bool claimsViewer(const FrontendSubscriptions &subscriptions, const bool driving)
 {
@@ -28,11 +27,12 @@ void ViewerClaim::sentExternal()
     set(QStringLiteral("external"));
 }
 
+const mumetext::Pattern g_viewerSetting{QStringLiteral(R"(^\s*cha\w*\s+vie\w*\s+(\w+))"),
+                                        mumetext::Pattern::CaseInsensitiveOption};
+
 void ViewerClaim::notePlayerLine(const QString &line)
 {
-    static const QRegularExpression re{QStringLiteral(R"(^\s*cha\w*\s+vie\w*\s+(\w+))"),
-                                       QRegularExpression::CaseInsensitiveOption};
-    const auto match = re.match(line);
+    const auto match = g_viewerSetting.match(line);
     if (!match.hasMatch()) {
         return;
     }

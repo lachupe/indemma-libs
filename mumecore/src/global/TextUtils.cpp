@@ -7,6 +7,7 @@
 #include "Charset.h"
 #include "Consts.h"
 #include "RAII.h"
+#include "mumetext/support/Pattern.h"
 #include "tests.h"
 
 #include <clocale>
@@ -14,7 +15,6 @@
 #include <iostream>
 #include <sstream>
 
-#include <QRegularExpression>
 #include <QString>
 
 namespace { // anonymous
@@ -74,10 +74,11 @@ std::string_view take_suffix(std::string_view &sv, const size_t length)
 } // namespace text_utils
 
 namespace mmqt {
+const mumetext::Pattern g_trailingWhitespaceRegex(R"([[:space:]]+$)");
+
 int findTrailingWhitespace(const QStringView line)
 {
-    static const QRegularExpression trailingWhitespaceRegex(R"([[:space:]]+$)");
-    auto m = trailingWhitespaceRegex.match(line);
+    auto m = g_trailingWhitespaceRegex.match(line);
     if (!m.hasMatch()) {
         return -1;
     }
@@ -157,7 +158,7 @@ std::string_view toStdStringViewUtf8(const QByteArray &arr)
     return toStdStringViewRaw(arr);
 }
 
-void foreach_regex(const QRegularExpression &regex,
+void foreach_regex(const mumetext::Pattern &regex,
                    const QStringView text,
                    const std::function<void(const QStringView match)> &callback_match,
                    const std::function<void(const QStringView between)> &callback_between)

@@ -4,12 +4,12 @@
 #include "CharFollowers.h"
 
 #include "LineText.h"
+#include "support/Pattern.h"
 
 #include <algorithm>
 #include <tuple>
 #include <utility>
 
-#include <QRegularExpression>
 
 namespace {
 
@@ -24,13 +24,13 @@ constexpr int PLAYERS_TO_KEEP = 32;
 
 // The label that trails a name: "a mother eagle (one)", "Kazadoe (K)", and one MUME port's
 // "*Stolb the Orc* [stolb]". As g_label in CombatLines, but kept.
-const QRegularExpression g_label{
+const mumetext::Pattern g_label{
     QStringLiteral(R"(^(?<n>.*?)\s+(?:\((?<l>[^()]{1,12})\)|\[(?<s>[^\[\]]{1,12})\])$)")};
 
 // A capital article at the start of a sentence: "A mother eagle starts following you." names
 // the "a mother eagle" of "You failed to control a mother eagle (one).".
-const QRegularExpression g_capitalArticle{QStringLiteral(R"(^(?:A|An|The) )")};
-const QRegularExpression g_article{QStringLiteral(R"(^(?:a|an|the) (?=\S))")};
+const mumetext::Pattern g_capitalArticle{QStringLiteral(R"(^(?:A|An|The) )")};
+const mumetext::Pattern g_article{QStringLiteral(R"(^(?:a|an|the) (?=\S))")};
 
 // All places below are under <powwow>; "logs/archives/" is left off the logs'
 // names. The counts are of logs/archives/*.txt.
@@ -49,30 +49,30 @@ const QRegularExpression g_article{QStringLiteral(R"(^(?:a|an|the) (?=\S))")};
 // and somebody else's (pow/tmp/ride.pow:12,14):
 //   An enslaved shadow now follows Farseer (F).      log-2006.02.09-19.48.52.txt:131913
 //   A hungry warg now follows Stolb.                 log-2005.08.31-14.00.43.txt:12898
-const QRegularExpression g_follows{
+const mumetext::Pattern g_follows{
     QStringLiteral(R"(^(?<w>.+?) (?:starts following|now follows) (?<l>.+?)\.$)")};
 // The bond ended (pow/tmp/ride.pow:13 for somebody else's):
 //   A wild dog stops following you.                  log-2005.11.07-15.57.10.txt:102024
 //   A trained horse (my) stops following you.        log-2005.11.07-15.57.10.txt:3259 (before
 //                                                    "You pick up ... reins" :3260)
 //   An enslaved shadow (one) stops following Farseer (F).  log-2006.02.06-18.58.18.txt:90615
-const QRegularExpression g_stops{QStringLiteral(R"(^(?<w>.+?) stops following (?<l>.+?)\.$)")};
+const mumetext::Pattern g_stops{QStringLiteral(R"(^(?<w>.+?) stops following (?<l>.+?)\.$)")};
 // The player hit its own follower; "X stops following you." comes next:
 //   A wild dog hates your guts!                      log-2005.11.07-15.57.10.txt:102023
 //   A large hawk hates your guts!                    log-2006.02.03-00.39.44.txt:20266
-const QRegularExpression g_hates{QStringLiteral(R"(^(?<w>.+?) hates your guts!$)")};
+const mumetext::Pattern g_hates{QStringLiteral(R"(^(?<w>.+?) hates your guts!$)")};
 // Left behind (pow/elestir.pow:55, pow/tmp/follow.pow:20). The label is never shown:
 //   ACK! A pack horse didn't follow you, you lost him.   log-2005.08.31-14.00.43.txt:3223
 //   ACK! A mother eagle didn't follow you, you lost her. log-2005.11.08-15.42.24.txt:129227
 //   ACK! A raging bear didn't follow you, you lost it.   log-2006.01.04-22.01.05.txt:117999
 //   ACK! Someone didn't follow you, you lost him.        (15 lines; a player unseen)
-const QRegularExpression g_lost{
+const mumetext::Pattern g_lost{
     QStringLiteral(R"(^ACK! (?<w>.+?) didn't follow you, you lost (?:him|her|it|them)\.$)")};
 // An order refused, before the "Ok." for `order followers` and after it for `order one`:
 //   You failed to control a mother eagle (one).      log-2005.11.07-15.57.10.txt:38029
 //   You failed to control an orc prisoner (one).     log-2006.02.05-19.56.25.txt:170000
 //   You failed to control Harle the Hobbit.          log-2006.01.04-22.01.05.txt:11825
-const QRegularExpression g_failed{QStringLiteral(R"(^You failed to control (?<w>.+?)\.$)")};
+const mumetext::Pattern g_failed{QStringLiteral(R"(^You failed to control (?<w>.+?)\.$)")};
 // The other answers to `order`:
 //   You have no loyal subjects here.                 log-2005.11.07-05.28.32.txt:16600
 //   Order who to do what?                            log-2005.11.03-21.45.23.txt:2566 (after a
@@ -86,22 +86,22 @@ const QRegularExpression g_failed{QStringLiteral(R"(^You failed to control (?<w>
 //                                                    :37033 (after `label eagle one`)
 //
 //   A mother eagle (one) is now a group member.      log-2005.11.07-15.57.10.txt:37082
-const QRegularExpression g_grouped{QStringLiteral(R"(^(?<w>.+?) is now a group member\.$)")};
+const mumetext::Pattern g_grouped{QStringLiteral(R"(^(?<w>.+?) is now a group member\.$)")};
 // Deaths; the first two wordings are CombatLines' g_death:
 //   A mother eagle (one) is dead! R.I.P.             log-2005.11.07-15.57.10.txt:43808
 //   A pack horse (my) is dead! R.I.P.                log-2005.09.07-02.50.20.txt:2503
 //   An enslaved shadow (one) disappears into nothing.  log-2006.02.09-19.48.52.txt:132543
-const QRegularExpression g_died{QStringLiteral(
+const mumetext::Pattern g_died{QStringLiteral(
     R"(^(?<w>.+?) (?:is dead! R\.I\.P\.|has drawn (?:his|her|its) last breath! R\.I\.P\.|disappears into nothing\.)$)")};
 // Coming along, which is all a follower that was left behind says when it follows again
 // (log-2006.01.04-22.01.05.txt:117999 lost, :118004 seen, :118012 arrived):
 //   A mother eagle (one) has arrived from the north. log-2005.11.07-15.57.10.txt:37049
 //   A mother eagle has arrived from above.           log-2005.11.07-15.57.10.txt:37029
 //   A pony (my) has suddenly arrived.                log-2005.08.31-14.00.43.txt:1980
-const QRegularExpression g_arrived{QStringLiteral(
+const mumetext::Pattern g_arrived{QStringLiteral(
     R"(^(?<w>.+?) has (?:arrived from (?:the )?(?:north|east|south|west|above|below)|suddenly arrived)\.$)")};
 //   An enslaved shadow (one) leaves north.           log-2006.02.06-18.58.18.txt:88997
-const QRegularExpression g_went{
+const mumetext::Pattern g_went{
     QStringLiteral(R"(^(?<w>.+?) leaves (?:north|east|south|west|up|down)\.$)")};
 // In the room's list:
 //   A mother eagle (one) is standing here.           log-2005.11.07-15.57.10.txt:37167
@@ -110,19 +110,19 @@ const QRegularExpression g_went{
 //   A raging bear (one) is here, fighting Nagash the Dark.  log-2006.01.04-22.01.05.txt:115891
 //   An enslaved shadow (one), wielding a two-handed axe, is standing here.
 //                                                    log-2006.02.06-18.58.18.txt:105450
-const QRegularExpression g_seen{QStringLiteral(
+const mumetext::Pattern g_seen{QStringLiteral(
     R"(^(?<w>.+?)(?:, [^,]+,)? is (?:(?:standing|resting|sitting|sleeping) here|here, fighting .+?)\.$)")};
 // What is ridden is a mount:
 //   You pick up a trained horse (my)'s reins, and start riding him.  log-2005.11.07-15.57.10.txt:3260
 //   You pick up a hungry warg (my)'s reins, and start riding it.     (480 lines)
 //   You stop riding a trained horse (my).            log-2005.11.07-15.57.10.txt:3218
 //   You stop riding Gwaihir the Windlord.            log-2005.09.15-21.01.17.txt:100896
-const QRegularExpression g_riding{
+const mumetext::Pattern g_riding{
     QStringLiteral(R"(^You pick up (?<w>.+?)'s reins, and start riding (?:him|her|it)\.$)")};
-const QRegularExpression g_rode{QStringLiteral(R"(^You stop riding (?<w>.+?)\.$)")};
+const mumetext::Pattern g_rode{QStringLiteral(R"(^You stop riding (?<w>.+?)\.$)")};
 // The player's own death, as CombatLines' g_youDead has it. What becomes of the followers is
 // not in the logs; they are not where the character wakes.
-const QRegularExpression g_youDead{QStringLiteral(R"(^You are dead!\s+Sorry\.\.\.$)")};
+const mumetext::Pattern g_youDead{QStringLiteral(R"(^You are dead!\s+Sorry\.\.\.$)")};
 // Whom the player's character follows. MUME answers `follow` in sentences of its own: of the
 // 279 `fol X` and 85 `fol me` typed in the logs none is answered "Ok.".
 //   You now follow Grayelf.                          log-2005.09.02-23.20.17.txt:22833 (after
@@ -140,20 +140,20 @@ const QRegularExpression g_youDead{QStringLiteral(R"(^You are dead!\s+Sorry\.\.\
 //   Dytra disbands his group.                         2020-09-12_For-the-bored_Epictetus.txt:520
 //   Zet disbands her group.                           2014-11-16_Fights-at-SD_Saurum.txt:6479
 //   You leave the group.                              2014-09-30_A-lot-to-learn..._Akra.txt:7193
-const QRegularExpression g_groupJoined{
+const mumetext::Pattern g_groupJoined{
     QStringLiteral(R"(^You are now a member of (?<w>.+?)(?:'s|') group\.$)")};
-const QRegularExpression g_groupLeadToYou{
+const mumetext::Pattern g_groupLeadToYou{
     QStringLiteral(R"(^(?<w>.+?) transfers group leadership to you\.$)")};
-const QRegularExpression g_groupLeadGiven{
+const mumetext::Pattern g_groupLeadGiven{
     QStringLiteral(R"(^You transfer group leadership to (?<w>.+?)\.$)")};
-const QRegularExpression g_groupDisbanded{
+const mumetext::Pattern g_groupDisbanded{
     QStringLiteral(R"(^(?<w>.+?) disbands (?:his|her|its) group\.$)")};
-const QRegularExpression g_youFollow{QStringLiteral(R"(^You now follow (?<w>.+?)\.$)")};
+const mumetext::Pattern g_youFollow{QStringLiteral(R"(^You now follow (?<w>.+?)\.$)")};
 //   You stop following Zmej.                         log-2005.09.21-01.39.48.txt:29976 (after
 //                                                    `fol me`; 186 lines: 59 after a typed
 //                                                    follow, 74 after "X doesn't want you to
 //                                                    follow him.", 44 before "You now follow Y.")
-const QRegularExpression g_youStop{QStringLiteral(R"(^You stop following (?<w>.+?)\.$)")};
+const mumetext::Pattern g_youStop{QStringLiteral(R"(^You stop following (?<w>.+?)\.$)")};
 //   You will not follow anyone else now.             log-2005.11.03-21.45.23.txt:5425 (`fol me`
 //                                                    alone), log-2005.09.21-01.39.48.txt:29977
 //                                                    (after "You stop following Zmej."); 87 lines
@@ -163,13 +163,13 @@ const QRegularExpression g_youStop{QStringLiteral(R"(^You stop following (?<w>.+
 // follow the trail up to a hill." (log-2005.09.05-19.23.16.txt:72197) and "You follow a gentle
 // slope downward to some shallow water." (log-2005.12.21-19.59.01.txt:26485). No label is
 // ever shown here.
-const QRegularExpression g_youWentAfter{QStringLiteral(R"(^You follow (?<w>\p{Lu}[\p{L}'\-]+)\.$)")};
+const mumetext::Pattern g_youWentAfter{QStringLiteral(R"(^You follow (?<w>\p{Lu}[\p{L}'\-]+)\.$)")};
 // Sent away by the leader, "You stop following X." next, or refused at `follow` (the "!"):
 //   Zmej doesn't want you to follow him.             log-2005.09.05-19.23.16.txt:42094 (71 lines)
 //   Pimba doesn't want you to follow her.            log-2005.09.05-19.23.16.txt:67617 (3)
 //   An old man doesn't want you to follow him!       log-2006.02.03-00.39.44.txt:109205 (2)
 //   Sorry, but following in 'loops' is not allowed.  log-2005.09.05-19.23.16.txt:66214 (16)
-const QRegularExpression g_followDenied{
+const mumetext::Pattern g_followDenied{
     QStringLiteral(R"(^(?<w>.+?) doesn't want you to follow (?:him|her|it|them)[.!]$)")};
 // Whom the character protects. `protect X` turns it on and off (84 typed in the logs, none
 // answered "Ok."), a bare `protect` lists it, `protect self` ends it:
@@ -186,8 +186,8 @@ const QRegularExpression g_followDenied{
 // Several can be protected at once: Kazadoe :5534 and Sisalik :13895 of log-2005.11.17-
 // 17.17.33.txt, "i barelly will be able to protect both of you" :14930. No line says that
 // somebody protects the player.
-const QRegularExpression g_protects{QStringLiteral(R"(^You will now try to protect (?<w>.+?)\.$)")};
-const QRegularExpression g_unprotects{
+const mumetext::Pattern g_protects{QStringLiteral(R"(^You will now try to protect (?<w>.+?)\.$)")};
+const mumetext::Pattern g_unprotects{
     QStringLiteral(R"(^You will no longer try to protect (?<w>.+?)\.$)")};
 // Not read, being somebody else's orders: "Zmej issues the order 'bash'."
 // (log-2005.10.06-18.57.04.txt:88248), "Farseer (F) gives an enslaved shadow (one) an order."
@@ -197,15 +197,15 @@ const QRegularExpression g_unprotects{
 // `order one sleep` (log-2006.02.05-19.56.25.txt:169998), `order harle rest`
 // (log-2006.01.04-22.01.05.txt:11823), a bare `order followers`
 // (log-2005.11.03-21.45.23.txt:2565).
-const QRegularExpression
-    g_orderCommand{QStringLiteral(R"(^ord(?:e|er)?(?:\s+(?<who>\S+)(?:\s+(?<cmd>.+))?)?$)"),
-                   QRegularExpression::CaseInsensitiveOption};
+const mumetext::Pattern g_orderCommand{QStringLiteral(
+                                           R"(^ord(?:e|er)?(?:\s+(?<who>\S+)(?:\s+(?<cmd>.+))?)?$)"),
+                                       mumetext::Pattern::CaseInsensitiveOption};
 // `label eagle one` (log-2005.11.07-15.57.10.txt:37032), `label 2.trained my`, `lab` in
 // pow/tmp/cmd.pow:16. The one-word `label buh` (pow/binds.pow:3, 5068 in the logs) names
 // nobody a follower could be told by, and is left alone.
-const QRegularExpression
+const mumetext::Pattern
     g_labelCommand{QStringLiteral(R"(^lab(?:e|el)?\s+(?:(?<n>\d+)\.)?(?<who>\S+)\s+(?<label>\S+)$)"),
-                   QRegularExpression::CaseInsensitiveOption};
+                   mumetext::Pattern::CaseInsensitiveOption};
 
 /// The mounts MUME's stables sell and the logs show led, by name without the article:
 ///   a trained horse (my)   2759 "starts following you"  log-2005.09.05-19.23.16.txt:46811
@@ -279,8 +279,7 @@ NODISCARD bool ended(const CharFollower &follower)
 //   Tipp raises his hand.
 //   Zmej raises his hand.
 //   -Misfit the Mountain Troll- raises his hand.
-const QRegularExpression g_handRaised{
-    QStringLiteral(R"(^(?<w>.+?) raises (?:his|her|its) hand\.$)")};
+const mumetext::Pattern g_handRaised{QStringLiteral(R"(^(?<w>.+?) raises (?:his|her|its) hand\.$)")};
 } // namespace
 
 std::string_view to_string_view(const FollowerKindEnum kind)

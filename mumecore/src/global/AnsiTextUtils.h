@@ -7,6 +7,7 @@
 #include "Consts.h"
 #include "Flags.h"
 #include "macros.h"
+#include "mumetext/support/Pattern.h"
 #include "utils.h"
 
 #include <array>
@@ -14,8 +15,6 @@
 #include <ostream>
 #include <tuple>
 #include <variant>
-
-#include <QRegularExpression>
 
 // Not supported by MUME:
 // 6: fast blink
@@ -979,7 +978,7 @@ public:
 NODISCARD bool containsAnsi(QStringView str);
 NODISCARD bool containsAnsi(const QString &str);
 
-extern const QRegularExpression weakAnsiRegex;
+extern const mumetext::Pattern weakAnsiRegex;
 
 // Reports any potential ANSI sequence, including invalid sequences.
 // Use isAnsiColor(ref) to verify if the value reported is a color.

@@ -4,8 +4,7 @@
 #include "ExitLooks.h"
 
 #include "RoomDoors.h"
-
-#include <QRegularExpression>
+#include "support/Pattern.h"
 
 // The answers are MUME's own, from the powwow logs under <powwow>/logs/archives (2005
 // and 2006): 251 looks at a side. "You see nothing special there..." 82 times; a door's state
@@ -17,8 +16,8 @@
 
 namespace {
 
-const QRegularExpression g_doorState{QStringLiteral(R"(^The (.+) (?:is|are) (open|closed)\.$)")};
-const QRegularExpression g_broken{QStringLiteral(R"(^A broken (.+)\.$)")};
+const mumetext::Pattern g_doorState{QStringLiteral(R"(^The (.+) (?:is|are) (open|closed)\.$)")};
+const mumetext::Pattern g_broken{QStringLiteral(R"(^A broken (.+)\.$)")};
 
 NODISCARD QString wordOf(const QString &letter)
 {

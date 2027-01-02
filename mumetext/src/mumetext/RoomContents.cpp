@@ -4,6 +4,7 @@
 #include "RoomContents.h"
 
 #include "LineText.h"
+#include "support/Pattern.h"
 
 #include <array>
 #include <utility>
@@ -12,7 +13,6 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
-#include <QRegularExpression>
 
 namespace {
 
@@ -35,31 +35,32 @@ const QString CAMPFIRE_BURNING = QStringLiteral(
     "A small campfire burns here, its low flames giving off only a little light.");
 const QString CAMPFIRE_EMBERS = QStringLiteral(
     "A small campfire burns here, its embers barely giving off any light.");
-const QRegularExpression g_campfireMade{QStringLiteral(
+const mumetext::Pattern g_campfireMade{QStringLiteral(
     R"(^(?:You finish gathering the wood into a pile and set it|[^'\[]+? finishes gathering the wood into a pile and sets it) on fire\.$)")};
-const QRegularExpression g_campfireCovered{
+const mumetext::Pattern g_campfireCovered{
     QStringLiteral(R"(^(?:You cover|[^'\[]+? covers) a campfire\.$)")};
-const QRegularExpression g_campfireGone{QStringLiteral(
+const mumetext::Pattern g_campfireGone{QStringLiteral(
     R"(^(?:A campfire slowly decays into dust|The small campfire flickers and diminishes into ashes)\.$)")};
 
-NODISCARD const QRegularExpression &nounPattern()
+const mumetext::Pattern g_noun = [] {
+    QStringList words;
+    for (const char *const noun : NOUNS) {
+        words << QString::fromLatin1(noun);
+    }
+    return mumetext::Pattern{QStringLiteral("\\b(%1)\\b").arg(words.join(QLatin1Char('|'))),
+                             mumetext::Pattern::CaseInsensitiveOption};
+}();
+
+NODISCARD const mumetext::Pattern &nounPattern()
 {
-    static const QRegularExpression pattern = [] {
-        QStringList words;
-        for (const char *const noun : NOUNS) {
-            words << QString::fromLatin1(noun);
-        }
-        return QRegularExpression{QStringLiteral("\\b(%1)\\b").arg(words.join(QLatin1Char('|'))),
-                                  QRegularExpression::CaseInsensitiveOption};
-    }();
-    return pattern;
+    return g_noun;
 }
 
 // MUME folds identical objects into one line on some settings. Neither form is in the logs we
 // have, so both usual spellings are accepted: "[ 3] A torch lies here." and "A torch lies
 // here. [3]".
-const QRegularExpression g_countBefore{QStringLiteral(R"(^\[\s*(\d+)\]\s*(.+)$)")};
-const QRegularExpression g_countAfter{QStringLiteral(R"(^(.+?)\s*\[\s*(\d+)\]$)")};
+const mumetext::Pattern g_countBefore{QStringLiteral(R"(^\[\s*(\d+)\]\s*(.+)$)")};
+const mumetext::Pattern g_countAfter{QStringLiteral(R"(^(.+?)\s*\[\s*(\d+)\]$)")};
 
 NODISCARD QStringList linesOf(const QString &text)
 {
@@ -125,6 +126,8 @@ NODISCARD bool hasWholeWords(const QString &text, const QString &words)
     return false;
 }
 
+const mumetext::Pattern g_trailingStatus{QStringLiteral(R"(\s*\([^()]*\)$)")};
+
 /// A person's line as it can be compared with Room.Chars: no final stop, no status MUME adds at
 /// the end of the room line ("(linkless)"), and no accents. Room.Chars spells a name the way
 /// the game does ("A Dúnadan soldier is here busily performing his duties.") while the room
@@ -132,10 +135,9 @@ NODISCARD bool hasWholeWords(const QString &text, const QString &words)
 /// 2026-10-11, where every soldier and officer of Fornost was left in the objects for that.
 NODISCARD QString comparable(const QString &line)
 {
-    static const QRegularExpression trailingStatus{QStringLiteral(R"(\s*\([^()]*\)$)")};
     QString text = withoutFinalStop(line.trimmed());
     for (;;) {
-        const QString shorter = QString{text}.remove(trailingStatus);
+        const QString shorter = QString{text}.remove(g_trailingStatus);
         if (shorter == text) {
             break;
         }
@@ -150,12 +152,13 @@ struct NODISCARD SpokenName final
     bool article = false;
 };
 
+const mumetext::Pattern g_article{QStringLiteral(R"(^(?:[Aa]n?|[Tt]he) (?=\S))")};
+
 NODISCARD SpokenName spokenName(const QString &name)
 {
-    static const QRegularExpression article{QStringLiteral(R"(^(?:[Aa]n?|[Tt]he) (?=\S))")};
     SpokenName result{withoutAccents(name).replace(QLatin1Char('-'), QLatin1Char(' ')), false};
     const qsizetype length = result.bare.size();
-    result.bare.remove(article);
+    result.bare.remove(g_article);
     result.article = result.bare.size() < length;
     return result;
 }
@@ -180,10 +183,11 @@ NODISCARD QStringList nameWords(const QString &name)
     return words;
 }
 
+const mumetext::Pattern g_withoutArticleArticle{QStringLiteral(R"(^(?:(?:a|an|the|some)\s+)+)")};
+
 NODISCARD QString withoutArticle(const QString &phrase)
 {
-    static const QRegularExpression article{QStringLiteral(R"(^(?:(?:a|an|the|some)\s+)+)")};
-    return QString{phrase}.remove(article).trimmed();
+    return QString{phrase}.remove(g_withoutArticleArticle).trimmed();
 }
 
 /// Whether `object` is one a command saying `word` counts: its keyword, or a word of its name.
@@ -192,23 +196,25 @@ NODISCARD bool answers(const RoomObject &object, const QString &word)
     return object.keyword == word || nameWords(object.name).contains(word);
 }
 
+const mumetext::Pattern g_contentsLine{
+    QStringLiteral(
+        R"(^(?:In|On|Inside|Upon) (?:the|a|an|some) .+? (?:is|are|lies|lie|rests|rest|hangs|hang|stands|stand)\b)"),
+    mumetext::Pattern::CaseInsensitiveOption};
+
 /// "In the rack is a cudgel.": what lies in or on a container, shown on a line of its own.
 NODISCARD bool isContentsLine(const QString &text)
 {
-    static const QRegularExpression contentsLine{
-        QStringLiteral(
-            R"(^(?:In|On|Inside|Upon) (?:the|a|an|some) .+? (?:is|are|lies|lie|rests|rest|hangs|hang|stands|stand)\b)"),
-        QRegularExpression::CaseInsensitiveOption};
-    return contentsLine.match(text).hasMatch();
+    return g_contentsLine.match(text).hasMatch();
 }
+
+const mumetext::Pattern g_holder{
+    QStringLiteral(
+        R"(^(?:In|On|Inside|Upon) (?:the|a|an|some) (.+?)(?:,| (?:is|are|lies|lie|rests|rest|hangs|hang|stands|stand)\b))"),
+    mumetext::Pattern::CaseInsensitiveOption};
 
 NODISCARD QString contentsHolder(const QString &line)
 {
-    static const QRegularExpression holder{
-        QStringLiteral(
-            R"(^(?:In|On|Inside|Upon) (?:the|a|an|some) (.+?)(?:,| (?:is|are|lies|lie|rests|rest|hangs|hang|stands|stand)\b))"),
-        QRegularExpression::CaseInsensitiveOption};
-    const auto match = holder.match(line_text::cleaned(line));
+    const auto match = g_holder.match(line_text::cleaned(line));
     if (!match.hasMatch()) {
         return QString{};
     }
@@ -252,6 +258,9 @@ QString containerKeyword(const QString &line)
     return QString{};
 }
 
+const mumetext::Pattern g_description{
+    QStringLiteral(R"((?:,|\s+(?:with|that|which|named|entitled)\s).*$)")};
+
 QString objectKeyword(const QString &name)
 {
     // Words that measure out what the name is about: "a pair of boots" is boots.
@@ -273,9 +282,7 @@ QString objectKeyword(const QString &name)
                                       QStringLiteral("stack"),
                                       QStringLiteral("roll")};
     // What follows these describes the thing rather than names it: "a keyring with several keys".
-    static const QRegularExpression description{
-        QStringLiteral(R"((?:,|\s+(?:with|that|which|named|entitled)\s).*$)")};
-    QString phrase = withoutArticle(line_text::cleaned(name).toLower()).remove(description);
+    QString phrase = withoutArticle(line_text::cleaned(name).toLower()).remove(g_description);
     for (;;) {
         const qsizetype of = phrase.indexOf(QStringLiteral(" of "));
         if (of <= 0) {

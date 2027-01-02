@@ -3,15 +3,15 @@
 
 #include "Text.h"
 
-#include <QRegularExpression>
+#include "Pattern.h"
 
 namespace mumetext::text {
 
-const QRegularExpression &ansiMarks()
+const mumetext::Pattern g_ansi(R"(\x1B\[[0-9;:]*[A-Za-z]|\x1B\][^\x07\x1B]*(?:\x07|\x1B\\))");
+
+const mumetext::Pattern &ansiMarks()
 {
-    static const QRegularExpression ansi(
-        R"(\x1B\[[0-9;:]*[A-Za-z]|\x1B\][^\x07\x1B]*(?:\x07|\x1B\\))");
-    return ansi;
+    return g_ansi;
 }
 
 QString &removeAnsiMarksInPlace(QString &str)

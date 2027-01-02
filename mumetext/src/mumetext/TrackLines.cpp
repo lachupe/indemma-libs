@@ -4,26 +4,25 @@
 #include "TrackLines.h"
 
 #include "LineText.h"
+#include "support/Pattern.h"
 
 #include <utility>
 
-#include <QRegularExpression>
 
 namespace {
 
 constexpr size_t MAX_TRACK_ENTRIES = 128;
 constexpr qsizetype MAX_PENDING_BULLET_LEN = 512;
 
-const QRegularExpression g_bulletLine{QStringLiteral(R"(^\s*-\s+(.*)$)")};
-const QRegularExpression g_bulletStart{QStringLiteral(R"(^\s+-\s+)")};
-const QRegularExpression g_bulletBody{QStringLiteral(
+const mumetext::Pattern g_bulletLine{QStringLiteral(R"(^\s*-\s+(.*)$)")};
+const mumetext::Pattern g_bulletStart{QStringLiteral(R"(^\s+-\s+)")};
+const mumetext::Pattern g_bulletBody{QStringLiteral(
     R"(^(?:(a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+)\s+)?(?:(apparent|clear|plain|vague|faint)(?:, (bloody))?\s+)?(tracks?) of (.+?) (?:leading (north|east|south|west|up|down)|coming from (?:the (north|east|south|west)|(above|below))) done (less than \d+ hours?) ago$)")};
-const QRegularExpression g_trail{QStringLiteral(
+const mumetext::Pattern g_trail{QStringLiteral(
     R"(^You see some (?:(apparent|clear|plain|vague|faint)(?:, (bloody))?\s+)?tracks? of (.+?) (?:leading (north|east|south|west|up|down)|coming from (?:the (north|east|south|west)|(above|below))), done (less than \d+ hours?) ago\.$)")};
-const QRegularExpression g_follow{
+const mumetext::Pattern g_follow{
     QStringLiteral(R"(^You (follow|FOLLOW) the tracks (north|east|south|west|up|down)\.$)")};
-const QRegularExpression g_foundVictim{
-    QStringLiteral(R"(^Aha, you have found (.+?) hiding here!$)")};
+const mumetext::Pattern g_foundVictim{QStringLiteral(R"(^Aha, you have found (.+?) hiding here!$)")};
 
 bool isEnemyName(const QString &who)
 {

@@ -6,12 +6,12 @@
 #include "CharAffects.h"
 #include "CombatLines.h"
 #include "LineText.h"
+#include "support/Pattern.h"
 
 #include <algorithm>
 #include <array>
 #include <utility>
 
-#include <QRegularExpression>
 
 namespace {
 
@@ -36,22 +36,20 @@ NODISCARD std::optional<int64_t> captured(const QRegularExpressionMatch &match, 
 // "OB: 60%, DB: 62%, PB: 60%, Armour: 66%. Wimpy: 120. Mood: wimpy." Read as pairs so that
 // the rarer wordings fit too: "M_OB: 81%" between OB and DB, "Armour: none.", "Armour: 3/8.",
 // a line without Wimpy or Mood.
-const QRegularExpression g_statFirst{
+const mumetext::Pattern g_statFirst{
     QStringLiteral(R"(^OB: *-?[\d,]+%, (?:M_OB: *-?[\d,]+%, )?DB:)")};
-const QRegularExpression g_statPair{
-    QStringLiteral(R"(\b(OB|DB|PB|Armour|Wimpy|Mood): *([^,.\s]+))")};
+const mumetext::Pattern g_statPair{QStringLiteral(R"(\b(OB|DB|PB|Armour|Wimpy|Mood): *([^,.\s]+))")};
 // "Needed: 1,136,776 xp, 0 tp." and the old "Needed: 653,899 xp and 2,337 tp."; at the highest
 // level the line is only "Gold: 519. Alert: normal.". "Lauren" stands for gold in some logs.
-const QRegularExpression g_statNeeded{
+const mumetext::Pattern g_statNeeded{
     QStringLiteral(R"(^Needed: ([\d,]+) xp(?:(?:,| and) ([\d,]+) tp)?\.)")};
-const QRegularExpression g_statSecond{QStringLiteral(R"(^(?:Needed|Gold|Lauren): )")};
-const QRegularExpression g_statField{
+const mumetext::Pattern g_statSecond{QStringLiteral(R"(^(?:Needed|Gold|Lauren): )")};
+const mumetext::Pattern g_statField{
     QStringLiteral(R"(\b(Wp|Gold|Lauren|Alert|Condition): *([^.]+)\.)")};
 // Pandora's additions to the list: an affect it timed, or could not.
-const QRegularExpression g_proxyTimer{
-    QStringLiteral(R"(\s*\((?:up for\b[^)]*|unknown time)\)\s*$)")};
-const QRegularExpression g_wound{QStringLiteral(R"(^an? [\w-]+ wound (?:at|on|in) )"),
-                                 QRegularExpression::CaseInsensitiveOption};
+const mumetext::Pattern g_proxyTimer{QStringLiteral(R"(\s*\((?:up for\b[^)]*|unknown time)\)\s*$)")};
+const mumetext::Pattern g_wound{QStringLiteral(R"(^an? [\w-]+ wound (?:at|on|in) )"),
+                                mumetext::Pattern::CaseInsensitiveOption};
 
 /// One "- name" line of an affects list, as the name MUME gave, less a proxy's timer and a
 /// closing full stop ("- stored spell earthquake." in some logs).
@@ -141,103 +139,104 @@ void readStatSecond(const QString &text, CharStat &stat)
 
 // -- score and info ------------------------------------------------------------------------
 
-const QRegularExpression g_scoreLine{QStringLiteral(
+const mumetext::Pattern g_scoreLine{QStringLiteral(
     R"(^(-?[\d,]+)/([\d,]+) hits?,? (?:(-?[\d,]+)/([\d,]+) mana,? )?and (-?[\d,]+)/([\d,]+) moves\.$)")};
 
-const QRegularExpression g_burden{
+const mumetext::Pattern g_burden{
     QStringLiteral(R"(^Your equipment weighs (nothing|[a-z -]+? pounds?)\.(?: (.+))?$)")};
+const mumetext::Pattern g_poundsWord{QStringLiteral(R"(\s+pounds?$)")};
 // An older wording: "You are carrying 0 pounds of equipment. Peanuts."
-const QRegularExpression g_burdenOld{
+const mumetext::Pattern g_burdenOld{
     QStringLiteral(R"(^You are carrying ([\d,]+) pounds? of equipment\.(?: (.+))?$)")};
 
 // The lines at the head of the sheet, which state no figure: known so that they keep it open,
 // in whatever wording; readSheetInfo() reads the wordings it knows.
 const std::array
-    g_sheetInfoOnly{QRegularExpression{
+    g_sheetInfoOnly{mumetext::Pattern{
                         QStringLiteral(R"(^You are an? (?:male|female|neuter) .+\.$)")},
-                    QRegularExpression{QStringLiteral(R"(^You are [\d,]+ years?\b.* old\.)")},
-                    QRegularExpression{QStringLiteral(R"(^You have played .*\(real time\))")},
-                    QRegularExpression{QStringLiteral(R"(^This ranks you as .*\(level \d+\)\.$)")},
-                    QRegularExpression{QStringLiteral(R"(^You are [a-z]+ feet\b.* and weigh )")},
-                    QRegularExpression{QStringLiteral(R"(^Perception: vision)")},
-                    QRegularExpression{QStringLiteral(R"(^You are (?:not )?welcome in )")},
-                    QRegularExpression{QStringLiteral(R"(^You have reached the highest level\.)")}};
+                    mumetext::Pattern{QStringLiteral(R"(^You are [\d,]+ years?\b.* old\.)")},
+                    mumetext::Pattern{QStringLiteral(R"(^You have played .*\(real time\))")},
+                    mumetext::Pattern{QStringLiteral(R"(^This ranks you as .*\(level \d+\)\.$)")},
+                    mumetext::Pattern{QStringLiteral(R"(^You are [a-z]+ feet\b.* and weigh )")},
+                    mumetext::Pattern{QStringLiteral(R"(^Perception: vision)")},
+                    mumetext::Pattern{QStringLiteral(R"(^You are (?:not )?welcome in )")},
+                    mumetext::Pattern{QStringLiteral(R"(^You have reached the highest level\.)")}};
 
 // What those lines state. "You are a male Black Numenorean."
-const QRegularExpression g_sexRace{QStringLiteral(R"(^You are an? (male|female|neuter) (.+)\.$)")};
+const mumetext::Pattern g_sexRace{QStringLiteral(R"(^You are an? (male|female|neuter) (.+)\.$)")};
 // "You are 19 years and 6 months old.", "You are 55 years, 11 months and 29 days old."
-const QRegularExpression g_age{QStringLiteral(R"(^You are ([\d,]+) years?\b)")};
-const QRegularExpression g_agePart{QStringLiteral(R"(\b([\d,]+) (month|day)s?\b)")};
+const mumetext::Pattern g_age{QStringLiteral(R"(^You are ([\d,]+) years?\b)")};
+const mumetext::Pattern g_agePart{QStringLiteral(R"(\b([\d,]+) (month|day)s?\b)")};
 // "You have played 4 hours (real time). Session: 10 mins."; old sheets have no session.
-const QRegularExpression g_played{QStringLiteral(R"(^You have played (.+?) \(real time\))")};
-const QRegularExpression g_session{QStringLiteral(R"(\(real time\)\.? Session: (.+?)\.?$)")};
+const mumetext::Pattern g_played{QStringLiteral(R"(^You have played (.+?) \(real time\))")};
+const mumetext::Pattern g_session{QStringLiteral(R"(\(real time\)\.? Session: (.+?)\.?$)")};
 // "This ranks you as Idwar the Man Adventurer (level 2).", "... as Ennor VI (level 58).",
 // "... as Sardar (level 26).": the name is the first word, the title whatever follows it.
-const QRegularExpression g_rank{
+const mumetext::Pattern g_rank{
     QStringLiteral(R"(^This ranks you as (\S+)(?: (.+?))? ?\(level (\d+)\)\.$)")};
 // "You are five feet nine and weigh eleven stone and eleven pounds."
-const QRegularExpression g_heightWeight{
+const mumetext::Pattern g_heightWeight{
     QStringLiteral(R"(^You are ([a-z]+ feet\b[a-z -]*?) and weigh ([a-z -]+)\.$)")};
 // "Perception: vision 40, hearing -31, smell -60. Alertness: normal."; an old wording is
 // "Perception: vision 0 hearing -24 smelling -24."
-const QRegularExpression g_perception{
+const mumetext::Pattern g_perception{
     QStringLiteral(R"(^Perception: vision (-?\d+),? hearing (-?\d+),? smell(?:ing)? (-?\d+)\.)")};
-const QRegularExpression g_alertness{QStringLiteral(R"(\bAlertness: ([^.]+)\.)")};
+const mumetext::Pattern g_alertness{QStringLiteral(R"(\bAlertness: ([^.]+)\.)")};
 // "You are welcome in Bree, Fornost, the Grey Havens, Rivendell, and the Blue Mountains."
-const QRegularExpression g_welcome{QStringLiteral(R"(^You are welcome in (.+)\.$)")};
-const QRegularExpression g_welcomeSeparator{QStringLiteral(R"(,? and |, )")};
+const mumetext::Pattern g_welcome{QStringLiteral(R"(^You are welcome in (.+)\.$)")};
+const mumetext::Pattern g_welcomeSeparator{QStringLiteral(R"(,? and |, )")};
 
 // The alignment sentence, in the wordings seen: the live sheet's "You are a well-meaning
 // person, always glad to help your friends." and the logs' two extremes (with "on Arda", "weigh
 // on it !" and "Morgoth !" in old ones). Any other wording is taken by its place, straight
 // after the perception line.
 const std::array g_alignments{
-    QRegularExpression{QStringLiteral(R"(^You are an? [A-Za-z' -]+ person[,.!])")},
-    QRegularExpression{
+    mumetext::Pattern{QStringLiteral(R"(^You are an? [A-Za-z' -]+ person[,.!])")},
+    mumetext::Pattern{
         QStringLiteral(R"(^You are totally corrupted by the Evilness of Morgoth ?!$)")},
-    QRegularExpression{QStringLiteral(
+    mumetext::Pattern{QStringLiteral(
         R"(^You must have been sent (?:to|on) Arda to free it from the sorrows that weigh (?:up)?on it ?[.!]$)")}};
 // The renown line of a character without war points; `war` is this sentence only.
-const QRegularExpression g_war{QStringLiteral(R"(^You are not known for any acts of war\.$)")};
+const mumetext::Pattern g_war{QStringLiteral(R"(^You are not known for any acts of war\.$)")};
 
-const QRegularExpression g_abilities{QStringLiteral(R"(^Your (?:base )?abilities are: )")};
-const QRegularExpression g_ability{QStringLiteral(R"(\b(Str|Int|Wis|Dex|Con|Wil|Per): *(-?\d+))")};
-const QRegularExpression g_bonus{QStringLiteral(
+const mumetext::Pattern g_abilities{QStringLiteral(R"(^Your (?:base )?abilities are: )")};
+const mumetext::Pattern g_ability{QStringLiteral(R"(\b(Str|Int|Wis|Dex|Con|Wil|Per): *(-?\d+))")};
+const mumetext::Pattern g_bonus{QStringLiteral(
     R"(^Offensive Bonus: (-?[\d,]+)%, Dodging Bonus: (-?[\d,]+)%, Parrying Bonus: (-?[\d,]+)%)")};
-const QRegularExpression g_armour{QStringLiteral(
+const mumetext::Pattern g_armour{QStringLiteral(
     R"(^Your armou?r (?:provides an average protection of|absorbs, on average,) (-?[\d,]+)%)")};
-const QRegularExpression g_noArmour{QStringLiteral(R"(^You are not wearing any armou?r\.)")};
-const QRegularExpression g_pools{QStringLiteral(R"(^You have -?[\d,]+/[\d,]+ hits?,)")};
-const QRegularExpression g_pool{
+const mumetext::Pattern g_noArmour{QStringLiteral(R"(^You are not wearing any armou?r\.)")};
+const mumetext::Pattern g_pools{QStringLiteral(R"(^You have -?[\d,]+/[\d,]+ hits?,)")};
+const mumetext::Pattern g_pool{
     QStringLiteral(R"((-?[\d,]+)/([\d,]+) (hits?|mana|movement|moves)\b)")};
-const QRegularExpression g_mood{QStringLiteral(
+const mumetext::Pattern g_mood{QStringLiteral(
     R"(^Your mood is (\w+)\.(?: You will (?:flee if your hit points go below ([\d,]+)|(fight to the death))\.)?)")};
-const QRegularExpression g_scored{QStringLiteral(
+const mumetext::Pattern g_scored{QStringLiteral(
     R"(^You have scored ([\d,]+) experience points and (?:you have )?([\d,]+) travel points)")};
-const QRegularExpression g_need{QStringLiteral(
+const mumetext::Pattern g_need{QStringLiteral(
     R"(^You need ([\d,]+) exp(?:\.|erience)?(?: points)? (?:and ([\d,]+) travel points )?to reach)")};
-const QRegularExpression g_coins{QStringLiteral(R"(^You have [\d,]+ (?:gold|silver|copper)\b)")};
-const QRegularExpression g_coin{QStringLiteral(R"(([\d,]+) (gold|silver|copper)\b)")};
-const QRegularExpression g_speaking{
+const mumetext::Pattern g_coins{QStringLiteral(R"(^You have [\d,]+ (?:gold|silver|copper)\b)")};
+const mumetext::Pattern g_coin{QStringLiteral(R"(([\d,]+) (gold|silver|copper)\b)")};
+const mumetext::Pattern g_speaking{
     QStringLiteral(R"(^You are (?:speaking|trying to speak) (?:in )?([A-Za-z' -]+?)\.$)")};
-const QRegularExpression g_swim{QStringLiteral(R"(^You will\b.*\bswim\b.*\.$)")};
-const QRegularExpression g_climb{QStringLiteral(R"(^You will\b.*\bclimb\b.*\.$)")};
-const QRegularExpression g_effects{
+const mumetext::Pattern g_swim{QStringLiteral(R"(^You will\b.*\bswim\b.*\.$)")};
+const mumetext::Pattern g_climb{QStringLiteral(R"(^You will\b.*\bclimb\b.*\.$)")};
+const mumetext::Pattern g_effects{
     QStringLiteral(R"(^You are subjected to the following temporary effects:)")};
-const QRegularExpression g_renownWp{QStringLiteral(R"(\s*\((-?[\d,]+) wps?\))")};
+const mumetext::Pattern g_renownWp{QStringLiteral(R"(\s*\((-?[\d,]+) wps?\))")};
 
 // -- the level line ------------------------------------------------------------------------
 
 // CHAR_LEVEL_REQUEST's reply: the marker and five figures, which MUME prints with thousand
 // separators when they are on ("34,567") and, at the highest level, perhaps not as numbers.
-const QRegularExpression g_levelLine{QStringLiteral(R"(^MMXP (\d[\d,]*) (\S+) (\S+) (\S+) (\S+)$)")};
+const mumetext::Pattern g_levelLine{QStringLiteral(R"(^MMXP (\d[\d,]*) (\S+) (\S+) (\S+) (\S+)$)")};
 
 // -- wimpy ---------------------------------------------------------------------------------
 
 // The reply to `change wimpy 120`: "Wimpy set to: 120" (powwow
 // logs/archives/log-2006.02.09-19.48.52.txt:489, and some two thousand more; none ends in a
 // full stop, which is tolerated all the same).
-const QRegularExpression g_wimpySet{QStringLiteral(R"(^Wimpy set to: ([\d,]+)\.?$)")};
+const mumetext::Pattern g_wimpySet{QStringLiteral(R"(^Wimpy set to: ([\d,]+)\.?$)")};
 
 NODISCARD bool isWeakSheetLine(const QString &text)
 {
@@ -247,7 +246,7 @@ NODISCARD bool isWeakSheetLine(const QString &text)
 
 NODISCARD bool isSheetInfoOnly(const QString &text)
 {
-    for (const QRegularExpression &re : g_sheetInfoOnly) {
+    for (const mumetext::Pattern &re : g_sheetInfoOnly) {
         if (re.match(text).hasMatch()) {
             return true;
         }
@@ -257,7 +256,7 @@ NODISCARD bool isSheetInfoOnly(const QString &text)
 
 NODISCARD bool isAlignment(const QString &text)
 {
-    for (const QRegularExpression &re : g_alignments) {
+    for (const mumetext::Pattern &re : g_alignments) {
         if (re.match(text).hasMatch()) {
             return true;
         }
@@ -344,6 +343,8 @@ NODISCARD bool changesAffects(const QString &text)
 
 // -- free functions ------------------------------------------------------------------------
 
+const mumetext::Pattern g_separator{QStringLiteral("[\\s-]+")};
+
 std::optional<int64_t> parseNumberWords(const QString &words)
 {
     static constexpr int64_t MAX_SPELLED_NUMBER = 1'000'000'000;
@@ -354,8 +355,7 @@ std::optional<int64_t> parseNumberWords(const QString &words)
                                                     "sixteen", "seventeen", "eighteen", "nineteen"};
     static const std::array<const char *, 10>
         tens{"", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"};
-    static const QRegularExpression separator{QStringLiteral("[\\s-]+")};
-    const QStringList parts = words.toLower().split(separator, Qt::SkipEmptyParts);
+    const QStringList parts = words.toLower().split(g_separator, Qt::SkipEmptyParts);
     if (parts.isEmpty()) {
         return std::nullopt;
     }
@@ -404,7 +404,7 @@ std::optional<CharBurden> parseBurdenLine(const QString &line)
             burden.pounds = 0;
         } else {
             QString words = said;
-            words.remove(QRegularExpression{QStringLiteral(R"(\s+pounds?$)")});
+            words.remove(g_poundsWord);
             const std::optional<int64_t> pounds = parseNumberWords(words);
             if (!pounds.has_value()) {
                 return std::nullopt;
@@ -462,12 +462,12 @@ void readAbilities(const QString &text, std::array<std::optional<int64_t>, 7> &a
 }
 } // namespace
 
+const mumetext::Pattern g_head{QStringLiteral(R"(^MMAB (unmodified|unaffected|reference) (.*)$)")};
+
 std::optional<CharAbilitySet> parseCharAbilitiesLine(const QString &line)
 {
-    static const QRegularExpression head{
-        QStringLiteral(R"(^MMAB (unmodified|unaffected|reference) (.*)$)")};
     const QString text = line_text::cleaned(line);
-    const QRegularExpressionMatch m = head.match(text);
+    const QRegularExpressionMatch m = g_head.match(text);
     if (!m.hasMatch()) {
         return std::nullopt;
     }
@@ -571,15 +571,16 @@ CharReplies CharLinesTracker::closeEnded()
     return out;
 }
 
+const mumetext::Pattern g_beginsSentence{QStringLiteral(
+    R"(^(?:You|Your|This|Perception:|Offensive Bonus:|OB:|Needed:|Gold:|Lauren:|Affected by:|MMXP |MMAB |Wimpy set to:|- ))")};
+
 CharReplies CharLinesTracker::readLine(QString text)
 {
     // A line that begins a sentence of its own is no continuation: "You are a citizen of:
     // GoblinTown" (an old sheet) is followed by its burden line, not by the rest of it.
-    static const QRegularExpression beginsSentence{QStringLiteral(
-        R"(^(?:You|Your|This|Perception:|Offensive Bonus:|OB:|Needed:|Gold:|Lauren:|Affected by:|MMXP |MMAB |Wimpy set to:|- ))")};
     if (!m_wrapped.isEmpty()) {
         QString held = std::exchange(m_wrapped, QString{});
-        if (text.isEmpty() || beginsSentence.match(text).hasMatch()) {
+        if (text.isEmpty() || g_beginsSentence.match(text).hasMatch()) {
             // The cut sentence was whole after all, or the reply ended on it: read it as it
             // is, then this line.
             CharReplies out = receiveText(held);
@@ -597,6 +598,8 @@ CharReplies CharLinesTracker::readLine(QString text)
     }
     return receiveText(text);
 }
+
+const mumetext::Pattern g_sentenceEnd{QStringLiteral(R"([.!?)]$)")};
 
 // MUME wraps a long sentence of a reply over two lines, more often as the numbers grow:
 // "You have scored 76,308,853 experience points and you have 459,609 travel" / "points.", or
@@ -617,14 +620,24 @@ bool CharLinesTracker::isWrapped(const QString &text) const
         || parseWimpyLine(text).has_value()) {
         return false;
     }
-    static const QRegularExpression sentenceEnd{QStringLiteral(R"([.!?)]$)")};
-    if (sentenceEnd.match(text).hasMatch()) {
+    if (g_sentenceEnd.match(text).hasMatch()) {
         return false;
     }
     // A heading ends in its only colon ("Affected by:", "... temporary effects:"); `stat`'s
     // "... Wimpy: 120. Mood:" is cut before its value.
     return !(text.endsWith(QLatin1Char(':')) && text.count(QLatin1Char(':')) == 1);
 }
+
+const mumetext::Pattern g_languagesHead{
+    QStringLiteral(R"(^You have the following knowledge in these languages:$)")};
+
+const mumetext::Pattern g_languageRow{QStringLiteral(R"(^\s*(-?\d+)\s+(\*\s*)?(\S+)\s*$)")};
+
+const mumetext::Pattern g_improvedBlind{
+    QStringLiteral(R"(^Yes! You're beginning to get the idea\.$)")};
+
+const mumetext::Pattern g_improvedNamed{
+    QStringLiteral(R"(^You feel your (?<s>(?!awareness )[a-z' ]+?) improve\.$)")};
 
 CharReplies CharLinesTracker::receiveText(const QString &text)
 {
@@ -639,12 +652,8 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
     }
 
     // The languages table (a bare `change language`): its own lines, read apart from the rest.
-    static const QRegularExpression languagesHead{
-        QStringLiteral(R"(^You have the following knowledge in these languages:$)")};
-    static const QRegularExpression languageRow{
-        QStringLiteral(R"(^\s*(-?\d+)\s+(\*\s*)?(\S+)\s*$)")};
     if (m_languages.has_value()) {
-        if (const auto row = languageRow.match(text); row.hasMatch()) {
+        if (const auto row = g_languageRow.match(text); row.hasMatch()) {
             m_languages->rows.push_back(CharLanguage{row.captured(3),
                                                      row.captured(1).toLongLong(),
                                                      row.capturedLength(2) > 0});
@@ -660,7 +669,7 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
             out.append(closeLanguages());
         }
     }
-    if (languagesHead.match(text).hasMatch()) {
+    if (g_languagesHead.match(text).hasMatch()) {
         if (holdsStatList()) {
             out.append(closeStat());
         }
@@ -711,15 +720,11 @@ CharReplies CharLinesTracker::receiveText(const QString &text)
         }
     }
 
-    static const QRegularExpression improvedBlind{
-        QStringLiteral(R"(^Yes! You're beginning to get the idea\.$)")};
-    static const QRegularExpression improvedNamed{
-        QStringLiteral(R"(^You feel your (?<s>(?!awareness )[a-z' ]+?) improve\.$)")};
-    if (improvedBlind.match(text).hasMatch()) {
+    if (g_improvedBlind.match(text).hasMatch()) {
         out.improved.push_back(CharImproved{QString{}, text});
         return out;
     }
-    if (const auto named = improvedNamed.match(text); named.hasMatch()) {
+    if (const auto named = g_improvedNamed.match(text); named.hasMatch()) {
         out.improved.push_back(CharImproved{named.captured(u"s"), text});
         return out;
     }

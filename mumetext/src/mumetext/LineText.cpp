@@ -4,16 +4,15 @@
 #include "LineText.h"
 
 #include "XmlElement.h"
+#include "support/Pattern.h"
 #include "support/Text.h"
-
-#include <QRegularExpression>
 
 namespace line_text {
 
 namespace {
 
-const QRegularExpression g_twiddlers{QStringLiteral(R"(^[\\|/\-\x08]+(?=[A-Z*]))")};
-const QRegularExpression g_twiddlersBeforeLowercase{
+const mumetext::Pattern g_twiddlers{QStringLiteral(R"(^[\\|/\-\x08]+(?=[A-Z*]))")};
+const mumetext::Pattern g_twiddlersBeforeLowercase{
     QStringLiteral(R"(^[\\|/\-\x08]+(?=[A-Z*<a-z]))")};
 
 } // namespace

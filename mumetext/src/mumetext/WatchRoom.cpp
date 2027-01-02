@@ -6,13 +6,12 @@
 #include "CombatLines.h"
 #include "LineTags.h"
 #include "LineText.h"
-
-#include <QRegularExpression>
+#include "support/Pattern.h"
 
 namespace {
-const QRegularExpression g_remote{QStringLiteral(R"(^\[(?<l>[^\[\]\s]+)\] (?<t>.+)$)")};
-const QRegularExpression g_aware{QStringLiteral(R"(^You feel aware of this (?:place|room)\.$)")};
-const QRegularExpression g_ended{QStringLiteral(R"(^Your awareness decreases\.$)")};
+const mumetext::Pattern g_remote{QStringLiteral(R"(^\[(?<l>[^\[\]\s]+)\] (?<t>.+)$)")};
+const mumetext::Pattern g_aware{QStringLiteral(R"(^You feel aware of this (?:place|room)\.$)")};
+const mumetext::Pattern g_ended{QStringLiteral(R"(^Your awareness decreases\.$)")};
 } // namespace
 
 std::optional<RemoteLine> WatchRoomLines::receiveLine(const QString &plain)

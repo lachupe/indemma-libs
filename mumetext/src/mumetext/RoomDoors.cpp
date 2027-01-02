@@ -4,6 +4,7 @@
 #include "RoomDoors.h"
 
 #include "LineText.h"
+#include "support/Pattern.h"
 
 #include <algorithm>
 #include <array>
@@ -12,7 +13,6 @@
 
 #include <QJsonArray>
 #include <QJsonValue>
-#include <QRegularExpression>
 #include <QStringList>
 
 // Sources: the powwow logs under <powwow>/logs/archives (2005-2006), cited as
@@ -63,7 +63,7 @@ NODISCARD QString doorName(const QString &word)
 
 struct NODISCARD LinePattern final
 {
-    QRegularExpression pattern;
+    mumetext::Pattern pattern;
     DoorLineEnum kind;
 };
 
@@ -72,81 +72,81 @@ const LinePattern g_doorLines[] = {
     // A move refused by a shut door. 2,205 lines; "The woodendoor seems to be closed."
     // log-2005.08.31-14.00.43.txt:2344, "The gate seems to be closed." log-2006.01.06-01.59.16.txt:54137.
     // "seem" for a plural keyword is MMapper's own (AbstractParser-Actions.cpp), in no log.
-    {QRegularExpression{QStringLiteral("^The " DOOR R"( seems? to be closed\.$)")}, K::SEEMS_CLOSED},
+    {mumetext::Pattern{QStringLiteral("^The " DOOR R"( seems? to be closed\.$)")}, K::SEEMS_CLOSED},
     // A look at a side with a door. "The hangingbranch is closed." after `l s`
     // log-2006.01.04-22.01.05.txt:20040-20043, "The deadbark is open." after `l w`
     // log-2006.02.01-22.13.02.txt:130136-130138 (94 and 107 lines of the two shapes).
-    {QRegularExpression{QStringLiteral("^The " DOOR R"( (?:is|are) closed\.$)")}, K::LOOKED_CLOSED},
-    {QRegularExpression{QStringLiteral("^The " DOOR R"( (?:is|are) open\.$)")}, K::LOOKED_OPEN},
+    {mumetext::Pattern{QStringLiteral("^The " DOOR R"( (?:is|are) closed\.$)")}, K::LOOKED_CLOSED},
+    {mumetext::Pattern{QStringLiteral("^The " DOOR R"( (?:is|are) open\.$)")}, K::LOOKED_OPEN},
     // Somebody on the far side. "The door is opened from the other side."
     // log-2005.08.31-14.00.43.txt:1607 (3,874); "The sturdydoor is closed from the other side."
     // log-2005.12.08-02.16.02.txt:33830 (10).
-    {QRegularExpression{QStringLiteral("^The " DOOR R"( (?:is|are) opened from the other side\.$)")},
+    {mumetext::Pattern{QStringLiteral("^The " DOOR R"( (?:is|are) opened from the other side\.$)")},
      K::OPENED},
-    {QRegularExpression{QStringLiteral("^The " DOOR R"( (?:is|are) closed from the other side\.$)")},
+    {mumetext::Pattern{QStringLiteral("^The " DOOR R"( (?:is|are) closed from the other side\.$)")},
      K::CLOSED},
     // A door that shuts by itself. "The irondoor closes quietly."
     // log-2005.08.31-14.00.43.txt:1761 (2,069).
-    {QRegularExpression{QStringLiteral("^The " DOOR R"( closes quietly\.$)")}, K::CLOSED},
+    {mumetext::Pattern{QStringLiteral("^The " DOOR R"( closes quietly\.$)")}, K::CLOSED},
     // Somebody in the room. "A brown-skinned orc unlocks the irondoor." / "... opens the
     // irondoor." log-2005.08.31-14.00.43.txt:1746-1747, "Lungorthin closes the fence." :8864,
     // "Gumak the Uruk-hai locks the stonedoor." log-2005.09.05-19.23.16.txt:11151 (6,199 opens,
     // 6,196 closes, 734 unlocks, 554 locks). The same words are used of a chest: see NotDoor.
-    {QRegularExpression{QStringLiteral(R"(^(?<a>.+?) opens the )" DOOR R"(\.$)")}, K::OPENED},
-    {QRegularExpression{QStringLiteral(R"(^(?<a>.+?) closes the )" DOOR R"(\.$)")}, K::CLOSED},
-    {QRegularExpression{QStringLiteral(R"(^(?<a>.+?) unlocks the )" DOOR R"(\.$)")}, K::UNLOCKED},
-    {QRegularExpression{QStringLiteral(R"(^(?<a>.+?) locks the )" DOOR R"(\.$)")}, K::LOCKED},
+    {mumetext::Pattern{QStringLiteral(R"(^(?<a>.+?) opens the )" DOOR R"(\.$)")}, K::OPENED},
+    {mumetext::Pattern{QStringLiteral(R"(^(?<a>.+?) closes the )" DOOR R"(\.$)")}, K::CLOSED},
+    {mumetext::Pattern{QStringLiteral(R"(^(?<a>.+?) unlocks the )" DOOR R"(\.$)")}, K::UNLOCKED},
+    {mumetext::Pattern{QStringLiteral(R"(^(?<a>.+?) locks the )" DOOR R"(\.$)")}, K::LOCKED},
     // Bashed in. "Zmej tries to bash the irondoor." / "The irondoor gave away under the
     // pressure." log-2005.09.05-19.23.16.txt:17299-17300; the player's own `bash exit n`
     // log-2005.11.17-17.17.33.txt:117926-117927 (246). The exits line then lists the side
     // without a door mark (10 of the 30 read).
-    {QRegularExpression{QStringLiteral("^The " DOOR R"( gave away under the pressure\.$)")},
+    {mumetext::Pattern{QStringLiteral("^The " DOOR R"( gave away under the pressure\.$)")},
      K::GAVE_WAY},
     // The break door spell: "Kazadoe (K) utters the words 'bfzat eaaf'" / "The gate is filled
     // with a bright light." and the player walks through, log-2005.12.19-20.51.29.txt:165354-165359;
     // "The towerdoor is filled with a bright light." log-2005.10.08-15.55.31.txt:41403 (78).
     // After it `close` answers "That's absurd." (log-2006.02.09-00.15.52.txt:46226-46232).
-    {QRegularExpression{QStringLiteral("^The " DOOR R"( (?:is|are) filled with a bright light\.$)")},
+    {mumetext::Pattern{QStringLiteral("^The " DOOR R"( (?:is|are) filled with a bright light\.$)")},
      K::LIT},
     // The block door spell, which names the side when cast at "exit <side>": "*Sator the Rohir
     // Man* utters the words 'block door'" / "The exit east seems to blur for a while." and then
     // `open exit e` / "That's impossible, I'm afraid." log-2006.04.19-23.32.31.txt:88305-88310;
     // "The exit west seems to blur for a while." log-2005.09.05-19.23.16.txt:23805 (392).
-    {QRegularExpression{QStringLiteral(
+    {mumetext::Pattern{QStringLiteral(
          R"(^The exit (?<side>north|east|south|west|up|down) seems to blur for a while\.$)")},
      K::BLURRED},
     // The same with the door's name, which is also what a rock does:
     // "The door seems to blur for a while." log-2005.10.04-03.05.23.txt:46527 (96).
-    {QRegularExpression{QStringLiteral("^The " DOOR R"( seems? to blur for a while\.$)")},
+    {mumetext::Pattern{QStringLiteral("^The " DOOR R"( seems? to blur for a while\.$)")},
      K::BLURRED},
     // His alias `get rock backpack;use rock ${door};get rock` (<powwow>/m:84-85):
     // "As you throw a twisted rock fragment at the door, there is an explosion."
     // log-2005.10.04-03.05.23.txt:46526; somebody else's, "As Kazadoe (K) throws a twisted rock
     // fragment at the gate, there is an explosion." log-2006.01.04-03.42.35.txt:11765.
-    {QRegularExpression{QStringLiteral(R"(^As (?:you throw|(?<a>.+?) throws) .+? at the )" DOOR
-                                       R"(, there is an explosion\.$)")},
+    {mumetext::Pattern{QStringLiteral(R"(^As (?:you throw|(?<a>.+?) throws) .+? at the )" DOOR
+                                      R"(, there is an explosion\.$)")},
      K::EXPLOSION},
     // A break door that failed on a blocked door. "The will blocking the trapdoor resisted your
     // spell." log-2005.10.27-01.19.35.txt:7114 (9).
-    {QRegularExpression{QStringLiteral("^The will blocking the " DOOR R"( resisted your spell\.$)")},
+    {mumetext::Pattern{QStringLiteral("^The will blocking the " DOOR R"( resisted your spell\.$)")},
      K::RESISTED},
     // The Unqalome doors. "The door slams shut, and a thick layer of ice covers it."
     // log-2005.11.02-01.27.58.txt:23464 (92); "A thick layer of ice covers the door."
     // log-2005.09.05-19.23.16.txt:67137 (27).
-    {QRegularExpression{
+    {mumetext::Pattern{
          QStringLiteral("^The " DOOR R"( slams shut, and a thick layer of ice covers it\.$)")},
      K::ICED},
-    {QRegularExpression{QStringLiteral("^A thick layer of ice covers the " DOOR R"(\.$)")}, K::ICED},
+    {mumetext::Pattern{QStringLiteral("^A thick layer of ice covers the " DOOR R"(\.$)")}, K::ICED},
     // `open exit w` at such a door: log-2005.09.05-19.23.16.txt:66914 (8).
-    {QRegularExpression{
+    {mumetext::Pattern{
          QStringLiteral(R"(^The ice layer is too thick and prevents you from reaching it\.$)")},
      K::ICE_THICK},
     // `cast normal 'burning hands' stonedoor`: "You aim your spell at the ice layer." / "Some
     // of the ice melts down." log-2005.09.21-01.39.48.txt:26019-26020 (175 and 270), and the
     // last cast, "The ice layer is completely molten!" :26044 (155).
-    {QRegularExpression{QStringLiteral(R"(^You aim your spell at the ice layer\.$)")}, K::ICE_AIMED},
-    {QRegularExpression{QStringLiteral(R"(^Some of the ice melts down\.$)")}, K::ICE_MELTS},
-    {QRegularExpression{QStringLiteral(R"(^The ice layer is completely molten!$)")}, K::ICE_MOLTEN},
+    {mumetext::Pattern{QStringLiteral(R"(^You aim your spell at the ice layer\.$)")}, K::ICE_AIMED},
+    {mumetext::Pattern{QStringLiteral(R"(^Some of the ice melts down\.$)")}, K::ICE_MELTS},
+    {mumetext::Pattern{QStringLiteral(R"(^The ice layer is completely molten!$)")}, K::ICE_MOLTEN},
 };
 
 #undef DOOR
@@ -237,6 +237,10 @@ RoomExitsInfo parseRoomInfoDoors(const QJsonObject &roomInfo)
     return info;
 }
 
+const mumetext::Pattern g_separators{QStringLiteral(R"([,\s]+)")};
+
+const mumetext::Pattern g_word{QStringLiteral(R"([a-z]+)")};
+
 std::vector<DoorExit> parseExitsLine(const QString &line)
 {
     // "Exits: (east), south." log-2005.11.02-01.27.58.txt:23494, "Exits: [east], west."
@@ -257,13 +261,11 @@ std::vector<DoorExit> parseExitsLine(const QString &line)
     if (text.isEmpty()) {
         return result;
     }
-    static const QRegularExpression separators{QStringLiteral(R"([,\s]+)")};
-    for (QString token : text.split(separators, Qt::SkipEmptyParts)) {
+    for (QString token : text.split(g_separators, Qt::SkipEmptyParts)) {
         if (token.endsWith(QLatin1Char('.'))) {
             token.chop(1);
         }
-        static const QRegularExpression word{QStringLiteral(R"([a-z]+)")};
-        const auto m = word.match(token);
+        const auto m = g_word.match(token);
         if (!m.hasMatch()) {
             continue;
         }

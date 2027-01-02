@@ -5,13 +5,13 @@
 
 #include "CharLines.h"
 #include "LineText.h"
+#include "support/Pattern.h"
 
 #include <algorithm>
 #include <array>
 #include <tuple>
 #include <utility>
 
-#include <QRegularExpression>
 
 namespace {
 
@@ -57,6 +57,11 @@ NODISCARD bool isNumberWord(const QString &token)
     return true;
 }
 
+const mumetext::Pattern g_negative{QStringLiteral(R"(^(?:minus|negative)\s+)"),
+                                   mumetext::Pattern::CaseInsensitiveOption};
+
+const mumetext::Pattern g_spaces{QStringLiteral(R"(\s+)")};
+
 /// A count in digits or words, negative after a minus sign or "minus": "eleven", "-3", "0".
 NODISCARD std::optional<int64_t> parseCount(const QString &words)
 {
@@ -64,13 +69,10 @@ NODISCARD std::optional<int64_t> parseCount(const QString &words)
     if (const std::optional<int64_t> number = line_text::toNumber(text)) {
         return number;
     }
-    static const QRegularExpression negative{QStringLiteral(R"(^(?:minus|negative)\s+)"),
-                                             QRegularExpression::CaseInsensitiveOption};
     QString rest = text;
-    const bool minus = rest.contains(negative);
-    rest.remove(negative);
-    const QStringList tokens = rest.split(QRegularExpression{QStringLiteral(R"(\s+)")},
-                                          Qt::SkipEmptyParts);
+    const bool minus = rest.contains(g_negative);
+    rest.remove(g_negative);
+    const QStringList tokens = rest.split(g_spaces, Qt::SkipEmptyParts);
     if (tokens.isEmpty()) {
         return std::nullopt;
     }
@@ -90,7 +92,7 @@ NODISCARD std::optional<int64_t> parseCount(const QString &words)
 
 // "*** Return: continue, b: back, r: redisplay, q: quit (73%) ***", "b: back one page",
 // "q:quit", and ", >: bottom" before the percentage.
-const QRegularExpression g_pager{
+const mumetext::Pattern g_pager{
     QStringLiteral(R"(^\s*\*\*\* Return: continue,[^*]*?\bq: ?quit\b[^*(]*\((\d{1,3})%\) \*\*\*)")};
 
 // -- money ---------------------------------------------------------------------------------
@@ -102,14 +104,15 @@ struct NODISCARD Token final
     qsizetype end = 0;
 };
 
+const mumetext::Pattern
+    g_token{QStringLiteral(
+                R"(\d{1,3}(?:,\d{3})+(?![\d])|\d+[gsc]?(?![\w])|[A-Za-z]+(?:-[A-Za-z]+)*|,)"),
+            mumetext::Pattern::CaseInsensitiveOption};
+
 NODISCARD std::vector<Token> tokenize(const QString &text)
 {
-    static const QRegularExpression
-        token{QStringLiteral(
-                  R"(\d{1,3}(?:,\d{3})+(?![\d])|\d+[gsc]?(?![\w])|[A-Za-z]+(?:-[A-Za-z]+)*|,)"),
-              QRegularExpression::CaseInsensitiveOption};
     std::vector<Token> tokens;
-    auto it = token.globalMatch(text);
+    auto it = g_token.globalMatch(text);
     while (it.hasNext()) {
         const QRegularExpressionMatch m = it.next();
         tokens.push_back(Token{m.captured(0).toLower(), m.capturedStart(0), m.capturedEnd(0)});
@@ -259,49 +262,49 @@ NODISCARD std::optional<int64_t> readAmount(const std::vector<Token> &tokens,
 
 // -- shops ---------------------------------------------------------------------------------
 
-const QRegularExpression g_listHeader{QStringLiteral(R"(^You can buy:$)")};
-const QRegularExpression g_listNone{QStringLiteral(R"(^There are no such things for sale\.$)")};
-const QRegularExpression g_listRow{QStringLiteral(R"(^(\d+)\. (.+?) up to (.+?)\.?$)")};
+const mumetext::Pattern g_listHeader{QStringLiteral(R"(^You can buy:$)")};
+const mumetext::Pattern g_listNone{QStringLiteral(R"(^There are no such things for sale\.$)")};
+const mumetext::Pattern g_listRow{QStringLiteral(R"(^(\d+)\. (.+?) up to (.+?)\.?$)")};
 // A single item, as MUME lists it: "1. a spiked collar (satisfactory, new) for one silver and 25 copper." Its price is its own.
-const QRegularExpression g_listRowFor{QStringLiteral(R"(^(\d+)\. (.+) for (.+?)\.?$)")};
+const mumetext::Pattern g_listRowFor{QStringLiteral(R"(^(\d+)\. (.+) for (.+?)\.?$)")};
 // A row without "up to" has never been seen; kept rather than dropped.
-const QRegularExpression g_listRowPlain{QStringLiteral(R"(^(\d+)\. (.+?)\.?$)")};
+const mumetext::Pattern g_listRowPlain{QStringLiteral(R"(^(\d+)\. (.+?)\.?$)")};
 // What starts a row (as opposed to the line MUME wrapped one onto).
-const QRegularExpression g_listRowStart{QStringLiteral(R"(^\d+\. )")};
-const QRegularExpression g_brackets{QStringLiteral(R"(^(.*?)\s*\(([^()]*)\)$)")};
-const QRegularExpression g_dealMiss{QStringLiteral(R"(^There is no such thing for sale\.$)")};
-const QRegularExpression g_boughtLine{QStringLiteral(R"(^You now have (.+?)\.$)")};
+const mumetext::Pattern g_listRowStart{QStringLiteral(R"(^\d+\. )")};
+const mumetext::Pattern g_brackets{QStringLiteral(R"(^(.*?)\s*\(([^()]*)\)$)")};
+const mumetext::Pattern g_dealMiss{QStringLiteral(R"(^There is no such thing for sale\.$)")};
+const mumetext::Pattern g_boughtLine{QStringLiteral(R"(^You now have (.+?)\.$)")};
 // "You now have 10,300,000 experience points and ..." after losing a level is no purchase.
-const QRegularExpression g_notBought{QStringLiteral(R"(^You now have [\d,]+ )")};
-const QRegularExpression g_soldLine{QStringLiteral(R"(^You sell (.+)$)")};
-const QRegularExpression g_tell{QStringLiteral(R"(^([^'"]+?) tells you '(.*)$)")};
-const QRegularExpression g_closed{QStringLiteral(R"(\bSorry, we are closed\b)"),
-                                  QRegularExpression::CaseInsensitiveOption};
+const mumetext::Pattern g_notBought{QStringLiteral(R"(^You now have [\d,]+ )")};
+const mumetext::Pattern g_soldLine{QStringLiteral(R"(^You sell (.+)$)")};
+const mumetext::Pattern g_tell{QStringLiteral(R"(^([^'"]+?) tells you '(.*)$)")};
+const mumetext::Pattern g_closed{QStringLiteral(R"(\bSorry, we are closed\b)"),
+                                 mumetext::Pattern::CaseInsensitiveOption};
 
 // -- inns ----------------------------------------------------------------------------------
 
-const QRegularExpression g_innCost{QStringLiteral(R"(\bIt will cost you (.+?) per day\b)")};
+const mumetext::Pattern g_innCost{QStringLiteral(R"(\bIt will cost you (.+?) per day\b)")};
 /// An artisan's mending quote, said after the price to a `value` (live at the King's Armoury,
 /// 2026-11-02: "An armourer tells you 'Mending will cost you six copper'").
-const QRegularExpression g_mendQuote{QStringLiteral(R"(^Mending will cost you\b)"),
-                                     QRegularExpression::CaseInsensitiveOption};
+const mumetext::Pattern g_mendQuote{QStringLiteral(R"(^Mending will cost you\b)"),
+                                    mumetext::Pattern::CaseInsensitiveOption};
 /// A keeper's resize, before the bill (logs of 2006-2026: "Angdil resizes a white chain mail coif to
 /// fit you." then "Angdil tells you 'The total comes to 11 gold 3 silver 84 copper.'").
-const QRegularExpression g_resized{QStringLiteral(R"(^(.+?) resizes (.+) to fit you\.?$)")};
-const QRegularExpression g_innLasts{QStringLiteral(R"(^You have enough money for .+$)")};
-const QRegularExpression g_retireStart{
+const mumetext::Pattern g_resized{QStringLiteral(R"(^(.+?) resizes (.+) to fit you\.?$)")};
+const mumetext::Pattern g_innLasts{QStringLiteral(R"(^You have enough money for .+$)")};
+const mumetext::Pattern g_retireStart{
     QStringLiteral(R"(^If you (?:retire now|really want to retire)\b)")};
-const QRegularExpression g_retireRepeat{QStringLiteral(R"(\brepeat that request\b)")};
+const mumetext::Pattern g_retireRepeat{QStringLiteral(R"(\brepeat that request\b)")};
 
 // -- guilds --------------------------------------------------------------------------------
 
-const QRegularExpression g_sessionsLeft{
+const mumetext::Pattern g_sessionsLeft{
     QStringLiteral(R"(^You have (.+?) practice sessions? left\.$)")};
-const QRegularExpression g_teacherLine{
+const mumetext::Pattern g_teacherLine{
     QStringLiteral(R"(^(.+?) can teach you the (spells|skills) below\.$)")};
 // "Spell         Sessions  Knowledge  Difficulty  Advice", without its first heading, and the
 // 2015 "Sessions  Knowl.  Diffic.  Advice".
-const QRegularExpression g_teacherHeader{QStringLiteral(
+const mumetext::Pattern g_teacherHeader{QStringLiteral(
     R"(^(?:(Spells?|Skills?)\s+)?Sessions\s+Knowl(?:edge|\.)\s+Diffic(?:ulty|\.)\s+Advice$)")};
 /// "spells" or "skills" from the heading's first word, empty without one.
 NODISCARD QString teacherKind(const QRegularExpressionMatch &header)
@@ -313,30 +316,30 @@ NODISCARD QString teacherKind(const QRegularExpressionMatch &header)
                ? QStringLiteral("spells")
                : QStringLiteral("skills");
 }
-const QRegularExpression g_teacherRow{
+const mumetext::Pattern g_teacherRow{
     QStringLiteral(R"(^(\S.*?)\s+(-?\d+)/\s*(-?\d+)\s+(-?\d+)%\s+(.*)$)")};
 // "Skill / Spell  Knowledge  Difficulty  Class  Mana  Casting time" for a character with spells,
 // and "Skill  Knowledge  Difficulty  Class" for one with none (Indemma's live test of 2026-10-03:
 // a level 2 warrior's quiet `prac` was answered whole and no table was read from it).
-const QRegularExpression g_skillsHeader{
+const mumetext::Pattern g_skillsHeader{
     QStringLiteral(R"(^Skill(?:\s*/\s*Spell)?\s+Knowledge\s+Difficulty\b)")};
-const QRegularExpression g_columns{QStringLiteral(R"(\s{2,})")};
-const QRegularExpression g_skillColumns{QStringLiteral(R"(\s{2,}|\s(?=\*[A-Z]))")};
-const QRegularExpression g_practised{QStringLiteral(
+const mumetext::Pattern g_columns{QStringLiteral(R"(\s{2,})")};
+const mumetext::Pattern g_skillColumns{QStringLiteral(R"(\s{2,}|\s(?=\*[A-Z]))")};
+const mumetext::Pattern g_practised{QStringLiteral(
     R"(^You took (\S+) out of (\S+) sessions? in this (?:skill|spell)\. Your knowledge is now (-?\d+)%\.$)")};
 // "You have to stand ..." (elvenrunes), and the level's limit: "You need to be more experienced
 // before practicing this skill further." (Indemma's live test of 2026-10-03, 13:58: read as no reply
 // before, so the client said the practice failed although MUME had answered).
-const QRegularExpression g_practiseRefused{QStringLiteral(
+const mumetext::Pattern g_practiseRefused{QStringLiteral(
     R"(^(?:You have to stand in order to practi[cs]e anything|You need to be more experienced before practi[cs]ing this (?:skill|spell) further|You do not seem to be able to practice now)\.$)")};
 
 // -- trophies ------------------------------------------------------------------------------
 
-const QRegularExpression g_trophyHeader{QStringLiteral(R"(\*\*\* TROPHY \*\*\* \()")};
-const QRegularExpression g_trophyRowStart{QStringLiteral(R"(^\s*(?:\|\s*)?\d[\d,]*,\s*-?\d+%,)")};
-const QRegularExpression g_trophyCell{
+const mumetext::Pattern g_trophyHeader{QStringLiteral(R"(\*\*\* TROPHY \*\*\* \()")};
+const mumetext::Pattern g_trophyRowStart{QStringLiteral(R"(^\s*(?:\|\s*)?\d[\d,]*,\s*-?\d+%,)")};
+const mumetext::Pattern g_trophyCell{
     QStringLiteral(R"((\d[\d,]*),\s*(-?\d+)%,\s*([^|]*?)\s*(?:\||$))")};
-const QRegularExpression g_trophyTotal{
+const mumetext::Pattern g_trophyTotal{
     QStringLiteral(R"(^Total (?:matching )?kills: ([\d,]+) \(([\d,]+) distinct\)\.?$)")};
 
 const std::array<const char *, 8> g_difficulties{"Extremely hard",
@@ -693,32 +696,33 @@ void TradeReplies::append(TradeReplies &&other)
 
 // -- the tracker ---------------------------------------------------------------------------
 
+const mumetext::Pattern g_list{QStringLiteral(R"(^lis?t?(?:\s+(.*))?$)"),
+                               mumetext::Pattern::CaseInsensitiveOption};
+
 QString TradeLinesTracker::listQuery() const
 {
-    static const QRegularExpression list{QStringLiteral(R"(^lis?t?(?:\s+(.*))?$)"),
-                                         QRegularExpression::CaseInsensitiveOption};
     const auto sent = queryCommand(
-        [](const SentCommand &one) { return list.match(one.line.simplified()).hasMatch(); },
+        [](const SentCommand &one) { return g_list.match(one.line.simplified()).hasMatch(); },
         CommandMatchEnum::BY_WORDS);
     if (!sent.has_value()) {
         return {};
     }
-    const auto m = list.match(sent->line.simplified());
+    const auto m = g_list.match(sent->line.simplified());
     return m.hasMatch() ? m.captured(1).trimmed() : QString{};
 }
 
+const mumetext::Pattern g_prac{QStringLiteral(R"(^pra(?:c(?:t(?:i(?:[cs]e?)?)?)?)?\s+(.+)$)"),
+                               mumetext::Pattern::CaseInsensitiveOption};
+
 QString TradeLinesTracker::pracName() const
 {
-    static const QRegularExpression prac{QStringLiteral(
-                                             R"(^pra(?:c(?:t(?:i(?:[cs]e?)?)?)?)?\s+(.+)$)"),
-                                         QRegularExpression::CaseInsensitiveOption};
     const auto sent = queryCommand(
-        [](const SentCommand &one) { return prac.match(one.line.simplified()).hasMatch(); },
+        [](const SentCommand &one) { return g_prac.match(one.line.simplified()).hasMatch(); },
         CommandMatchEnum::BY_WORDS);
     if (!sent.has_value()) {
         return {};
     }
-    const auto p = prac.match(sent->line.simplified());
+    const auto p = g_prac.match(sent->line.simplified());
     return p.hasMatch() ? p.captured(1).trimmed() : QString{};
 }
 
@@ -877,6 +881,8 @@ void TradeLinesTracker::dropTable()
     m_paging = PagedListing{};
 }
 
+const mumetext::Pattern g_manaAndCasting{QStringLiteral(R"(^(\d+),\s*(.+)$)")};
+
 bool TradeLinesTracker::readTableLine(const QString &raw, const QString &text)
 {
     if (m_lines.size() > MAX_REPLY_LINES) {
@@ -996,8 +1002,7 @@ bool TradeLinesTracker::readTableLine(const QString &raw, const QString &text)
         if (columns.size() >= 5) {
             // 2006 wrote the two in one column, "30, Very short"
             // (logs/archives/log-2006.04.19-13.48.14.txt:118); today they are two.
-            static const QRegularExpression manaAndCasting{QStringLiteral(R"(^(\d+),\s*(.+)$)")};
-            if (const auto both = manaAndCasting.match(columns[4].simplified()); both.hasMatch()) {
+            if (const auto both = g_manaAndCasting.match(columns[4].simplified()); both.hasMatch()) {
                 row.mana = line_text::toNumber(both.captured(1));
                 row.casting = both.captured(2);
             } else {

@@ -11,6 +11,7 @@
 #include "LineUtils.h"
 #include "PrintUtils.h"
 #include "logging.h"
+#include "mumetext/support/Pattern.h"
 #include "tests.h"
 #include "utils.h"
 
@@ -24,7 +25,6 @@
 #include <sstream>
 #include <vector>
 
-#include <QRegularExpression>
 #include <QString>
 
 static const volatile bool verbose_debugging = false;
@@ -73,7 +73,7 @@ static constexpr const std::array<int, 24> ansi_greys24{
 namespace mmqt {
 
 /* visible */
-const QRegularExpression weakAnsiRegex(R"(\x1B\[?[[:digit:];:]*[[:alpha:]]?)");
+const mumetext::Pattern weakAnsiRegex(R"(\x1B\[?[[:digit:];:]*[[:alpha:]]?)");
 
 } // namespace mmqt
 

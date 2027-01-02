@@ -4,11 +4,11 @@
 #include "WeatherLines.h"
 
 #include "LineText.h"
+#include "support/Pattern.h"
 
 #include <array>
 #include <utility>
 
-#include <QRegularExpression>
 #include <QStringList>
 
 namespace {
@@ -80,13 +80,14 @@ NODISCARD bool isMagic(const QString &text)
            || lower.contains(QStringLiteral(", how strange"));
 }
 
+const mumetext::Pattern g_from(QStringLiteral("\\bfrom the (north|south|east|west)\\b"));
+
 /// The side a line says something came from, "from the north" or "in the distance from the
 /// south", or empty.
 NODISCARD std::string_view sideOf(const QString &text)
 {
     static constexpr std::array<std::string_view, 4> sides{"north", "south", "east", "west"};
-    static const QRegularExpression from(QStringLiteral("\\bfrom the (north|south|east|west)\\b"));
-    const auto match = from.match(text);
+    const auto match = g_from.match(text);
     if (!match.hasMatch()) {
         return {};
     }

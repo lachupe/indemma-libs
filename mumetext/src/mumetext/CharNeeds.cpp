@@ -3,14 +3,14 @@
 
 #include "CharNeeds.h"
 
-#include <QRegularExpression>
+#include "support/Pattern.h"
+
+const mumetext::Pattern g_up(QStringLiteral("^You (?:begin to feel|are) (hungry|thirsty)\\.?$"));
 
 std::optional<CharNeedLine> parseNeedLine(const QString &line)
 {
-    static const QRegularExpression up(
-        QStringLiteral("^You (?:begin to feel|are) (hungry|thirsty)\\.?$"));
     const QString text = line.trimmed();
-    if (const auto m = up.match(text); m.hasMatch()) {
+    if (const auto m = g_up.match(text); m.hasMatch()) {
         return CharNeedLine{m.captured(1), true};
     }
     if (text.startsWith(QStringLiteral("You eat ")) || text == QStringLiteral("You are full.")

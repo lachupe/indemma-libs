@@ -10,6 +10,7 @@
 #include "mumeproto/GmcpMessage.h"
 #include "mumeproto/MsspTime.h"
 #include "mumeproto/mumemoment.h"
+#include "mumetext/support/Pattern.h"
 
 #include <algorithm>
 #include <cassert>
@@ -17,7 +18,6 @@
 #include <QDebug>
 #include <QMetaEnum>
 #include <QObject>
-#include <QRegularExpression>
 #include <QString>
 
 namespace { // anonymous
@@ -182,6 +182,12 @@ void MumeClock::parseMumeTime(const QString &mumeTime)
     parseMumeTime(mumeTime, secsSinceEpoch);
 }
 
+const mumetext::Pattern g_parseMumeTimeFullRx(
+    R"(^(\d+)(?::[0-5]\d)?\W*(am|pm) on (\w+), the (\d+).{2} of (\w+), year (\d+) of the Third Age.$)");
+
+const mumetext::Pattern g_parseMumeTimeRx(
+    R"(^(\w+), the (\d+).{2} of (\w+), year (\d+) of the Third Age.$)");
+
 void MumeClock::parseMumeTime(const QString &mumeTime, const int64_t secsSinceEpoch)
 {
     const auto moment = MumeMoment::sinceMumeEpoch(secsSinceEpoch - m_mumeStartEpoch);
@@ -195,9 +201,7 @@ void MumeClock::parseMumeTime(const QString &mumeTime, const int64_t secsSinceEp
 
     if (mumeTime.front().isDigit()) {
         // 3 pm on Highday, the 18th of Halimath, year 3030 of the Third Age.
-        static const QRegularExpression rx(
-            R"(^(\d+)(?::[0-5]\d)?\W*(am|pm) on (\w+), the (\d+).{2} of (\w+), year (\d+) of the Third Age.$)");
-        auto match = rx.match(mumeTime);
+        auto match = g_parseMumeTimeFullRx.match(mumeTime);
         if (!match.hasMatch()) {
             return;
         }
@@ -214,9 +218,7 @@ void MumeClock::parseMumeTime(const QString &mumeTime, const int64_t secsSinceEp
 
     } else {
         // "Highday, the 18th of Halimath, year 3030 of the Third Age."
-        static const QRegularExpression rx(
-            R"(^(\w+), the (\d+).{2} of (\w+), year (\d+) of the Third Age.$)");
-        auto match = rx.match(mumeTime);
+        auto match = g_parseMumeTimeRx.match(mumeTime);
         if (!match.hasMatch()) {
             return;
         }
@@ -372,11 +374,12 @@ void MumeClock::parseClockTime(const QString &clockTime)
     parseClockTime(clockTime, secsSinceEpoch);
 }
 
+const mumetext::Pattern g_parseClockTimeRx(R"(^The current time is (\d+):(\d+)\W*(am|pm).$)");
+
 void MumeClock::parseClockTime(const QString &clockTime, const int64_t secsSinceEpoch)
 {
     // The current time is 5:23pm.
-    static const QRegularExpression rx(R"(^The current time is (\d+):(\d+)\W*(am|pm).$)");
-    auto match = rx.match(clockTime);
+    auto match = g_parseClockTimeRx.match(clockTime);
     if (!match.hasMatch()) {
         return;
     }

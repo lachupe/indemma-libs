@@ -4,14 +4,14 @@
 #include "KeeperTell.h"
 
 #include "LineText.h"
+#include "support/Pattern.h"
 
 #include <algorithm>
 
-#include <QRegularExpression>
 
 namespace {
 
-const QRegularExpression g_teller{QStringLiteral(R"(^([^'"]+?) tells you ')")};
+const mumetext::Pattern g_teller{QStringLiteral(R"(^([^'"]+?) tells you ')")};
 
 NODISCARD bool namesPlayer(const XmlElement &element)
 {

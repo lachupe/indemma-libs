@@ -5,45 +5,45 @@
 
 #include "CharLines.h"
 #include "LineText.h"
+#include "support/Pattern.h"
 
 #include <algorithm>
 #include <utility>
 
-#include <QRegularExpression>
 
 namespace {
 
 constexpr qsizetype MAX_REPLY_LINES = 400;
 constexpr qsizetype MAX_WRAPPED_LINES = 4;
 
-NODISCARD QRegularExpression unicode(const QString &pattern)
+NODISCARD mumetext::Pattern unicode(const QString &pattern)
 {
-    return QRegularExpression{pattern, QRegularExpression::UseUnicodePropertiesOption};
+    return mumetext::Pattern{pattern, mumetext::Pattern::UseUnicodePropertiesOption};
 }
 
-const QRegularExpression g_command{QStringLiteral(R"(^\s*whois?\s+(\S+))"),
-                                   QRegularExpression::CaseInsensitiveOption};
-const QRegularExpression g_firstWord = unicode(QStringLiteral(R"(^[\p{L}'-]+)"));
-const QRegularExpression g_isA{QStringLiteral(R"(\bis an?\b)")};
-const QRegularExpression g_sentenceEnd{QStringLiteral(R"([.!?]['")]?$)")};
-const QRegularExpression g_levelHead = unicode(QStringLiteral(
+const mumetext::Pattern g_command{QStringLiteral(R"(^\s*whois?\s+(\S+))"),
+                                  mumetext::Pattern::CaseInsensitiveOption};
+const mumetext::Pattern g_firstWord = unicode(QStringLiteral(R"(^[\p{L}'-]+)"));
+const mumetext::Pattern g_isA{QStringLiteral(R"(\bis an?\b)")};
+const mumetext::Pattern g_sentenceEnd{QStringLiteral(R"([.!?]['")]?$)")};
+const mumetext::Pattern g_levelHead = unicode(QStringLiteral(
     R"(^([\p{L}'-]+)(.*) is an? level (\S+(?: \p{Ll}\S*)*) (\p{Lu}.*?)( \[Retired\])?\.$)"));
-const QRegularExpression g_plainHead = unicode(QStringLiteral(
+const mumetext::Pattern g_plainHead = unicode(QStringLiteral(
     R"(^([\p{L}'-]+)(.*) is an? (?:(male|female|neuter) )?(\p{Lu}[\p{L}'-]*(?: \p{Lu}[\p{L}'-]*){0,3}(?: \(\p{Lu}[^()]*\))?)( \[Retired\])?\.$)"));
-const QRegularExpression g_titleStart{QStringLiteral(R"(^[\s,]+)")};
-const QRegularExpression g_seen{
+const mumetext::Pattern g_titleStart{QStringLiteral(R"(^[\s,]+)")};
+const mumetext::Pattern g_seen{
     QStringLiteral(R"(^(?:Is (?:maybe |not )?playing\b|Is disconnected\b|Last login ))")};
 
-const QRegularExpression g_sheetSeen{QStringLiteral(R"(^\S+ last logged in .+\.$)")};
-const QRegularExpression g_sheetAge{QStringLiteral(R"(^\S+ is (.+) old\.$)")};
-const QRegularExpression g_agePart{QStringLiteral(R"(^(.+) (year|month|day)s?$)")};
-const QRegularExpression g_ageSeparator{QStringLiteral(R"(,? and |, )")};
-const QRegularExpression g_sheetRank{
+const mumetext::Pattern g_sheetSeen{QStringLiteral(R"(^\S+ last logged in .+\.$)")};
+const mumetext::Pattern g_sheetAge{QStringLiteral(R"(^\S+ is (.+) old\.$)")};
+const mumetext::Pattern g_agePart{QStringLiteral(R"(^(.+) (year|month|day)s?$)")};
+const mumetext::Pattern g_ageSeparator{QStringLiteral(R"(,? and |, )")};
+const mumetext::Pattern g_sheetRank{
     QStringLiteral(R"(^This ranks (?:him|her|it) as (.+) \(level (.+)\)\.$)")};
-const QRegularExpression g_sheetBuild{
+const mumetext::Pattern g_sheetBuild{
     QStringLiteral(R"(^\S+ is (\S+ (?:feet|foot)\b.*?)(?: tall)?,? and weighs (.+)\.$)")};
-const QRegularExpression g_sheetFellowship{QStringLiteral(R"(\bfellowship\b.*[.!]$)")};
-const QRegularExpression g_sheetReset{
+const mumetext::Pattern g_sheetFellowship{QStringLiteral(R"(\bfellowship\b.*[.!]$)")};
+const mumetext::Pattern g_sheetReset{
     QStringLiteral(R"(^\S+ (?:can|will be able to) get an? (.+? (?:reroll|reset))\s*(.*)\.$)")};
 
 NODISCARD QString folded(const QString &word)

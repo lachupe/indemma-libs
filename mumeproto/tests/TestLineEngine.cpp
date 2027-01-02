@@ -557,6 +557,41 @@ void TestLineEngine::givenRecognitionTest()
     QVERIFY(engine.evaluate(input).gagged());
 }
 
+void TestLineEngine::ruleAddedLaterMatchesTheNextLineTest()
+{
+    LineEngine engine = shipped();
+    const LineInput line = plainLine("A wolf howls in the distance.");
+    QVERIFY(engine.setRules({level("g", "hungry", 0)})[0].error.isEmpty());
+    const LineFate before = engine.evaluate(line);
+    QVERIFY(!before.gagged());
+    QCOMPARE(before.actions.size(), size_t{0});
+
+    QVERIFY(engine
+                .setRules({level("g", "hungry", 0),
+                           level("w", "^A wolf howls", 0),
+                           action("a", "wolf $1 in")})
+                .size()
+            == 3);
+    const LineFate added = engine.evaluate(line);
+    QVERIFY(added.gagged());
+    QCOMPARE(added.actions.size(), size_t{1});
+    QCOMPARE(added.actions[0].id, QStringLiteral("a"));
+    QCOMPARE(added.actions[0].captures[1], QStringLiteral("howls"));
+    QCOMPARE(engine.hits(QStringLiteral("w")), 1);
+
+    QVERIFY(engine.setRules({level("w", "^A wolf growls", 0), action("a", "wolf $1 in")}).size()
+            == 2);
+    const LineFate changed = engine.evaluate(line);
+    QVERIFY(!changed.gagged());
+    QCOMPARE(changed.actions.size(), size_t{1});
+    QVERIFY(engine.evaluate(plainLine("A wolf growls at you.")).gagged());
+
+    QVERIFY(engine.setRules({}).empty());
+    const LineFate removed = engine.evaluate(line);
+    QVERIFY(!removed.gagged());
+    QCOMPARE(removed.actions.size(), size_t{0});
+}
+
 void TestLineEngine::wantedPartsTest()
 {
     LineEngine engine = shipped();

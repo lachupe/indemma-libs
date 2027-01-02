@@ -5,8 +5,7 @@
 
 #include "CombatLines.h"
 #include "LineText.h"
-
-#include <QRegularExpression>
+#include "support/Pattern.h"
 
 namespace {
 
@@ -14,14 +13,14 @@ namespace {
 
 struct NODISCARD RoomEventLine final
 {
-    QRegularExpression pattern;
+    mumetext::Pattern pattern;
     RoomEventKindEnum kind;
     RoomEventPhaseEnum phase;
     const char *detail = "";
 };
 
 #define ROOM_EVENT(re, kind, phase, detail) \
-    {QRegularExpression{QStringLiteral(re)}, \
+    {mumetext::Pattern{QStringLiteral(re)}, \
      RoomEventKindEnum::kind, \
      RoomEventPhaseEnum::phase, \
      detail}

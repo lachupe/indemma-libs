@@ -326,13 +326,17 @@ std::optional<LogTemplate> compileLogTemplate(const QString &text)
     return out;
 }
 
+const mumetext::Pattern g_quoted{QStringLiteral(R"('[^']*')")};
+
+const mumetext::Pattern g_starred{QStringLiteral(R"(\*[^*\s][^*]*\*)")};
+
+const mumetext::Pattern g_number{QStringLiteral(R"((?<![\w])-?\d+(?:[.,]\d+)*)")};
+
 QString suggestLogTemplate(const QString &plain, const QStringList &names)
 {
     QString s = plain.trimmed();
-    static const QRegularExpression quoted{QStringLiteral(R"('[^']*')")};
-    s.replace(quoted, QStringLiteral("'") + SENTINEL_QUOTE + QStringLiteral("'"));
-    static const QRegularExpression starred{QStringLiteral(R"(\*[^*\s][^*]*\*)")};
-    s.replace(starred, QString{SENTINEL_NAME});
+    s.replace(g_quoted, QStringLiteral("'") + SENTINEL_QUOTE + QStringLiteral("'"));
+    s.replace(g_starred, QString{SENTINEL_NAME});
 
     QStringList sorted;
     for (const QString &name : names) {
@@ -346,13 +350,12 @@ QString suggestLogTemplate(const QString &plain, const QStringList &names)
         return a.size() > b.size();
     });
     for (const QString &name : sorted) {
-        const QRegularExpression word{QStringLiteral(R"((?<![\w]))")
-                                      + QRegularExpression::escape(name)
-                                      + QStringLiteral(R"((?![\w]))")};
+        const mumetext::Pattern word = mumetext::Pattern::fromData(QStringLiteral(R"((?<![\w]))")
+                                                                   + mumetext::Pattern::escape(name)
+                                                                   + QStringLiteral(R"((?![\w]))"));
         s.replace(word, QString{SENTINEL_NAME});
     }
-    static const QRegularExpression number{QStringLiteral(R"((?<![\w])-?\d+(?:[.,]\d+)*)")};
-    s.replace(number, QString{SENTINEL_NUMBER});
+    s.replace(g_number, QString{SENTINEL_NUMBER});
 
     QString out;
     for (qsizetype i = 0; i < s.size(); ++i) {
@@ -553,7 +556,7 @@ std::optional<LogRule> LogRuleSet::parseRule(const QJsonObject &obj,
         rule.literalLength = compiled->literalLength;
         rule.hasPattern = true;
     } else if (!rule.regex.isEmpty()) {
-        rule.pattern = QRegularExpression{rule.regex};
+        rule.pattern = mumetext::Pattern::fromData(rule.regex);
         rule.hasPattern = true;
         rule.literal = regexLiteral(rule.regex, rule.literalCase);
         rule.literalLength = static_cast<int>(rule.literal.size());
@@ -686,12 +689,13 @@ void LogRuleSet::loadUser(const QByteArray &json,
     rebuildUser();
 }
 
+const mumetext::Pattern g_numbered{QStringLiteral(R"(^u(\d+)$)")};
+
 QString LogRuleSet::nextUserId() const
 {
-    static const QRegularExpression numbered{QStringLiteral(R"(^u(\d+)$)")};
     int most = 0;
     for (const LogRule &rule : m_user) {
-        if (const auto m = numbered.match(rule.id); m.hasMatch()) {
+        if (const auto m = g_numbered.match(rule.id); m.hasMatch()) {
             const int number = m.captured(1).toInt();
             if (number < 1'000'000'000) {
                 most = std::max(most, number);

@@ -5,15 +5,15 @@
 
 #include "CombatLines.h"
 #include "LineText.h"
+#include "support/Pattern.h"
 
-#include <QRegularExpression>
 #include <QStringList>
 
 namespace {
 
 struct NODISCARD RefusedRow final
 {
-    QRegularExpression pattern;
+    mumetext::Pattern pattern;
     /// Empty when the line answers several commands.
     const char *action;
     const char *reason;
@@ -27,7 +27,7 @@ NODISCARD RefusedRow row(const char *const pattern,
                          const char *const reason,
                          const char *const target = "")
 {
-    return RefusedRow{QRegularExpression{QString::fromUtf8(pattern)}, action, reason, target};
+    return RefusedRow{mumetext::Pattern{QString::fromUtf8(pattern)}, action, reason, target};
 }
 
 // Sources: the powwow logs under <powwow>/logs/archives, as file:line with the

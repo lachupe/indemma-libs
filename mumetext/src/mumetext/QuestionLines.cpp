@@ -3,17 +3,19 @@
 
 #include "QuestionLines.h"
 
+#include "support/Pattern.h"
+
 #include <utility>
 
-#include <QRegularExpression>
+const mumetext::Pattern g_questionRe{
+    QStringLiteral(R"(^(\S.*\?)\s*(?:\[([^\[\]]+)\]|\(([^()]+)\))\s*:?$)")};
+
+const mumetext::Pattern g_wordRe{QStringLiteral(R"(^[\w'-]+$)"),
+                                 mumetext::Pattern::UseUnicodePropertiesOption};
 
 std::optional<Question> parseQuestionLine(const QString &line)
 {
-    static const QRegularExpression questionRe{
-        QStringLiteral(R"(^(\S.*\?)\s*(?:\[([^\[\]]+)\]|\(([^()]+)\))\s*:?$)")};
-    static const QRegularExpression wordRe{QStringLiteral(R"(^[\w'-]+$)"),
-                                           QRegularExpression::UseUnicodePropertiesOption};
-    const QRegularExpressionMatch m = questionRe.match(line.trimmed());
+    const QRegularExpressionMatch m = g_questionRe.match(line.trimmed());
     if (!m.hasMatch()) {
         return std::nullopt;
     }
@@ -22,7 +24,7 @@ std::optional<Question> parseQuestionLine(const QString &line)
     const QString choices = m.captured(2).isEmpty() ? m.captured(3) : m.captured(2);
     for (const QString &choice : choices.split(QLatin1Char('/'))) {
         const QString word = choice.trimmed();
-        if (!wordRe.match(word).hasMatch()) {
+        if (!g_wordRe.match(word).hasMatch()) {
             return std::nullopt;
         }
         question.choices << word;

@@ -5,6 +5,7 @@
 
 #include "mumeproto/FrontendMessages.h"
 #include "mumeproto/Host.h"
+#include "mumetext/support/Pattern.h"
 
 #include <utility>
 
@@ -12,7 +13,6 @@
 #include <QDebug>
 #include <QFile>
 #include <QJsonDocument>
-#include <QRegularExpression>
 
 // Outside any namespace, as Q_INIT_RESOURCE needs: the shipped Log rules (:/log/rules.json) live
 // in mumeproto's resources (resources/mumeproto.qrc), which nothing else would pull in from the
@@ -52,11 +52,12 @@ NODISCARD QString aboutName(const LineAboutEnum about)
     return QStringLiteral("other");
 }
 
+const mumetext::Pattern g_starred{QStringLiteral(R"(\*([^*\s][^*]*)\*)")};
+
 NODISCARD QStringList starredNames(const QString &plain)
 {
-    static const QRegularExpression starred{QStringLiteral(R"(\*([^*\s][^*]*)\*)")};
     QStringList out;
-    auto it = starred.globalMatch(plain);
+    auto it = g_starred.globalMatch(plain);
     while (it.hasNext()) {
         out.append(it.next().captured(0));
     }

@@ -44,10 +44,11 @@ QString LineEngine::kindIdOf(const LogRule &rule)
     return kindIdOfRuleId(rule.id);
 }
 
+const mumetext::Pattern g_kindId(QStringLiteral("^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$"));
+
 bool LineEngine::isKindId(const QString &text)
 {
-    static const QRegularExpression pattern(QStringLiteral("^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$"));
-    return pattern.match(text).hasMatch();
+    return g_kindId.match(text).hasMatch();
 }
 
 QString LineEngine::kindIdOfRuleId(const QString &ruleId)

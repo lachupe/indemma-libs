@@ -9,17 +9,16 @@
 #include "Charset.h"
 #include "Consts.h"
 #include "TextUtils.h"
-
-#include <QRegularExpression>
+#include "mumetext/support/Pattern.h"
 
 namespace ParserUtils {
+
+const mumetext::Pattern g_ansi(R"(\x1B\[[0-9;:]*[A-Za-z]|\x1B\][^\x07\x1B]*(?:\x07|\x1B\\))");
 
 QString &removeAnsiMarksInPlace(QString &str)
 {
     // CSI sequences, and OSC sequences (e.g. OSC 8 hyperlinks) terminated by BEL or ESC \.
-    static const QRegularExpression ansi(
-        R"(\x1B\[[0-9;:]*[A-Za-z]|\x1B\][^\x07\x1B]*(?:\x07|\x1B\\))");
-    str.remove(ansi);
+    str.remove(g_ansi);
     return str;
 }
 

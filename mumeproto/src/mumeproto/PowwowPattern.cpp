@@ -4,11 +4,10 @@
 #include "PowwowPattern.h"
 
 #include "mumetext/XmlElement.h"
+#include "mumetext/support/Pattern.h"
 #include "mumetext/support/Text.h"
 
 #include <algorithm>
-
-#include <QRegularExpression>
 
 namespace mumeproto {
 
@@ -21,11 +20,11 @@ NODISCARD bool isSlotDigit(const QChar c)
     return c >= QLatin1Char('1') && c <= QLatin1Char('9');
 }
 
-NODISCARD const QRegularExpression &promptPattern()
+const mumetext::Pattern g_prompt(QStringLiteral(R"(^[*o!)][\[#.f(<%~WU+=O:]?(?: [^>\n]{0,160})?>)"));
+
+NODISCARD const mumetext::Pattern &promptPattern()
 {
-    static const QRegularExpression pattern(
-        QStringLiteral(R"(^[*o!)][\[#.f(<%~WU+=O:]?(?: [^>\n]{0,160})?>)"));
-    return pattern;
+    return g_prompt;
 }
 
 } // namespace

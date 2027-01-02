@@ -7,6 +7,7 @@
 #include "mumeproto/TradeMessages.h"
 #include "mumeproto/gameobserver.h"
 #include "mumetext/MarkedInfo.h"
+#include "mumetext/support/Pattern.h"
 
 #include <algorithm>
 #include <cmath>
@@ -15,7 +16,6 @@
 
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QRegularExpression>
 
 namespace {
 
@@ -613,6 +613,8 @@ void CommandRunner::request(const QJsonObject &payload, const Context &context)
     start(std::move(op));
 }
 
+const mumetext::Pattern g_show{QStringLiteral(R"(^show [1-9][0-9]{0,5}$)")};
+
 void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &context)
 {
     QuietReplyState refused;
@@ -671,7 +673,6 @@ void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &cont
     }
     Proof proof = Proof::NONE;
     if (*bracket) {
-        static const QRegularExpression show{QStringLiteral(R"(^show [1-9][0-9]{0,5}$)")};
         const bool examine = text.startsWith(QStringLiteral("examine "));
         if (*holdOpt || (*container && (!examine || text.count(QLatin1Char(' ')) != 1))) {
             return refuse("invalid arguments");
@@ -686,7 +687,7 @@ void CommandRunner::requestQuiet(const QJsonObject &payload, const Context &cont
             proof = Proof::SCORE;
         } else if (text == QStringLiteral("prac")) {
             proof = Proof::SKILLS;
-        } else if (examine || show.match(text).hasMatch()) {
+        } else if (examine || g_show.match(text).hasMatch()) {
             proof = *container ? Proof::CONTAINER : Proof::TEXT;
         } else {
             return refuse("invalid arguments");
@@ -1130,13 +1131,13 @@ bool CommandRunner::isStep(const ListedCommand &command) const
            && command.request.step == m_op->wireStep();
 }
 
+const mumetext::Pattern g_setsPretype{QStringLiteral(R"(^\s*cha\w*\s+pr\w*\s+(?:pre\w*|all)\b)"),
+                                      mumetext::Pattern::CaseInsensitiveOption};
+
 void CommandRunner::noteSettings(const QString &line)
 {
     m_viewerClaim.notePlayerLine(line);
-    static const QRegularExpression setsPretype{QStringLiteral(
-                                                    R"(^\s*cha\w*\s+pr\w*\s+(?:pre\w*|all)\b)"),
-                                                QRegularExpression::CaseInsensitiveOption};
-    m_pretypeSetByPlayer = m_pretypeSetByPlayer || setsPretype.match(line).hasMatch();
+    m_pretypeSetByPlayer = m_pretypeSetByPlayer || g_setsPretype.match(line).hasMatch();
 }
 
 void CommandRunner::onCommandLeft(const ListedCommand &command)
